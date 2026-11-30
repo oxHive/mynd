@@ -33,6 +33,13 @@ function visibleChildren(el) {
   })
 }
 
+// Nothing but icons, looking through plain wrapper elements. Components
+// (tagType != 0) are opaque here, so they count as content.
+function iconOnly(el) {
+  const kids = visibleChildren(el)
+  return kids.length > 0 && kids.every(k => isIcon(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
+}
+
 function findIconA11yViolations(source, file) {
   const root = parse(source).descriptor.template?.ast
   if (!root) return []
@@ -42,9 +49,8 @@ function findIconA11yViolations(source, file) {
       if (c.type !== ELEMENT) continue
       const at = `${file}:${c.loc.start.line}`
       if (isIcon(c) && attr(c, 'aria-hidden') !== 'true') out.push(`${at} icon without aria-hidden`)
-      if (c.tag === 'button' || c.tag === 'a') {
-        const kids = visibleChildren(c)
-        if (kids.length && kids.every(isIcon) && attr(c, 'aria-label') === undefined && attr(c, 'aria-labelledby') === undefined) {
+      if (c.tag === 'button' || c.tag === 'a' || ['button', 'link'].includes(attr(c, 'role'))) {
+        if (iconOnly(c) && !attr(c, 'aria-label') && !attr(c, 'aria-labelledby')) {
           out.push(`${at} icon-only ${c.tag} without aria-label`)
         }
       }
@@ -81,6 +87,15 @@ describe('findIconA11yViolations', () => {
   })
   it('accepts a labelled icon-only button and an icon next to text', () => {
     expect(findIconA11yViolations(sfc(`<button :aria-label="'Remove ' + v"><span class="material-symbols-outlined" aria-hidden="true">close</span></button><button><span class="material-symbols-outlined" aria-hidden="true">add</span>Add</button>`), 'A.vue')).toEqual([])
+  })
+  it('flags an icon-only button whose icon is wrapped in a span', () => {
+    expect(findIconA11yViolations(sfc('<button><span class="flex"><span class="material-symbols-outlined" aria-hidden="true">close</span></span></button>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
+  })
+  it('flags an icon-only role="button" element without a name', () => {
+    expect(findIconA11yViolations(sfc('<div role="button" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">close</span></div>'), 'A.vue')).toEqual(['A.vue:1 icon-only div without aria-label'])
+  })
+  it('treats an empty aria-label as no name', () => {
+    expect(findIconA11yViolations(sfc('<button aria-label=""><span class="material-symbols-outlined" aria-hidden="true">close</span></button>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
   })
   it('ignores the icon class name inside script strings', () => {
     expect(findIconA11yViolations(`<script setup>const c = '[&_.material-symbols-outlined]:text-accent'</script>`, 'A.vue')).toEqual([])
