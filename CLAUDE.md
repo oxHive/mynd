@@ -2,3 +2,12 @@
 
 Load project context on session start per .mynd.toml.
 Suggest storing any new architectural decisions made during this session.
+
+## Dashboard source of truth
+
+The dashboard design lives in https://claude.ai/artifact/S7Z4Bnzfcscc1Du9nBmPya. When it disagrees with `dashboard/`, the design wins.
+
+- Prototype page: "Mynd Dashboard" (`project/hivemind/HiveMind Dashboard.html`).
+- Changes made after the Vue handoff: `project/design_handoff_dashboard/CHANGELOG.md` (also the "Changelog" page), entries `MYND-###`. Each entry is tracked as a GitHub issue titled `dashboard: ... (MYND-###)`. Put the entry ID in the commit message when you apply one.
+- The handoff's Vue files use TypeScript, Tailwind v3 and `components/ui/`, `views/<area>/`. This repo uses JS, Tailwind v4 (`dashboard/src/style.css`) and `components/shared/`, `components/<area>/`. Map the paths; don't copy the structure.
+- Read the artifact with the Artifact tool (`action: "read"`, `path: "project/..."`), never a web fetch.
