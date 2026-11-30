@@ -101,23 +101,23 @@
   --fg-strong: #254067;
   --fg: #2a3439;
   --fg-muted: #566166;
-  --fg-faint: #717c82;
+  --fg-faint: #5f6a70;
   --accent: #455f88;
   --accent-fg: #f6f7ff;
   --field: #ffffff;
-  --field-line: #a9b4b9;
+  --field-line: #717c82;
   --chip: #e8eff3;
   --overlay: rgba(37, 64, 103, .4);
 
   --personal: #455f88;
   --personal-soft: #d6e3ff;
-  --workspace: #4e7c5c;
+  --workspace: #44704f;
   --workspace-soft: #e1efe5;
   --gold: #a9791f;
   --gold-soft: #f5ecd6;
   --danger: #9f403d;
   --danger-soft: #fbe4e2;
-  --ok: #4e7c5c;
+  --ok: #44704f;
 
   /* Not in the handoff (org layer isn't designed yet); kept distinct from
      the personal blue. */
@@ -135,11 +135,11 @@
   --fg-strong: #e9eef0;
   --fg: #d2dadd;
   --fg-muted: #8d989d;
-  --fg-faint: #677074;
+  --fg-faint: #838e93;
   --accent: #7da0d4;
   --accent-fg: #0b0f10;
   --field: #0d1314;
-  --field-line: #2a363b;
+  --field-line: #56646a;
   --chip: #1c262a;
   --overlay: rgba(0, 0, 0, .6);
 
