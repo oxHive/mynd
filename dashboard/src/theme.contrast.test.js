@@ -5,18 +5,24 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 // Hex tokens per theme, names without "--". Dark starts from light, as in the
-// browser, since :root[data-theme="dark"] only overrides.
+// browser, since :root[data-theme="dark"] only overrides. `odd` lists tokens
+// declared with any other value, so a check never silently reads a fallback.
 function themeTokens(source) {
   const own = { ':root': {}, ':root[data-theme="dark"]': {} }
+  const odd = new Set()
   const text = source.replace(/\/\*[\s\S]*?\*\//g, '')
   for (const [, selectors, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     for (const sel of selectors.split(',').map(s => s.trim())) {
       if (!own[sel]) continue
-      for (const [, name, hex] of body.matchAll(/--([\w-]+)\s*:\s*(#[0-9a-f]{6})\s*;/gi)) own[sel][name] = hex.toLowerCase()
+      for (const [, name, raw] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+)(?:;|$)/g)) {
+        const v = raw.trim().toLowerCase()
+        if (/^#[0-9a-f]{6}$/.test(v)) own[sel][name] = v
+        else odd.add(name)
+      }
     }
   }
   const light = own[':root']
-  return { light, dark: { ...light, ...own[':root[data-theme="dark"]'] } }
+  return { light, dark: { ...light, ...own[':root[data-theme="dark"]'] }, odd: [...odd] }
 }
 
 // WCAG 2.x contrast ratio of two #rrggbb colors.
@@ -31,7 +37,7 @@ function contrast(a, b) {
 }
 
 const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
-const { light, dark } = themeTokens(css)
+const { light, dark, odd } = themeTokens(css)
 const themes = { light, dark }
 const TEXT_SURFACES = ['bg', 'panel', 'card', 'card-hover', 'chip', 'field']
 
@@ -40,10 +46,15 @@ describe('theme tokens (MYND-003)', () => {
     expect(light.card).toBe('#ffffff')
     expect(dark.card).toBe('#151d20')
   })
+  it('declares every checked token as #rrggbb', () => {
+    expect([...TEXT_SURFACES, 'fg-faint', 'workspace', 'workspace-soft', 'ok', 'field-line'].filter(n => odd.includes(n))).toEqual([])
+  })
   it('falls back to light for tokens the dark block omits, and ignores comments and non-hex values', () => {
     const t = themeTokens(':root { --a: #111111; --b: #222222; --c: rgba(0,0,0,.4); /* --d: #444444; */ } :root[data-theme="dark"] { --a: #333333; }')
     expect(t.light).toEqual({ a: '#111111', b: '#222222' })
     expect(t.dark).toEqual({ a: '#333333', b: '#222222' })
+    expect(t.odd).toEqual(['c'])
+    expect(themeTokens(':root[data-theme="dark"] { --a: #333 } :root { --b: #444444 }').odd).toEqual(['a'])
   })
   it('uses the MYND-003 values', () => {
     expect(light).toMatchObject({ 'fg-faint': '#5f6a70', workspace: '#44704f', ok: '#44704f', 'field-line': '#717c82' })
