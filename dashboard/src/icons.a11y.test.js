@@ -6,22 +6,31 @@ import { parse } from 'vue/compiler-sfc'
 
 // vue/compiler-sfc doesn't export NodeTypes.
 const ELEMENT = 1, TEXT = 2, COMMENT = 3, ATTRIBUTE = 6, DIRECTIVE = 7
-const ICON = 'material-symbols-outlined'
+// The class as a whole token, so a Tailwind variant such as
+// [&_.material-symbols-outlined]:text-accent doesn't make an element an icon.
+const ICON = /(?:^|[\s'"`])material-symbols-outlined(?=$|[\s'"`])/
+const CONTROL_ROLES = ['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'switch', 'checkbox', 'radio', 'treeitem']
 
-// Static attribute value, or a v-bind's expression text; undefined if absent.
+// Static attribute value, or a v-bind's expression text (a quoted literal's
+// contents, so :aria-label="''" is empty); undefined if absent.
 function attr(el, name) {
   for (const p of el.props) {
     if (p.type === ATTRIBUTE && p.name === name) return p.value?.content ?? ''
-    if (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === name) return p.exp?.content ?? ''
+    if (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === name) {
+      const e = p.exp?.content.trim() ?? ''
+      return /^(['"`])[^'"`]*\1$/.test(e) ? e.slice(1, -1) : e
+    }
   }
 }
 
 function isIcon(node) {
   if (node.type !== ELEMENT) return false
   return node.props.some(p =>
-    (p.type === ATTRIBUTE && p.name === 'class' && (p.value?.content ?? '').split(/\s+/).includes(ICON)) ||
-    (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === 'class' && (p.exp?.content ?? '').includes(ICON)))
+    (p.type === ATTRIBUTE && p.name === 'class' && ICON.test(p.value?.content ?? '')) ||
+    (p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === 'class' && ICON.test(p.exp?.content ?? '')))
 }
+
+const isControl = el => el.tag === 'button' || el.tag === 'a' || CONTROL_ROLES.includes(attr(el, 'role'))
 
 // Children as rendered: <template> wrappers unwrapped, comments and
 // whitespace-only text dropped.
@@ -33,31 +42,44 @@ function visibleChildren(el) {
   })
 }
 
+// A plain element that adds nothing to a name: aria-hidden, or empty like a
+// badge dot (unless v-text/v-html fills it).
+function silent(k) {
+  return k.type === ELEMENT && k.tagType === 0 && !isIcon(k) && (attr(k, 'aria-hidden') === 'true' ||
+    (!visibleChildren(k).length && !['img', 'input'].includes(k.tag) && !attr(k, 'aria-label') &&
+      !k.props.some(p => p.type === DIRECTIVE && (p.name === 'text' || p.name === 'html'))))
+}
+
 // Nothing but icons, looking through plain wrapper elements. Components
 // (tagType != 0) are opaque here, so they count as content.
 function iconOnly(el) {
-  const kids = visibleChildren(el)
+  const kids = visibleChildren(el).filter(k => !silent(k))
   return kids.length > 0 && kids.every(k => isIcon(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
 }
 
 function findIconA11yViolations(source, file) {
-  const root = parse(source).descriptor.template?.ast
-  if (!root) return []
+  const { descriptor, errors } = parse(source)
+  const t = descriptor.template
+  if (!t) return []
+  // Fail rather than pass a template this can't read (src=, pug, bad syntax).
+  if (errors.length || !t.ast || (t.lang && t.lang !== 'html')) return [`${file} template not checked`]
   const out = []
-  const walk = node => {
+  const walk = (node, hidden) => {
     for (const c of node.children ?? []) {
       if (c.type !== ELEMENT) continue
       const at = `${file}:${c.loc.start.line}`
-      if (isIcon(c) && attr(c, 'aria-hidden') !== 'true') out.push(`${at} icon without aria-hidden`)
-      if (c.tag === 'button' || c.tag === 'a' || ['button', 'link'].includes(attr(c, 'role'))) {
-        if (iconOnly(c) && !attr(c, 'aria-label') && !attr(c, 'aria-labelledby')) {
-          out.push(`${at} icon-only ${c.tag} without aria-label`)
-        }
+      const h = hidden || attr(c, 'aria-hidden') === 'true'
+      const control = isControl(c)
+      // An icon class on the control itself makes its text a ligature: it
+      // needs a label, and aria-hidden would hide the control.
+      if (isIcon(c) && !control && !h) out.push(`${at} icon without aria-hidden`)
+      if (control && (isIcon(c) || iconOnly(c)) && !attr(c, 'aria-label')?.trim() && !attr(c, 'aria-labelledby')?.trim()) {
+        out.push(`${at} icon-only ${c.tag} without aria-label`)
       }
-      walk(c)
+      walk(c, h)
     }
   }
-  walk(root)
+  walk(t.ast, false)
   return out
 }
 
@@ -99,6 +121,28 @@ describe('findIconA11yViolations', () => {
   })
   it('ignores the icon class name inside script strings', () => {
     expect(findIconA11yViolations(`<script setup>const c = '[&_.material-symbols-outlined]:text-accent'</script>`, 'A.vue')).toEqual([])
+  })
+  it('ignores the icon class name inside a bound Tailwind variant', () => {
+    expect(findIconA11yViolations(sfc(`<button :class="on ? '[&_.material-symbols-outlined]:text-accent' : ''">Go</button>`), 'A.vue')).toEqual([])
+  })
+  it('needs a label, not aria-hidden, on a control that is itself the icon', () => {
+    expect(findIconA11yViolations(sfc('<button class="material-symbols-outlined" aria-hidden="true">close</button><a class="material-symbols-outlined" href="/x" aria-label="Open">open_in_new</a>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
+  })
+  it('skips children that add no name', () => {
+    expect(findIconA11yViolations(sfc('<button><span class="material-symbols-outlined" aria-hidden="true">mail</span><span class="dot"></span><kbd aria-hidden="true">M</kbd></button><button><span class="material-symbols-outlined" aria-hidden="true">mail</span><span v-text="t"></span></button>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
+  })
+  it('checks other widget roles', () => {
+    expect(findIconA11yViolations(sfc('<div role="tab" tabindex="0"><span class="material-symbols-outlined" aria-hidden="true">close</span></div>'), 'A.vue')).toEqual(['A.vue:1 icon-only div without aria-label'])
+  })
+  it('reads quoted literals and treats blank labels as no name', () => {
+    expect(findIconA11yViolations(sfc(`<span class="material-symbols-outlined" :aria-hidden="'true'">add</span><button :aria-label="''"><span class="material-symbols-outlined" aria-hidden="true">close</span></button><button aria-label=" "><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label', 'A.vue:1 icon-only button without aria-label'])
+  })
+  it('accepts an icon inside an aria-hidden wrapper', () => {
+    expect(findIconA11yViolations(sfc('<span aria-hidden="true"><span class="material-symbols-outlined">add</span></span>'), 'A.vue')).toEqual([])
+  })
+  it('reports a template it cannot read', () => {
+    expect(findIconA11yViolations('<template lang="pug">\nspan.material-symbols-outlined add\n</template>', 'A.vue')).toEqual(['A.vue template not checked'])
+    expect(findIconA11yViolations(sfc('<button><span></button>'), 'A.vue')).toEqual(['A.vue template not checked'])
   })
 })
 
