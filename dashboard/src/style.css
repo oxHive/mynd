@@ -317,7 +317,7 @@ body {
 
   .hm-input:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-ring);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-ring);
   }
 
   .hm-input::placeholder {

@@ -82,7 +82,7 @@ const groupHead = 'flex items-baseline gap-2.5 px-0.5'
         <NamespaceRow v-for="name in custom" :key="name" :name="name" :open="open === name" @toggle="toggle(name)" @remove="remove(name)" />
         <div class="flex flex-wrap items-center gap-2.5 py-3 pl-[18px] pr-3.5">
           <div
-            class="inline-flex items-center gap-0.5 rounded-lg border bg-field px-2.5 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-ring)]"
+            class="inline-flex items-center gap-0.5 rounded-lg border bg-field px-2.5 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-ring)]"
             :class="taken ? 'border-danger' : 'border-field-line'"
           >
             <input v-model="newName" placeholder="new-namespace" aria-label="New namespace name" class="w-[150px] border-0 bg-transparent py-[7px] font-headline text-[13px] text-fg outline-none" @keydown.enter="add" />

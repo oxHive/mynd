@@ -80,3 +80,37 @@ describe('theme tokens (MYND-003)', () => {
     })
   }
 })
+
+// The resting --field-line is close to --accent (1.51:1 light, 2.29:1 dark), so
+// a focus cue that only recolors the border is too faint. A solid 1px accent
+// ring outside the border marks focus on the surface around the input.
+const FOCUS_RING = '0 0 0 1px var(--accent), 0 0 0 4px var(--accent-ring)'
+
+function ruleBody(source, selector) {
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const [, selectors, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (selectors.split(',').map(s => s.trim()).includes(selector)) return body
+  }
+}
+
+const templates = import.meta.glob('/src/**/*.vue', { query: '?raw', import: 'default', eager: true })
+
+describe('input focus ring', () => {
+  it('.hm-input:focus draws a solid 1px accent ring inside the glow', () => {
+    expect(ruleBody(css, '.hm-input:focus')).toMatch(/box-shadow:\s*0 0 0 1px var\(--accent\), 0 0 0 4px var\(--accent-ring\);/)
+  })
+  // Input fields only: an element's own focus/focus-within glow. A peer-focus
+  // glow (Switch) sits on a track that turns accent when on, so it needs a
+  // different cue.
+  it('every input focus glow in a template includes the solid ring', () => {
+    const glows = Object.entries(templates).flatMap(([f, s]) =>
+      [...s.matchAll(/(?<![\w-])focus(?:-within)?:shadow-\[([^\]]*--accent-ring[^\]]*)\]/g)].map(m => `${f}: ${m[1]}`))
+    expect(glows.length).toBeGreaterThan(0)
+    expect(glows.filter(g => !g.endsWith(': ' + FOCUS_RING.replaceAll(', ', ',').replaceAll(' ', '_')))).toEqual([])
+  })
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: the accent ring is at least 3:1 on every surface an input sits on`, () => {
+      expect(TEXT_SURFACES.filter(s => contrast(t.accent, t[s]) < 3)).toEqual([])
+    })
+  }
+})
