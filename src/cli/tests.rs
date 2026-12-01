@@ -1523,7 +1523,7 @@ fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
 /// the hook; the plugin's own `--plugin` call always injects.
 #[test]
 fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
@@ -1578,7 +1578,7 @@ fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
 /// no log row, and no file created when there is no replica yet.
 #[test]
 fn session_start_reads_synced_stores_locally_without_the_network() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
@@ -3571,7 +3571,7 @@ fn agents_md_clients_are_the_ones_that_read_it() {
 
 #[test]
 fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
