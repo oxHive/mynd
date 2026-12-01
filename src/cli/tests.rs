@@ -1007,28 +1007,6 @@ fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
 }
 
 #[test]
-fn init_root_prefers_existing_config_then_git_root() {
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path().canonicalize().unwrap();
-    let repo = home.join("repo");
-    let sub = repo.join("a").join("b");
-    fs::create_dir_all(&sub).unwrap();
-    // no .git anywhere: cwd itself
-    assert_eq!(init_root(&sub, &home), sub);
-    // inside a git repo: the repo root
-    fs::create_dir_all(repo.join(".git")).unwrap();
-    assert_eq!(init_root(&sub, &home), repo);
-    // an ancestor already initialized wins over the git root
-    fs::write(repo.join("a").join(".mynd.toml"), "").unwrap();
-    assert_eq!(init_root(&sub, &home), repo.join("a"));
-    // a dotfiles repo at $HOME is not a project root
-    let other = home.join("other");
-    fs::create_dir_all(&other).unwrap();
-    fs::create_dir_all(home.join(".git")).unwrap();
-    assert_eq!(init_root(&other, &home), other);
-}
-
-#[test]
 fn detect_registered_clients_cursor() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join(".cursor");

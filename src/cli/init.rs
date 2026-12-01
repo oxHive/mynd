@@ -33,7 +33,12 @@ pub fn cmd_init() -> Result<()> {
     use std::io::IsTerminal as _;
 
     let home = home_dir();
-    let root = init_root(&std::env::current_dir()?, &home);
+    let root =
+        crate::config::resolve_project(&std::env::current_dir()?, &home).ok_or_else(|| {
+            anyhow::anyhow!(
+                "run `mynd init` inside a project folder, not in your home directory or /"
+            )
+        })?;
     let installed = installed_clients(&home);
     let claude = installed.contains(&"claude");
     let report = scaffold(&root, &home, &crate::config::global_config_dir(), claude)?;
@@ -81,20 +86,6 @@ pub fn cmd_init() -> Result<()> {
     println!();
     println!("Open a new session in your AI client to load project memory.");
     Ok(())
-}
-
-/// Where `mynd init` scaffolds: the nearest ancestor that already has a
-/// `.mynd.toml`, else the enclosing git repo root, else `cwd`. Keeps a run
-/// from a subdirectory from creating a nested project. A `.git` in `home`
-/// (dotfiles repo) is ignored so it doesn't swallow every project under it.
-pub(crate) fn init_root(cwd: &Path, home: &Path) -> PathBuf {
-    crate::config::discover_project_root(cwd)
-        .or_else(|| {
-            cwd.ancestors()
-                .find(|d| *d != home && d.join(".git").exists())
-                .map(Path::to_path_buf)
-        })
-        .unwrap_or_else(|| cwd.to_path_buf())
 }
 
 /// `path` relative to the project `root`, or `~`-prefixed under `home`.
@@ -202,11 +193,7 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
     found
 }
 
-pub(crate) fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
+pub(crate) use crate::config::home_dir;
 
 /// Create project + global config files, plus the Claude Code integration
 /// (CLAUDE.md files and SessionStart hook) when `claude` is set.

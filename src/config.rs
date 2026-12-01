@@ -419,6 +419,55 @@ pub fn discover_project_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// The project directory for `start`: the nearest ancestor with a
+/// `.mynd.toml`, else the enclosing git repo (a linked worktree maps to its
+/// main checkout), else `start`. A `.git` in `home` (dotfiles repo) is
+/// ignored. `None` at `home` or `/`, which are never projects.
+pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
+    let start = start.canonicalize().ok()?;
+    let dir = discover_project_root(&start)
+        .or_else(|| {
+            start
+                .ancestors()
+                .find(|d| *d != home && d.join(".git").exists())
+                .map(main_checkout)
+        })
+        .unwrap_or(start);
+    (dir != home && dir.parent().is_some()).then_some(dir)
+}
+
+/// For a linked worktree (`.git` is a file pointing at `<main>/.git/worktrees/x`)
+/// the main checkout; otherwise `git_root` unchanged.
+fn main_checkout(git_root: &Path) -> PathBuf {
+    let resolve = || -> Option<PathBuf> {
+        let text = std::fs::read_to_string(git_root.join(".git")).ok()?;
+        let gitdir = git_root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim());
+        let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+        gitdir
+            .join(common.trim())
+            .canonicalize()
+            .ok()?
+            .parent()
+            .map(Path::to_path_buf)
+    };
+    resolve().unwrap_or_else(|| git_root.to_path_buf())
+}
+
+pub fn project_name_for(dir: &Path) -> String {
+    dir.file_name()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn config_base() -> PathBuf {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg);
@@ -1850,5 +1899,61 @@ mod tests {
         assert_eq!(view["values"]["agent"]["command"], "claude");
         assert_eq!(view["editable"], true);
         assert_eq!(view["api_keys"]["org_sync"], "none");
+    }
+
+    #[test]
+    fn resolve_project_prefers_config_then_git_root_then_cwd() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let repo = home.join("repo");
+        let sub = repo.join("a").join("b");
+        fs::create_dir_all(&sub).unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(sub.clone()));
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(repo.clone()));
+        fs::write(repo.join("a").join(".mynd.toml"), "").unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(repo.join("a")));
+    }
+
+    #[test]
+    fn resolve_project_skips_a_dotfiles_repo_and_has_no_project_at_home_or_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        fs::create_dir_all(home.join(".git")).unwrap();
+        let other = home.join("other");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(resolve_project(&other, &home), Some(other.clone()));
+        assert_eq!(resolve_project(&home, &home), None);
+        assert_eq!(resolve_project(Path::new("/"), &home), None);
+    }
+
+    #[test]
+    fn resolve_project_maps_a_linked_worktree_to_its_main_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat-x");
+        fs::create_dir_all(&gitdir).unwrap();
+        fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let wt = main.join(".worktrees").join("feat-x");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(main));
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_worktree_whose_gitdir_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let wt = home.join("orphan-wt");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), "gitdir: /no/such/gitdir\n").unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
+    }
+
+    #[test]
+    fn project_name_for_lowercases_and_dashes_whitespace() {
+        assert_eq!(project_name_for(Path::new("/x/My App")), "my-app");
+        assert_eq!(project_name_for(Path::new("/x/mynd")), "mynd");
     }
 }
