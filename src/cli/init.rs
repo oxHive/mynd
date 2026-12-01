@@ -223,8 +223,11 @@ pub fn scaffold(
         report.extend([
             ensure_project_claude_md(&project_root.join("CLAUDE.md"), &project_name)?,
             ensure_global_claude_block(&home.join(".claude").join("CLAUDE.md"))?,
-            ensure_claude_settings_hook(project_root)?,
         ]);
+        let removed = remove_legacy_session_hook(project_root)?;
+        if removed.1 == "updated" {
+            report.push(removed);
+        }
     }
 
     Ok(report)
@@ -394,43 +397,56 @@ pub(crate) fn append_block_if_absent(
     Ok((path.to_path_buf(), status))
 }
 
-/// Merge a SessionStart hook running `mynd session-start` into the
-/// project's .claude/settings.json, preserving all existing content.
-/// If the file exists but is not valid JSON, returns an error instead of
-/// overwriting it, so a malformed user file is never destroyed.
-pub(crate) fn ensure_claude_settings_hook(project_root: &Path) -> Result<(PathBuf, &'static str)> {
-    use anyhow::Context as _;
-
+/// Remove the per-repo SessionStart hook older versions wrote into
+/// `.claude/settings.json` (the plugin ships it now), keeping everything else
+/// and dropping any key it leaves empty. Returns "updated" if it removed
+/// something, "exists" otherwise (missing or malformed files are left alone).
+pub(crate) fn remove_legacy_session_hook(project_root: &Path) -> Result<(PathBuf, &'static str)> {
     let path = project_root.join(".claude").join("settings.json");
-    let status = if path.exists() { "updated" } else { "created" };
-    let existing = std::fs::read_to_string(&path).unwrap_or_else(|_| "{}".to_string());
-    if existing.contains("mynd session-start") || existing.contains("hivemind session-start") {
+    let Some(mut root) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+    else {
+        return Ok((path, "exists"));
+    };
+    let is_legacy = |h: &serde_json::Value| {
+        matches!(
+            h["command"].as_str().map(str::trim),
+            Some("mynd session-start" | "hivemind session-start")
+        )
+    };
+    let mut removed = false;
+    if let Some(hooks) = root.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+        if let Some(groups) = hooks.get_mut("SessionStart").and_then(|g| g.as_array_mut()) {
+            for group in groups.iter_mut() {
+                if let Some(inner) = group.get_mut("hooks").and_then(|i| i.as_array_mut()) {
+                    let before = inner.len();
+                    inner.retain(|h| !is_legacy(h));
+                    if inner.len() != before {
+                        removed = true;
+                        if inner.is_empty() {
+                            *group = serde_json::Value::Null;
+                        }
+                    }
+                }
+            }
+            groups.retain(|g| !g.is_null());
+            if removed && groups.is_empty() {
+                hooks.remove("SessionStart");
+            }
+        }
+        if removed
+            && hooks.is_empty()
+            && let Some(o) = root.as_object_mut()
+        {
+            o.remove("hooks");
+        }
+    }
+    if !removed {
         return Ok((path, "exists"));
     }
-    let mut root: serde_json::Value = serde_json::from_str(&existing).with_context(|| {
-        format!(
-            "{} is not valid JSON; fix or remove it, then re-run mynd init",
-            path.display()
-        )
-    })?;
-    let obj = root
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("{} root is not a JSON object", path.display()))?;
-    let hooks = obj.entry("hooks").or_insert(serde_json::json!({}));
-    let session_start = hooks
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"hooks\" is not a JSON object"))?
-        .entry("SessionStart")
-        .or_insert(serde_json::json!([]));
-    session_start
-        .as_array_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"SessionStart\" is not a JSON array"))?
-        .push(serde_json::json!({
-            "hooks": [{ "type": "command", "command": "mynd session-start" }]
-        }));
-    std::fs::create_dir_all(path.parent().unwrap())?;
     write_atomic(&path, &serde_json::to_string_pretty(&root)?)?;
-    Ok((path, status))
+    Ok((path, "updated"))
 }
 
 pub(crate) fn project_toml(name: &str) -> String {

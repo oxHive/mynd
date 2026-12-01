@@ -1397,51 +1397,110 @@ fn cmd_migrate_inner_proceeds_on_y_input() {
     assert_eq!(fs::read(&new_path).unwrap(), b"sqlite data");
 }
 
-// ── ensure_claude_settings_hook ──────────────────────────────────────────
+// ── plugin SessionStart hook ─────────────────────────────────────────────
 
 #[test]
-fn scaffold_writes_claude_session_start_hook() {
-    let proj = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let cfg = tempfile::tempdir().unwrap();
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let settings = fs::read_to_string(proj.path().join(".claude").join("settings.json")).unwrap();
-    assert!(settings.contains("SessionStart"));
-    assert!(settings.contains("mynd session-start"));
-    // idempotent
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let again = fs::read_to_string(proj.path().join(".claude").join("settings.json")).unwrap();
-    assert_eq!(again.matches("mynd session-start").count(), 1);
+fn plugin_manifest_declares_the_session_start_hook() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../.claude-plugin/plugin.json")).unwrap();
+    assert_eq!(
+        v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+        "MYND_HOOK=plugin mynd session-start"
+    );
 }
 
 #[test]
-fn hook_merge_preserves_existing_settings() {
-    let proj = tempfile::tempdir().unwrap();
-    let dir = proj.path().join(".claude");
-    fs::create_dir_all(&dir).unwrap();
+fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(
+        !plugin_hook_installed(home.path()),
+        "no installed_plugins.json"
+    );
+    let install = home.path().join("cache").join("mynd");
+    fs::create_dir_all(install.join(".claude-plugin")).unwrap();
     fs::write(
-        dir.join("settings.json"),
-        r#"{"permissions":{"allow":["Bash(ls:*)"]}}"#,
+        install.join(".claude-plugin").join("plugin.json"),
+        r#"{"name":"mynd"}"#,
     )
     .unwrap();
-    ensure_claude_settings_hook(proj.path()).unwrap();
-    let merged = fs::read_to_string(dir.join("settings.json")).unwrap();
-    assert!(merged.contains("Bash(ls:*)"), "existing keys preserved");
-    assert!(merged.contains("mynd session-start"));
+    let plugins = home.path().join(".claude").join("plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(
+        plugins.join("installed_plugins.json"),
+        serde_json::json!({"version": 2, "plugins": {"mynd@mynd": [{"installPath": install}]}})
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        !plugin_hook_installed(home.path()),
+        "an older plugin without the hook does not count"
+    );
+    fs::write(
+        install.join(".claude-plugin").join("plugin.json"),
+        include_str!("../../.claude-plugin/plugin.json"),
+    )
+    .unwrap();
+    assert!(plugin_hook_installed(home.path()));
+}
+
+fn write_settings(root: &Path, json: &serde_json::Value) -> std::path::PathBuf {
+    let dir = root.join(".claude");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    fs::write(&path, json.to_string()).unwrap();
+    path
 }
 
 #[test]
-fn hook_merge_refuses_to_overwrite_malformed_settings() {
+fn remove_legacy_session_hook_keeps_everything_else() {
     let proj = tempfile::tempdir().unwrap();
+    let settings = write_settings(
+        proj.path(),
+        &serde_json::json!({
+            "permissions": {"allow": ["Bash(ls:*)"]},
+            "hooks": {"SessionStart": [
+                {"hooks": [{"type": "command", "command": "mynd session-start"}]},
+                {"hooks": [{"type": "command", "command": "other-cmd"}]}
+            ]}
+        }),
+    );
+    let (_, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "updated");
+    let after = fs::read_to_string(&settings).unwrap();
+    assert!(after.contains("Bash(ls:*)"));
+    assert!(after.contains("other-cmd"));
+    assert!(!after.contains("mynd session-start"));
+}
+
+#[test]
+fn remove_legacy_session_hook_drops_keys_it_empties() {
+    let proj = tempfile::tempdir().unwrap();
+    let settings = write_settings(
+        proj.path(),
+        &serde_json::json!({"hooks": {"SessionStart": [
+            {"hooks": [{"type": "command", "command": "mynd session-start"}]}
+        ]}}),
+    );
+    remove_legacy_session_hook(proj.path()).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({}));
+}
+
+#[test]
+fn remove_legacy_session_hook_leaves_malformed_or_missing_files_alone() {
+    let proj = tempfile::tempdir().unwrap();
+    let (path, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "exists");
+    assert!(!path.exists(), "no file created");
     let dir = proj.path().join(".claude");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("settings.json"), "{oops").unwrap();
-    let result = ensure_claude_settings_hook(proj.path());
-    assert!(result.is_err(), "malformed JSON must be an error");
+    let (_, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "exists");
     assert_eq!(
         fs::read_to_string(dir.join("settings.json")).unwrap(),
-        "{oops",
-        "malformed file must be left untouched"
+        "{oops"
     );
 }
 
@@ -2781,8 +2840,12 @@ fn cmd_session_start_logs_and_prints_against_real_project_config() {
     // project `mynd` (no .mynd.toml needed), so this exercises the full
     // db-open + recall + log-write path against the isolated temp store.
     with_isolated_cli_env(|| {
+        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+        unsafe { std::env::set_var(PLUGIN_HOOK_ENV, "plugin") };
         cmd_session_start(false).unwrap();
         cmd_session_start(true).unwrap();
+        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+        unsafe { std::env::remove_var(PLUGIN_HOOK_ENV) };
     });
 }
 

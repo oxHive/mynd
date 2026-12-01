@@ -136,7 +136,45 @@ pub fn cmd_status(plain: bool) -> Result<()> {
     Ok(())
 }
 
+/// Set by the plugin's SessionStart hook so it runs even when it is the one installed.
+pub(crate) const PLUGIN_HOOK_ENV: &str = "MYND_HOOK";
+
+/// True when an installed `mynd@*` plugin's manifest ships the SessionStart hook.
+/// Any read or parse failure is false.
+pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let raw = std::fs::read_to_string(
+            home.join(".claude")
+                .join("plugins")
+                .join("installed_plugins.json"),
+        )
+        .ok()?;
+        let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        let found = v.get("plugins")?.as_object()?.iter().any(|(k, entries)| {
+            k.starts_with("mynd@")
+                && entries.as_array().is_some_and(|a| {
+                    a.iter().any(|e| {
+                        e["installPath"].as_str().is_some_and(|p| {
+                            std::fs::read_to_string(
+                                Path::new(p).join(".claude-plugin").join("plugin.json"),
+                            )
+                            .is_ok_and(|m| m.contains("MYND_HOOK=plugin"))
+                        })
+                    })
+                })
+        });
+        Some(found)
+    };
+    read().unwrap_or(false)
+}
+
 pub fn cmd_session_start(json: bool) -> Result<()> {
+    // The per-repo hook yields to the plugin hook so the context is not injected twice.
+    if std::env::var(PLUGIN_HOOK_ENV).as_deref() != Ok("plugin")
+        && plugin_hook_installed(&home_dir())
+    {
+        return Ok(());
+    }
     let cwd = std::env::current_dir()?;
     let db_path = crate::db::resolve_db_path();
     let out = tokio::runtime::Builder::new_current_thread()
