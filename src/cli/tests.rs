@@ -3378,6 +3378,33 @@ fn write_atomic_keeps_the_file_permissions() {
     assert_eq!(mode, 0o600);
 }
 
+#[cfg(unix)]
+#[test]
+fn write_atomic_writes_through_a_symlink_and_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("AGENTS.md");
+    fs::write(
+        &target,
+        format!("{PROJECT_CLAUDE_NOTICE_V2}\n# Team\nUse pnpm.\n"),
+    )
+    .unwrap();
+    let link = dir.path().join("CLAUDE.md");
+    std::os::unix::fs::symlink("AGENTS.md", &link).unwrap();
+
+    let (_, status) = ensure_project_claude_md(&link, "demo").unwrap();
+
+    assert_eq!(status, "migrated");
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let content = fs::read_to_string(&target).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("Use pnpm."));
+}
+
 #[test]
 fn write_atomic_does_not_share_its_temp_path_with_another_writer() {
     let dir = tempfile::tempdir().unwrap();

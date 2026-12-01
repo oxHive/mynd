@@ -317,7 +317,10 @@ pub fn scaffold(
 /// rename over the destination. This protects an existing user file (e.g. a
 /// customized ~/.claude/CLAUDE.md) from truncation if the process is interrupted
 /// mid-write. (tempfile is dev-only, so the temp file is created manually.)
+/// A symlink (`CLAUDE.md -> AGENTS.md`) is written through to its target and
+/// kept; a dangling one is replaced, as there is no target to write.
 pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -829,8 +832,9 @@ pub(crate) fn upgrade_global_claude_block(path: &Path) -> Result<BlockUpgrade> {
     {
         return Ok(BlockUpgrade::Customized);
     }
-    // A symlinked file belongs to a dotfiles manager; renaming over it would
-    // replace the link with a plain file. Leave it for `mynd init` to explain.
+    // A symlinked file belongs to a dotfiles manager, whose target may be
+    // read-only or versioned, and this upgrade also runs at every startup.
+    // Leave it for `mynd init` to explain.
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Ok(BlockUpgrade::Customized);
     }
