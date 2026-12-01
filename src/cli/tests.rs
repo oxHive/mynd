@@ -1442,9 +1442,11 @@ fn cmd_migrate_inner_proceeds_on_y_input() {
 fn plugin_manifest_declares_the_session_start_hook() {
     let v: serde_json::Value =
         serde_json::from_str(include_str!("../../.claude-plugin/plugin.json")).unwrap();
+    let hook = &v["hooks"]["SessionStart"][0]["hooks"][0];
+    assert_eq!(hook["command"], "MYND_HOOK=plugin mynd session-start");
     assert_eq!(
-        v["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-        "MYND_HOOK=plugin mynd session-start"
+        hook["timeout"], 10,
+        "a stuck hook must not hold up the session"
     );
 }
 
@@ -1480,6 +1482,80 @@ fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
     )
     .unwrap();
     assert!(plugin_hook_installed(home.path()));
+}
+
+/// With `[sync]` and `[org_sync]` enabled the hook reads the local replica
+/// files directly: no network (the remote is a closed port), no migrations,
+/// no log row, and no file created when there is no replica yet.
+#[test]
+fn session_start_reads_synced_stores_locally_without_the_network() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(base.join("cfg").join("mynd")).unwrap();
+    fs::write(
+        base.join("cfg").join("mynd").join("config.toml"),
+        "[sync]\nenabled = true\nremote_url = \"http://127.0.0.1:9\"\napi_key = \"\"\n\
+         [org_sync]\nenabled = true\nremote_url = \"http://127.0.0.1:9\"\napi_key = \"\"\n",
+    )
+    .unwrap();
+    let db = base.join("memories.db");
+    let org_db = base.join("org.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+        std::env::set_var("HIVEMIND_ORG_DB_PATH", &org_db);
+    }
+    let empty = session_start_output(&proj, &home, false);
+    let created_files = db.exists() || org_db.exists();
+    common::block_on(async {
+        let database = crate::db::open_database(
+            &crate::config::SyncSettings::default(),
+            db.to_str().unwrap(),
+        )
+        .await?;
+        let conn = database.connect()?;
+        crate::db::run_migrations(&conn).await?;
+        crate::store::SqliteStore::new(conn)
+            .store(&crate::store::NewMemoryRow {
+                id: "mem_root",
+                title: "proj root",
+                content: "# proj index",
+                tags: &["role:root".to_string(), "project:proj".to_string()],
+                token_count: None,
+                layer: "workspace",
+                memory_type: "project",
+            })
+            .await?;
+        Ok(())
+    })
+    .unwrap();
+    let loaded = session_start_output(&proj, &home, false);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+        std::env::remove_var("HIVEMIND_ORG_DB_PATH");
+    }
+    assert_eq!(empty.unwrap(), "", "no replica yet: nothing to inject");
+    assert!(!created_files, "the hook must not create replica files");
+    let loaded = loaded.unwrap();
+    assert!(loaded.contains("# proj index"), "got: {loaded}");
+    let log_rows: i64 = common::block_on(async {
+        let database = libsql::Builder::new_local(&db).build().await?;
+        let mut rows = database
+            .connect()?
+            .query("SELECT COUNT(*) FROM session_start_log", ())
+            .await?;
+        Ok(rows.next().await?.unwrap().get(0)?)
+    })
+    .unwrap();
+    assert_eq!(log_rows, 0, "a synced store is never written by the hook");
 }
 
 fn write_settings(root: &Path, json: &serde_json::Value) -> std::path::PathBuf {

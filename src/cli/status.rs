@@ -169,15 +169,21 @@ pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
 }
 
 pub fn cmd_session_start(json: bool) -> Result<()> {
-    // The per-repo hook yields to the plugin hook so the context is not injected twice.
-    if std::env::var(PLUGIN_HOOK_ENV).as_deref() != Ok("plugin")
-        && plugin_hook_installed(&home_dir())
-    {
-        return Ok(());
+    let out = session_start_output(&std::env::current_dir()?, &home_dir(), json)?;
+    if !out.is_empty() {
+        println!("{out}");
     }
-    let cwd = std::env::current_dir()?;
+    Ok(())
+}
+
+/// What `mynd session-start` prints in `cwd`; empty when there is nothing to inject.
+pub(crate) fn session_start_output(cwd: &Path, home: &Path, json: bool) -> Result<String> {
+    // The per-repo hook yields to the plugin hook so the context is not injected twice.
+    if std::env::var(PLUGIN_HOOK_ENV).as_deref() != Ok("plugin") && plugin_hook_installed(home) {
+        return Ok(String::new());
+    }
     let db_path = crate::db::resolve_db_path();
-    let out = tokio::runtime::Builder::new_current_thread()
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
@@ -186,53 +192,63 @@ pub fn cmd_session_start(json: bool) -> Result<()> {
                     Ok(s) => (s.sync, s.org_sync),
                     Err(_) => (crate::config::SyncSettings::default(), None),
                 };
-            let database = crate::db::open_database(&sync_settings, &db_path).await?;
-            let conn = database.connect()?;
-            crate::db::run_migrations(&conn).await?;
-            let store = crate::store::SqliteStore::new(conn);
-
-            let org_store = match &org_sync_settings {
-                Some(org_sync) => {
-                    let org_db_path = crate::db::resolve_org_db_path();
-                    match crate::db::open_database(org_sync, &org_db_path).await {
-                        Ok(org_database) => match org_database.connect() {
-                            Ok(org_conn) => match crate::db::run_migrations(&org_conn).await {
-                                Ok(()) => Some(crate::store::SqliteStore::new(org_conn)),
-                                Err(e) => {
-                                    tracing::warn!("org db migration failed: {e:#}");
-                                    None
-                                }
-                            },
-                            Err(e) => {
-                                tracing::warn!("org db connect failed: {e:#}");
-                                None
-                            }
-                        },
-                        Err(e) => {
-                            tracing::warn!("could not open org database: {e:#}");
-                            None
-                        }
-                    }
-                }
+            // A synced store is a replica of a remote: opening it as one contacts
+            // the remote, and writing to it locally would diverge. The hook runs
+            // in every directory, so it only reads the local replica files.
+            let synced = sync_settings.enabled;
+            let store = if !synced {
+                let database = crate::db::open_database(&sync_settings, &db_path).await?;
+                let conn = database.connect()?;
+                crate::db::run_migrations(&conn).await?;
+                crate::store::SqliteStore::new(conn)
+            } else if let Some(s) = open_local_replica(&db_path).await? {
+                s
+            } else {
+                // No replica yet: an empty store.
+                let conn = libsql::Builder::new_local(":memory:")
+                    .build()
+                    .await?
+                    .connect()?;
+                crate::db::run_migrations(&conn).await?;
+                crate::store::SqliteStore::new(conn)
+            };
+            let org_store = match org_sync_settings {
+                Some(_) => open_local_replica(&crate::db::resolve_org_db_path())
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("could not open org database: {e:#}");
+                        None
+                    }),
                 None => None,
             };
 
-            let config = crate::config::load_config(&cwd)?;
+            let config = crate::config::load_config_with_global(
+                crate::config::resolve_project(cwd, home).as_deref(),
+                &crate::config::global_config_path(),
+            )?;
             let result =
                 crate::session::execute_session_start(&config, &store, org_store.as_ref()).await?;
-            if !result.is_empty()
+            if !synced
+                && !result.is_empty()
                 && let Err(e) = store
                     .log_session_start(&cwd.to_string_lossy(), &result)
                     .await
             {
                 tracing::warn!("failed to write session_start_log entry: {e:#}");
             }
-            Ok::<_, anyhow::Error>(render_session_start(&result, json))
-        })?;
-    if !out.is_empty() {
-        println!("{out}");
+            Ok(render_session_start(&result, json))
+        })
+}
+
+/// A synced store's local replica file opened as a plain database, so the
+/// session-start hook never waits on the network. `None` when there is no
+/// replica file yet.
+async fn open_local_replica(path: &str) -> Result<Option<crate::store::SqliteStore>> {
+    if !Path::new(path).is_file() {
+        return Ok(None);
     }
-    Ok(())
+    let conn = libsql::Builder::new_local(path).build().await?.connect()?;
+    Ok(Some(crate::store::SqliteStore::new(conn)))
 }
 
 pub(crate) fn render_session_start(
