@@ -404,6 +404,8 @@ mynd analytics [--days N] [--limit N]         Tag/type/project counts, activity 
 
 Pass `--json` where available for machine-readable output. Run `mynd <command> --help` for full flag lists.
 
+Commands that ask for confirmation need `--yes` when not run in a terminal; otherwise they decline.
+
 ---
 
 ## Configuration

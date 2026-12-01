@@ -80,17 +80,37 @@ pub(crate) fn block_on<T>(fut: impl std::future::Future<Output = Result<T>>) -> 
 }
 
 /// Confirms a destructive action unless `--yes` was passed. Returns `Ok(true)`
-/// to proceed.
+/// to proceed. When stdin is not a terminal it declines instead of blocking on
+/// a read nobody will answer.
 pub(crate) fn confirm(prompt: &str, yes: bool) -> Result<bool> {
+    use std::io::IsTerminal as _;
+    confirm_with(
+        prompt,
+        yes,
+        std::io::stdin().is_terminal(),
+        &mut std::io::stdin().lock(),
+    )
+}
+
+pub(crate) fn confirm_with(
+    prompt: &str,
+    yes: bool,
+    interactive: bool,
+    input: &mut dyn std::io::BufRead,
+) -> Result<bool> {
     if yes {
         return Ok(true);
+    }
+    if !interactive {
+        println!("{prompt} [y/N] no (not a terminal; pass --yes to confirm)");
+        return Ok(false);
     }
     use std::io::Write as _;
     print!("{prompt} [y/N] ");
     std::io::stdout().flush()?;
-    let mut input = String::new();
-    std::io::stdin().read_line(&mut input)?;
-    Ok(input.trim().eq_ignore_ascii_case("y"))
+    let mut line = String::new();
+    input.read_line(&mut line)?;
+    Ok(line.trim().eq_ignore_ascii_case("y"))
 }
 
 pub(crate) fn print_json(v: &serde_json::Value) {

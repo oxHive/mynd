@@ -39,6 +39,13 @@ pub fn cmd_update(json: bool) -> Result<()> {
 /// the install script. Only for script installs — Homebrew and cargo own
 /// their binaries, so for those this prints the right command instead.
 pub fn cmd_upgrade(yes: bool) -> Result<()> {
+    cmd_upgrade_with(yes, confirm)
+}
+
+pub(crate) fn cmd_upgrade_with(
+    yes: bool,
+    confirm: impl FnOnce(&str, bool) -> Result<bool>,
+) -> Result<()> {
     let method = InstallMethod::detect();
     let InstallMethod::Script { install_dir } = &method else {
         println!("{}", method.refusal_message());

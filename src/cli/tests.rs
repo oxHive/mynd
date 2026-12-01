@@ -2476,6 +2476,28 @@ fn analytics_handles_empty_store() {
 }
 
 #[test]
+fn confirm_with_non_interactive_declines_without_reading_input() {
+    let mut input: &[u8] = b"y\n";
+    assert!(!common::confirm_with("proceed?", false, false, &mut input).unwrap());
+    assert_eq!(input, b"y\n", "input must stay unread");
+}
+
+#[test]
+fn confirm_with_interactive_accepts_y_and_declines_empty() {
+    let mut yes: &[u8] = b"y\n";
+    assert!(common::confirm_with("proceed?", false, true, &mut yes).unwrap());
+    let mut empty: &[u8] = b"\n";
+    assert!(!common::confirm_with("proceed?", false, true, &mut empty).unwrap());
+}
+
+#[test]
+fn confirm_with_yes_returns_true_without_reading() {
+    let mut input: &[u8] = b"n\n";
+    assert!(common::confirm_with("proceed?", true, false, &mut input).unwrap());
+    assert_eq!(input, b"n\n");
+}
+
+#[test]
 fn confirm_short_circuits_when_yes_is_true() {
     assert!(common::confirm("proceed?", true).unwrap());
 }
@@ -2551,10 +2573,10 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
         std::env::set_var("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
         std::env::set_var("MYND_INSTALL_SCRIPT_URL", "http://127.0.0.1:1/install");
     }
-    // `cargo test` runs with an empty/closed stdin, so `confirm()` reads EOF
-    // and returns false — this must short-circuit before the install script.
+    // The injected confirm declines, independent of the process stdin — this
+    // must short-circuit before the install script.
     // (The test binary lives under target/, so it detects as a script install.)
-    let result = cmd_upgrade(false);
+    let result = self_update::cmd_upgrade_with(false, |_, _| Ok(false));
     // SAFETY: as above.
     unsafe {
         std::env::remove_var("MYND_UPDATE_CHECK_URL");
