@@ -20,7 +20,7 @@ Transport: streamable HTTP (MCP 1.x). No authentication required for local conne
 
 #### `mynd_session_start`
 
-Call once at the start of every session. Loads the memories configured in `.mynd.toml` for the current project and returns them as structured JSON within the configured token budget.
+Call once at the start of every session. Loads the project's root index and the configured recalls and returns them as structured JSON within the configured token budget.
 
 **Input:**
 ```json
@@ -31,7 +31,7 @@ Call once at the start of every session. Loads the memories configured in `.mynd
 
 **Output:** JSON with recalled memories, token usage, and skipped entries (if any hit the budget cap).
 
-This is the only tool that reads `.mynd.toml`. All other tools operate on the memory store directly.
+All other tools operate on the memory store directly.
 
 ---
 
@@ -222,7 +222,7 @@ To give an AI agent access to Mynd:
 ```markdown
 ## Mynd memory
 
-At the start of every session, call `mynd_session_start` with the absolute path of the current project if `.mynd.toml` exists here.
+At the start of every session, call `mynd_session_start` with the absolute path of the current project unless a `<mynd-context>` block is already present.
 
 Store memories when the user explicitly asks ("remember this", "store that"). Never auto-store.
 Use `memory_recall` or `memory_search` any time the user asks about past context.

@@ -11,26 +11,23 @@ memory_get_edges, memory_tree, mynd_session_start.
 
 At the start of every session, before doing anything else:
 
-1. Check if .mynd.toml exists in the project root.
-2. If it exists, call mynd_session_start with the project root path immediately.
-3. Incorporate the returned context silently: do not narrate it.
+1. If a <mynd-context> block is already in the session context (injected by
+   the SessionStart hook), use it and do not call mynd_session_start.
+2. Otherwise call \`mynd_session_start\` with the project root path. An empty
+   result means Mynd holds nothing for this project.
+3. Incorporate the context silently: do not narrate it.
 
-After calling mynd_session_start:
+After session start:
 
 - If budget.truncated is true, mention once: "Some memory entries were skipped
-  due to token budget. Run mynd status to review."
+  due to token budget. Run \`mynd status\` to review."
 - If any skipped entry has reason not_found, mention once which recalls were not
-  found so the user can check their .mynd.toml.
-- If roots_missing is true, say in your first reply: "This project has no
-  memory index yet. Run /memory-audit to build one."
+  found so the user can check the recalls in ~/.config/mynd/config.toml or the
+  project's .mynd.toml.
+- If roots_missing is true, or the injected context says the project has no
+  root index, say in your first reply: "This project has no memory index yet.
+  Run /memory-audit to build one."
 - Then proceed normally.
-
-If .mynd.toml does not exist:
-
-- Do not call mynd_session_start.
-- Tools remain available on demand.
-- If the user seems to be starting a new project, suggest: "Run mynd init
-  to set up memory hooks for this project."
 
 ## Reading memory: navigate from the root
 
@@ -61,7 +58,7 @@ design decisions), suggest: "That seems worth remembering. Should I store it?"
 Wait for explicit confirmation before calling memory_store.
 `
 
-export default (async ({ client, directory, $ }) => {
+export default (async ({ client, $ }) => {
   const myndBin = await resolveMynd($)
   const installedSkills = installSkills()
   if (installedSkills.length) {
@@ -108,14 +105,6 @@ export default (async ({ client, directory, $ }) => {
 
     "experimental.chat.system.transform": async (_input, output) => {
       if (!output.content) output.content = []
-      const configPath = resolve(directory, ".mynd.toml")
-      if (!existsSync(configPath)) {
-        output.content.push(
-          "Mynd is available but not initialized for this project. Run: mynd init",
-        )
-        return
-      }
-
       output.content.push(MYND_INSTRUCTIONS)
     },
   }

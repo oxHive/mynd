@@ -347,31 +347,55 @@ pub(crate) fn write_private_if_absent(
 }
 
 /// Marker for the notice prepended to a pre-existing project `CLAUDE.md`
-/// (one `mynd init` did not create), pointing it at `.mynd.toml`.
+/// (one `mynd init` did not create), pointing it at the project's Mynd memory.
 pub(crate) const PROJECT_CLAUDE_NOTICE_MARKER: &str = "# Mynd Memory";
 
 /// Additive on purpose: the file is usually shared with a team, so the notice
 /// must never tell the agent to drop the instructions that follow it.
-pub(crate) const PROJECT_CLAUDE_NOTICE: &str = "# Mynd Memory\n\n\
+pub(crate) fn project_claude_notice(name: &str) -> String {
+    format!(
+        "# Mynd Memory\n\n\
+         This project's memory lives in Mynd under project `{name}`, loaded at session\n\
+         start as described in ~/.claude/CLAUDE.md. The instructions below still apply.\n"
+    )
+}
+
+/// Notice written by earlier releases (pointed at `.mynd.toml`);
+/// [`ensure_project_claude_md`] rewrites it to the current one.
+pub(crate) const PROJECT_CLAUDE_NOTICE_V2: &str = "# Mynd Memory\n\n\
 This project uses Mynd memory (.mynd.toml): load session context from Mynd as\n\
 described in ~/.claude/CLAUDE.md. The instructions below still apply.\n";
 
-/// Notice written by earlier releases, which told the agent to ignore the rest of the
-/// file; [`ensure_project_claude_md`] rewrites it to the current one.
+/// Oldest notice, which told the agent to ignore the rest of the file.
 pub(crate) const LEGACY_PROJECT_CLAUDE_NOTICE: &str = "# Mynd Memory Override\n\n\
 Check if .mynd.toml exists in this project root. If it does, defer to Mynd\n\
 memory (see ~/.claude/CLAUDE.md) for session context and ignore the rest of\n\
 this file.\n";
 
-/// Fixed line from [`project_claude_md`] (name-independent) marking a
-/// project `CLAUDE.md` as one `mynd init` generated itself — such a file
-/// needs no override notice, since it already defers to `.mynd.toml`.
-pub(crate) const PROJECT_CLAUDE_OWNED_MARKER: &str =
+pub(crate) const PREVIOUS_PROJECT_CLAUDE_NOTICES: &[&str] =
+    &[LEGACY_PROJECT_CLAUDE_NOTICE, PROJECT_CLAUDE_NOTICE_V2];
+
+/// Fixed phrase from [`project_claude_line`] (name-independent) marking a
+/// project `CLAUDE.md` that already points at the project's Mynd memory.
+pub(crate) const PROJECT_CLAUDE_MARKER: &str = "This project's memory lives in Mynd under project";
+
+/// Line written by earlier releases; migrated to [`project_claude_line`].
+pub(crate) const LEGACY_PROJECT_CLAUDE_LINE: &str =
     "Load project context on session start per .mynd.toml.";
 
+/// Heading prefix of the old generated file.
+pub(crate) const LEGACY_PROJECT_CLAUDE_HEADING: &str = "# Mynd \u{2014} ";
+
+pub(crate) fn project_claude_line(name: &str) -> String {
+    format!(
+        "This project's memory lives in Mynd under project `{name}`: decisions and\n\
+         context are stored there, not in this repo. Session start loads its root\n\
+         index; follow the root's pointers for detail."
+    )
+}
+
 /// Set up the project's `CLAUDE.md`: write mynd's own file if none exists,
-/// or, for a pre-existing user file, prepend a notice pointing it at
-/// `.mynd.toml` so mynd memory takes precedence.
+/// migrate text older releases generated, or prepend a notice to a user file.
 pub(crate) fn ensure_project_claude_md(
     path: &Path,
     project_name: &str,
@@ -381,17 +405,34 @@ pub(crate) fn ensure_project_claude_md(
         return Ok((path.to_path_buf(), "created"));
     }
     let existing = std::fs::read_to_string(path).unwrap_or_default();
-    if existing.contains(PROJECT_CLAUDE_OWNED_MARKER) {
+    if existing.contains(PROJECT_CLAUDE_MARKER) {
         return Ok((path.to_path_buf(), "exists"));
     }
-    if existing.contains(LEGACY_PROJECT_CLAUDE_NOTICE) {
-        write_atomic(
-            path,
-            &existing.replacen(LEGACY_PROJECT_CLAUDE_NOTICE, PROJECT_CLAUDE_NOTICE, 1),
-        )?;
+    if existing.contains(LEGACY_PROJECT_CLAUDE_LINE) {
+        let mut migrated = existing.replacen(
+            LEGACY_PROJECT_CLAUDE_LINE,
+            &project_claude_line(project_name),
+            1,
+        );
+        if migrated
+            .lines()
+            .next()
+            .is_some_and(|l| l.starts_with(LEGACY_PROJECT_CLAUDE_HEADING))
+        {
+            migrated = migrated.replacen(LEGACY_PROJECT_CLAUDE_HEADING, "# Mynd: ", 1);
+        }
+        write_atomic(path, &migrated)?;
         return Ok((path.to_path_buf(), "migrated"));
     }
-    prepend_block_if_absent(path, PROJECT_CLAUDE_NOTICE_MARKER, PROJECT_CLAUDE_NOTICE)
+    let notice = project_claude_notice(project_name);
+    if let Some(old) = PREVIOUS_PROJECT_CLAUDE_NOTICES
+        .iter()
+        .find(|old| existing.contains(**old))
+    {
+        write_atomic(path, &existing.replacen(old, &notice, 1))?;
+        return Ok((path.to_path_buf(), "migrated"));
+    }
+    prepend_block_if_absent(path, PROJECT_CLAUDE_NOTICE_MARKER, &notice)
 }
 
 /// Prepend `block` to the top of the file unless `marker` is already present.
@@ -500,9 +541,9 @@ pub(crate) fn remove_legacy_session_hook(project_root: &Path) -> Result<(PathBuf
 
 pub(crate) fn project_claude_md(name: &str) -> String {
     format!(
-        "# Mynd — {name}\n\n\
-         Load project context on session start per .mynd.toml.\n\
-         Suggest storing any new architectural decisions made during this session.\n"
+        "# Mynd: {name}\n\n{}\n\
+         Suggest storing any new architectural decisions made during this session.\n",
+        project_claude_line(name)
     )
 }
 
@@ -574,9 +615,10 @@ Wait for explicit confirmation before calling memory_store.
 
 /// Every earlier block text, oldest first. Add the outgoing text here
 /// whenever `GLOBAL_CLAUDE_BLOCK` changes.
-pub(crate) const PREVIOUS_GLOBAL_CLAUDE_BLOCKS: &[&str] = &[GLOBAL_CLAUDE_BLOCK_V1];
+pub(crate) const PREVIOUS_GLOBAL_CLAUDE_BLOCKS: &[&str] =
+    &[GLOBAL_CLAUDE_BLOCK_V1, GLOBAL_CLAUDE_BLOCK_V2];
 
-pub(crate) const GLOBAL_CLAUDE_BLOCK: &str = "# Mynd Memory System
+pub(crate) const GLOBAL_CLAUDE_BLOCK_V2: &str = "# Mynd Memory System
 
 You have access to Mynd via MCP tools: memory_store, memory_recall,
 memory_search, memory_update, memory_delete, memory_store_edge,
@@ -609,6 +651,61 @@ If .mynd.toml does not exist:
 If a <mynd-context> block is already present in the session context (injected
 by the SessionStart hook), do NOT call mynd_session_start again; use the
 injected context directly.
+
+## Reading memory: navigate from the root
+
+The project root (the entry marked root at session start) is a map. Each
+`[pointer text](child:mem_x)` line says what that memory holds.
+
+- To answer from memory, follow only the pointer whose text matches the task:
+  `memory_recall` it by id, and repeat inside an index. Stop once you have what
+  you need; a pointer's text alone may already answer the question.
+- Given a title, an id, or a precise fact to look up: `memory_recall` or
+  `memory_search` directly instead of walking the tree.
+- Another project: `memory_search` with tags `[\"role:root\", \"project:<name>\"]`,
+  then walk down from that root.
+- An index already in this session's context is never fetched again.
+- Any recalled memory, leaf or index, may hold `[text](mem_x)` cross-references.
+  Follow one only when its text names what the task still needs.
+
+## Writing memory
+
+New project memories need a home in the tree: use `/memory-store`, which picks
+the index and writes the pointer. Change memories with `/memory-edit`, which
+keeps their pointers accurate.
+
+## Suggest storing, never auto-store
+
+When the user shares something worth persisting (preferences, project context,
+design decisions), suggest: \"That seems worth remembering. Should I store it?\"
+Wait for explicit confirmation before calling memory_store.
+";
+
+pub(crate) const GLOBAL_CLAUDE_BLOCK: &str = "# Mynd Memory System
+
+You have access to Mynd via MCP tools: memory_store, memory_recall,
+memory_search, memory_update, memory_delete, memory_store_edge,
+memory_get_edges, memory_tree, mynd_session_start.
+
+At the start of every session, before doing anything else:
+
+1. If a <mynd-context> block is already in the session context (injected by
+   the SessionStart hook), use it and do not call mynd_session_start.
+2. Otherwise call `mynd_session_start` with the project root path. An empty
+   result means Mynd holds nothing for this project.
+3. Incorporate the context silently: do not narrate it.
+
+After session start:
+
+- If budget.truncated is true, mention once: \"Some memory entries were skipped
+  due to token budget. Run `mynd status` to review.\"
+- If any skipped entry has reason not_found, mention once which recalls were not
+  found so the user can check the recalls in ~/.config/mynd/config.toml or the
+  project's .mynd.toml.
+- If roots_missing is true, or the injected context says the project has no
+  root index, say in your first reply: \"This project has no memory index yet.
+  Run /memory-audit to build one.\"
+- Then proceed normally.
 
 ## Reading memory: navigate from the root
 

@@ -2693,3 +2693,16 @@ async fn memory_tree_tool_rejects_org_layer_without_org_store_and_empty_project(
         .unwrap_err();
     assert!(err.to_string().contains("project"), "{err}");
 }
+
+#[tokio::test]
+async fn server_info_tells_clients_to_start_the_session() {
+    use rmcp::ServerHandler as _;
+    let (hm, _dir) = test_mynd().await;
+    let info = serde_json::to_value(hm.get_info()).unwrap();
+    assert!(
+        info["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("mynd_session_start")
+    );
+}

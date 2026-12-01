@@ -360,49 +360,83 @@ fn scaffold_migrates_an_existing_legacy_global_block() {
 }
 
 #[test]
-fn ensure_project_claude_md_prepends_notice_on_foreign_file() {
+fn ensure_project_claude_md_writes_the_new_file_then_leaves_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
-    fs::write(&path, "# My rules\nAlways write tests first.\n").unwrap();
 
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status, "updated");
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+    assert_eq!(status, "created");
     let content = fs::read_to_string(&path).unwrap();
-    assert!(content.starts_with(PROJECT_CLAUDE_NOTICE_MARKER));
-    assert!(content.contains(".mynd.toml"));
-    assert!(content.contains("Always write tests first."));
+    assert_eq!(content, project_claude_md("demo"));
+    assert!(content.contains("project `demo`"));
+    assert!(!content.contains(".mynd.toml"));
 
-    // idempotent: running again does not duplicate the notice
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
+    let (_, status2) = ensure_project_claude_md(&path, "demo").unwrap();
     assert_eq!(status2, "exists");
-    assert_eq!(
-        fs::read_to_string(&path)
-            .unwrap()
-            .matches(PROJECT_CLAUDE_NOTICE_MARKER)
-            .count(),
-        1
-    );
 }
 
 #[test]
-fn ensure_project_claude_md_rewrites_legacy_ignore_notice() {
+fn ensure_project_claude_md_rewrites_the_old_heading_and_line_only() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
-    fs::write(
-        &path,
-        format!("{LEGACY_PROJECT_CLAUDE_NOTICE}\n# Team rules\nUse pnpm.\n"),
-    )
-    .unwrap();
+    let before = "# Mynd \u{2014} demo\n\nLoad project context on session start per .mynd.toml.\n\
+                  Suggest storing any new architectural decisions made during this session.\n\n\
+                  ## Dashboard\nkeep me\n";
+    fs::write(&path, before).unwrap();
 
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
     assert_eq!(status, "migrated");
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(content.starts_with(PROJECT_CLAUDE_NOTICE));
-    assert!(!content.contains("ignore the rest"));
-    assert!(content.contains("Use pnpm."));
+    let after = fs::read_to_string(&path).unwrap();
+    let expected = before
+        .replacen("# Mynd \u{2014} demo", "# Mynd: demo", 1)
+        .replacen(LEGACY_PROJECT_CLAUDE_LINE, &project_claude_line("demo"), 1);
+    assert_eq!(after, expected);
+    assert!(after.contains("## Dashboard\nkeep me"));
+    assert_eq!(ensure_project_claude_md(&path, "demo").unwrap().1, "exists");
 
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status2, "exists");
+    // the old line under another first line keeps that first line
+    let other = dir.path().join("OTHER.md");
+    fs::write(&other, format!("# Team\n\n{LEGACY_PROJECT_CLAUDE_LINE}\n")).unwrap();
+    assert_eq!(
+        ensure_project_claude_md(&other, "demo").unwrap().1,
+        "migrated"
+    );
+    assert!(fs::read_to_string(&other).unwrap().starts_with("# Team\n"));
+}
+
+#[test]
+fn ensure_project_claude_md_rewrites_every_older_notice() {
+    for old in PREVIOUS_PROJECT_CLAUDE_NOTICES {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CLAUDE.md");
+        fs::write(&path, format!("{old}\n# Team rules\nUse pnpm.\n")).unwrap();
+
+        let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+        assert_eq!(status, "migrated");
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.starts_with(&project_claude_notice("demo")));
+        assert!(content.contains("Use pnpm."));
+    }
+}
+
+#[test]
+fn ensure_project_claude_md_prepends_the_notice_to_a_foreign_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("CLAUDE.md");
+    fs::write(&path, "# Team rules\nUse pnpm.\n").unwrap();
+
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+    assert_eq!(status, "updated");
+    let content = fs::read_to_string(&path).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("Use pnpm."));
+}
+
+#[test]
+fn global_block_no_longer_gates_on_a_project_file() {
+    assert!(!GLOBAL_CLAUDE_BLOCK.contains("Check if .mynd.toml exists"));
+    assert!(!GLOBAL_CLAUDE_BLOCK.contains("If .mynd.toml does not exist"));
+    assert!(GLOBAL_CLAUDE_BLOCK.contains("## Reading memory: navigate from the root"));
 }
 
 #[test]
@@ -422,21 +456,6 @@ fn scaffold_without_claude_skips_claude_files() {
 fn mcp_install_claude_points_at_plugin() {
     let err = cmd_mcp_install("claude").unwrap_err().to_string();
     assert!(err.contains("claude plugin install mynd@mynd"));
-}
-
-#[test]
-fn ensure_project_claude_md_skips_notice_on_own_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("CLAUDE.md");
-
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status, "created");
-
-    // re-running over mynd's own generated file adds no override notice
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status2, "exists");
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(!content.contains(PROJECT_CLAUDE_NOTICE_MARKER));
 }
 
 #[test]
@@ -2966,30 +2985,32 @@ fn find_owning_falls_back_to_org_store_and_reports_true_miss() {
 
 #[test]
 fn upgrade_global_claude_block_replaces_a_known_old_block_in_place() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("CLAUDE.md");
-    fs::write(
-        &path,
-        format!("# My rules\n\nkeep me\n\n{GLOBAL_CLAUDE_BLOCK_V1}\n# After\n\nkeep me too\n"),
-    )
-    .unwrap();
+    for old in PREVIOUS_GLOBAL_CLAUDE_BLOCKS {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CLAUDE.md");
+        fs::write(
+            &path,
+            format!("# My rules\n\nkeep me\n\n{old}\n# After\n\nkeep me too\n"),
+        )
+        .unwrap();
 
-    assert_eq!(
-        upgrade_global_claude_block(&path).unwrap(),
-        BlockUpgrade::Upgraded
-    );
-    let gc = fs::read_to_string(&path).unwrap();
-    assert!(
-        gc.starts_with("# My rules\n\nkeep me\n\n# Mynd Memory System"),
-        "{gc}"
-    );
-    assert!(gc.contains("## Reading memory: navigate from the root"));
-    assert!(gc.contains("# After\n\nkeep me too"));
-    assert!(!gc.contains('\u{2014}'), "the new block has no em dash");
-    assert_eq!(
-        upgrade_global_claude_block(&path).unwrap(),
-        BlockUpgrade::Current
-    );
+        assert_eq!(
+            upgrade_global_claude_block(&path).unwrap(),
+            BlockUpgrade::Upgraded
+        );
+        let gc = fs::read_to_string(&path).unwrap();
+        assert!(
+            gc.starts_with("# My rules\n\nkeep me\n\n# Mynd Memory System"),
+            "{gc}"
+        );
+        assert!(gc.contains("## Reading memory: navigate from the root"));
+        assert!(gc.contains("# After\n\nkeep me too"));
+        assert!(!gc.contains('\u{2014}'), "the new block has no em dash");
+        assert_eq!(
+            upgrade_global_claude_block(&path).unwrap(),
+            BlockUpgrade::Current
+        );
+    }
 }
 
 #[test]
