@@ -455,18 +455,17 @@ pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
 }
 
 /// For a linked worktree (`.git` is a file pointing at `<main>/.git/worktrees/x`)
-/// the main checkout; otherwise `git_root` unchanged.
+/// the main checkout; otherwise `git_root` unchanged. The common dir's parent
+/// counts as the main checkout only when it has a `.git` of its own: a bare
+/// repo's (`x.git`) parent is just the folder holding it and other repos.
 fn main_checkout(git_root: &Path) -> PathBuf {
     let resolve = || -> Option<PathBuf> {
         let text = std::fs::read_to_string(git_root.join(".git")).ok()?;
         let gitdir = git_root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim());
         let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
-        gitdir
-            .join(common.trim())
-            .canonicalize()
-            .ok()?
-            .parent()
-            .map(Path::to_path_buf)
+        let main = gitdir.join(common.trim()).canonicalize().ok()?;
+        let main = main.parent()?;
+        main.join(".git").exists().then(|| main.to_path_buf())
     };
     resolve().unwrap_or_else(|| git_root.to_path_buf())
 }
@@ -2059,6 +2058,56 @@ mod tests {
         fs::create_dir_all(&wt).unwrap();
         fs::write(wt.join(".git"), "gitdir: /no/such/gitdir\n").unwrap();
         assert_eq!(resolve_project(&wt, &home), Some(wt));
+    }
+
+    /// A linked worktree whose `.git` file says `gitdir: <gitdir>`, with
+    /// `<gitdir>/commondir` holding `commondir`.
+    fn linked_worktree(wt: &Path, gitdir_line: &str, gitdir: &Path, commondir: &str) {
+        fs::create_dir_all(gitdir).unwrap();
+        fs::write(gitdir.join("commondir"), format!("{commondir}\n")).unwrap();
+        fs::create_dir_all(wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {gitdir_line}\n")).unwrap();
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_worktree_of_a_bare_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let src = home.join("src");
+        for name in ["alpha", "beta"] {
+            let gitdir = src
+                .join(format!("{name}.git"))
+                .join("worktrees")
+                .join("main");
+            let wt = src.join(format!("{name}-main"));
+            linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+            assert_eq!(resolve_project(&wt, &home), Some(wt));
+        }
+    }
+
+    #[test]
+    fn resolve_project_maps_a_bare_container_worktree_to_the_container() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let container = home.join("delta");
+        fs::create_dir_all(container.join(".bare")).unwrap();
+        fs::write(container.join(".git"), "gitdir: ./.bare\n").unwrap();
+        let gitdir = container.join(".bare").join("worktrees").join("main");
+        let wt = container.join("main");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        assert_eq!(resolve_project(&wt, &home), Some(container));
+    }
+
+    #[test]
+    fn resolve_project_follows_a_relative_gitdir_and_an_absolute_commondir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = home.join("feat");
+        let common = main.join(".git").display().to_string();
+        linked_worktree(&wt, "../mynd/.git/worktrees/feat", &gitdir, &common);
+        assert_eq!(resolve_project(&wt, &home), Some(main));
     }
 
     #[test]
