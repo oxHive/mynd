@@ -433,6 +433,18 @@ fn ensure_project_claude_md_prepends_the_notice_to_a_foreign_file() {
 }
 
 #[test]
+fn claude_md_that_is_not_utf8_is_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("CLAUDE.md");
+    let latin1 = b"# Team rules\nCaf\xe9 au lait.\nUse pnpm.\n";
+    fs::write(&path, latin1).unwrap();
+    assert!(ensure_project_claude_md(&path, "demo").is_err());
+    assert_eq!(fs::read(&path).unwrap(), latin1);
+    assert!(ensure_global_claude_block(&path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), latin1);
+}
+
+#[test]
 fn global_block_no_longer_gates_on_a_project_file() {
     assert!(!GLOBAL_CLAUDE_BLOCK.contains("Check if .mynd.toml exists"));
     assert!(!GLOBAL_CLAUDE_BLOCK.contains("If .mynd.toml does not exist"));

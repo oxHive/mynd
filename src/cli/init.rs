@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -335,6 +335,15 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
+/// The file's text, or "" when it does not exist. Every other error (invalid
+/// UTF-8 included) is returned, so a file we cannot read is never replaced.
+fn read_or_empty(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        r => Ok(r.with_context(|| format!("reading {}", path.display()))?),
+    }
+}
+
 /// Write `contents` unless `path` exists, for files that may hold credentials (the global
 /// config's `api_key`): created owner-only, see `config::write_private_file`.
 pub(crate) fn write_private_if_absent(
@@ -406,7 +415,7 @@ pub(crate) fn ensure_project_claude_md(
         write_atomic(path, &project_claude_md(project_name))?;
         return Ok((path.to_path_buf(), "created"));
     }
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(PROJECT_CLAUDE_MARKER) {
         return Ok((path.to_path_buf(), "exists"));
     }
@@ -443,7 +452,7 @@ pub(crate) fn prepend_block_if_absent(
     marker: &str,
     block: &str,
 ) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(marker) {
         return Ok((path.to_path_buf(), "exists"));
     }
@@ -468,7 +477,7 @@ pub(crate) fn append_block_if_absent(
     marker: &str,
     block: &str,
 ) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(marker) {
         return Ok((path.to_path_buf(), "exists"));
     }
@@ -777,7 +786,7 @@ fn splice_block(existing: &str, start: usize, end: usize) -> String {
 /// is already there or no block is present at all. Returns whether it changed
 /// the file.
 pub(crate) fn migrate_global_claude_block(path: &Path) -> Result<bool> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(GLOBAL_CLAUDE_MARKER) {
         return Ok(false);
     }
@@ -806,7 +815,7 @@ pub(crate) enum BlockUpgrade {
 /// Only an exact match of a known earlier text is replaced, so a block the
 /// user edited is never overwritten.
 pub(crate) fn upgrade_global_claude_block(path: &Path) -> Result<BlockUpgrade> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     let Some((start, end)) = block_span(&existing, GLOBAL_CLAUDE_MARKER) else {
         return Ok(BlockUpgrade::Absent);
     };
