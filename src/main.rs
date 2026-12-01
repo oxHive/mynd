@@ -53,7 +53,7 @@ fn main() -> Result<()> {
             } => cli::cmd_hive_join(code, peer_address, peer_public_key),
         },
         Some(Command::Migrate) => cli::cmd_migrate(),
-        Some(Command::SessionStart { json }) => cli::cmd_session_start(json),
+        Some(Command::SessionStart { json, plugin }) => cli::cmd_session_start(json, plugin),
         Some(Command::Memory { action }) => cli::cmd_memory(action),
         Some(Command::Edge { action }) => cli::cmd_edge(action),
         Some(Command::Feedback { action }) => cli::cmd_feedback(action),

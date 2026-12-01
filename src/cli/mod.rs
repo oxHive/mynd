@@ -73,6 +73,9 @@ pub enum Command {
         /// Emit machine-readable JSON instead of tagged text
         #[arg(long)]
         json: bool,
+        /// Set by the plugin's SessionStart hook; a bare call yields to it
+        #[arg(long, hide = true)]
+        plugin: bool,
     },
     /// Manage memories (list, search, create, edit, delete, tag)
     Memory {

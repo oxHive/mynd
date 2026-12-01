@@ -5,7 +5,7 @@
   "commands": ["./plugins/claude/skills"],
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "MYND_HOOK=plugin mynd session-start", "timeout": 10 }] }
+      { "hooks": [{ "type": "command", "command": "mynd session-start --plugin", "timeout": 10 }] }
     ]
   },
   "mcpServers": {

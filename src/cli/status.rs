@@ -136,9 +136,6 @@ pub fn cmd_status(plain: bool) -> Result<()> {
     Ok(())
 }
 
-/// Set by the plugin's SessionStart hook so it runs even when it is the one installed.
-pub(crate) const PLUGIN_HOOK_ENV: &str = "MYND_HOOK";
-
 /// True when an installed `mynd@*` plugin's manifest ships the SessionStart hook.
 /// Any read or parse failure is false.
 pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
@@ -158,7 +155,7 @@ pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
                             std::fs::read_to_string(
                                 Path::new(p).join(".claude-plugin").join("plugin.json"),
                             )
-                            .is_ok_and(|m| m.contains("MYND_HOOK=plugin"))
+                            .is_ok_and(|m| m.contains("mynd session-start --plugin"))
                         })
                     })
                 })
@@ -168,8 +165,9 @@ pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
     read().unwrap_or(false)
 }
 
-pub fn cmd_session_start(json: bool) -> Result<()> {
-    let out = session_start_output(&std::env::current_dir()?, &home_dir(), json)?;
+/// `plugin` is set by the plugin's own hook (`mynd session-start --plugin`).
+pub fn cmd_session_start(json: bool, plugin: bool) -> Result<()> {
+    let out = session_start_output(&std::env::current_dir()?, &home_dir(), json, plugin)?;
     if !out.is_empty() {
         println!("{out}");
     }
@@ -177,9 +175,15 @@ pub fn cmd_session_start(json: bool) -> Result<()> {
 }
 
 /// What `mynd session-start` prints in `cwd`; empty when there is nothing to inject.
-pub(crate) fn session_start_output(cwd: &Path, home: &Path, json: bool) -> Result<String> {
-    // The per-repo hook yields to the plugin hook so the context is not injected twice.
-    if std::env::var(PLUGIN_HOOK_ENV).as_deref() != Ok("plugin") && plugin_hook_installed(home) {
+pub(crate) fn session_start_output(
+    cwd: &Path,
+    home: &Path,
+    json: bool,
+    plugin: bool,
+) -> Result<String> {
+    // A bare call (an old per-repo hook) yields to the plugin's hook so the
+    // context is not injected twice.
+    if !plugin && plugin_hook_installed(home) {
         return Ok(String::new());
     }
     let db_path = crate::db::resolve_db_path();

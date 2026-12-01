@@ -1443,11 +1443,48 @@ fn plugin_manifest_declares_the_session_start_hook() {
     let v: serde_json::Value =
         serde_json::from_str(include_str!("../../.claude-plugin/plugin.json")).unwrap();
     let hook = &v["hooks"]["SessionStart"][0]["hooks"][0];
-    assert_eq!(hook["command"], "MYND_HOOK=plugin mynd session-start");
+    assert_eq!(hook["command"], "mynd session-start --plugin");
     assert_eq!(
         hook["timeout"], 10,
         "a stuck hook must not hold up the session"
     );
+}
+
+#[test]
+fn session_start_parses_the_hidden_plugin_flag() {
+    let cli = Cli::try_parse_from(["mynd", "session-start", "--plugin"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Command::SessionStart {
+            json: false,
+            plugin: true
+        })
+    ));
+    let help = <Cli as clap::CommandFactory>::command()
+        .find_subcommand_mut("session-start")
+        .unwrap()
+        .render_help()
+        .to_string();
+    assert!(
+        !help.contains("--plugin"),
+        "the flag is for the plugin only"
+    );
+}
+
+/// Registers an installed `mynd@mynd` plugin under `home` whose manifest is
+/// `manifest`.
+fn install_fake_plugin(home: &Path, manifest: &str) {
+    let install = home.join("cache").join("mynd");
+    fs::create_dir_all(install.join(".claude-plugin")).unwrap();
+    fs::write(install.join(".claude-plugin").join("plugin.json"), manifest).unwrap();
+    let plugins = home.join(".claude").join("plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(
+        plugins.join("installed_plugins.json"),
+        serde_json::json!({"version": 2, "plugins": {"mynd@mynd": [{"installPath": install}]}})
+            .to_string(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -1457,31 +1494,70 @@ fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
         !plugin_hook_installed(home.path()),
         "no installed_plugins.json"
     );
-    let install = home.path().join("cache").join("mynd");
-    fs::create_dir_all(install.join(".claude-plugin")).unwrap();
-    fs::write(
-        install.join(".claude-plugin").join("plugin.json"),
-        r#"{"name":"mynd"}"#,
-    )
-    .unwrap();
-    let plugins = home.path().join(".claude").join("plugins");
-    fs::create_dir_all(&plugins).unwrap();
-    fs::write(
-        plugins.join("installed_plugins.json"),
-        serde_json::json!({"version": 2, "plugins": {"mynd@mynd": [{"installPath": install}]}})
-            .to_string(),
-    )
-    .unwrap();
+    install_fake_plugin(home.path(), r#"{"name":"mynd"}"#);
     assert!(
         !plugin_hook_installed(home.path()),
         "an older plugin without the hook does not count"
     );
-    fs::write(
-        install.join(".claude-plugin").join("plugin.json"),
+    install_fake_plugin(
+        home.path(),
         include_str!("../../.claude-plugin/plugin.json"),
-    )
-    .unwrap();
+    );
     assert!(plugin_hook_installed(home.path()));
+}
+
+/// The bare (per-repo) hook yields only to an installed plugin that ships
+/// the hook; the plugin's own `--plugin` call always injects.
+#[test]
+fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    let db = base.join("memories.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+    }
+    let run = |plugin: bool| {
+        session_start_output(&proj, &home, false, plugin)
+            .unwrap()
+            .contains("# proj index")
+    };
+    common::block_on(async {
+        common::open_store()
+            .await?
+            .store(&crate::store::NewMemoryRow {
+                id: "mem_root",
+                title: "proj root",
+                content: "# proj index",
+                tags: &["role:root".to_string(), "project:proj".to_string()],
+                token_count: None,
+                layer: "workspace",
+                memory_type: "project",
+            })
+            .await?;
+        Ok(())
+    })
+    .unwrap();
+    install_fake_plugin(&home, include_str!("../../.claude-plugin/plugin.json"));
+    let with_hook = (run(false), run(true));
+    install_fake_plugin(&home, r#"{"name":"mynd","version":"0.15.1"}"#);
+    let without_hook = run(false);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+    }
+    assert_eq!(with_hook, (false, true), "(bare, --plugin) with the hook");
+    assert!(
+        without_hook,
+        "an older plugin has no hook: the bare one injects"
+    );
 }
 
 /// With `[sync]` and `[org_sync]` enabled the hook reads the local replica
@@ -1511,7 +1587,7 @@ fn session_start_reads_synced_stores_locally_without_the_network() {
         std::env::set_var("MYND_DB_PATH", &db);
         std::env::set_var("HIVEMIND_ORG_DB_PATH", &org_db);
     }
-    let empty = session_start_output(&proj, &home, false);
+    let empty = session_start_output(&proj, &home, false, true);
     let created_files = db.exists() || org_db.exists();
     common::block_on(async {
         let database = crate::db::open_database(
@@ -1535,7 +1611,7 @@ fn session_start_reads_synced_stores_locally_without_the_network() {
         Ok(())
     })
     .unwrap();
-    let loaded = session_start_output(&proj, &home, false);
+    let loaded = session_start_output(&proj, &home, false, true);
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
         std::env::remove_var("XDG_CONFIG_HOME");
@@ -3056,12 +3132,8 @@ fn cmd_session_start_logs_and_prints_against_real_project_config() {
     // project `mynd` (no .mynd.toml needed), so this exercises the full
     // db-open + recall + log-write path against the isolated temp store.
     with_isolated_cli_env(|| {
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var(PLUGIN_HOOK_ENV, "plugin") };
-        cmd_session_start(false).unwrap();
-        cmd_session_start(true).unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::remove_var(PLUGIN_HOOK_ENV) };
+        cmd_session_start(false, true).unwrap();
+        cmd_session_start(true, true).unwrap();
     });
 }
 

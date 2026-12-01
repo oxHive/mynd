@@ -131,7 +131,7 @@ Verify with `/plugin` in a Claude Code session — Mynd should be listed as inst
 
 The plugin is the only supported way to register Mynd with Claude Code; `mynd mcp install claude` just prints these commands.
 
-In addition, the plugin ships a Claude Code SessionStart hook that runs `mynd session-start`, so there is nothing to install per project. (`mynd init` removes the older per-repo hook from `.claude/settings.json`.) This injects the project's memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
+In addition, the plugin ships a Claude Code SessionStart hook that runs `mynd session-start --plugin`, so there is nothing to install per project. (`mynd init` removes the older per-repo hook from `.claude/settings.json`.) This injects the project's memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
 
 ### OpenCode
 
