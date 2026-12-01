@@ -39,11 +39,36 @@ pub fn cmd_init() -> Result<()> {
                 "run `mynd init` inside a project folder, not in your home directory or /"
             )
         })?;
+    let config = crate::config::load_config_with_global(
+        Some(root.as_path()),
+        &crate::config::global_config_path(),
+    )?;
     let installed = installed_clients(&home);
     let claude = installed.contains(&"claude");
-    let report = scaffold(&root, &home, &crate::config::global_config_dir(), claude)?;
+    let report = scaffold(
+        &root,
+        &config.project_name,
+        &home,
+        &crate::config::global_config_dir(),
+        claude,
+    )?;
+    let root_status = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let store = super::common::open_store().await?;
+            let org = super::common::open_org_store().await;
+            ensure_project_root(
+                &store,
+                org.as_ref(),
+                &config.project_name,
+                config.description.as_deref(),
+            )
+            .await
+        })?;
     let changed: Vec<_> = report.iter().filter(|(_, s)| *s != "exists").collect();
-    if changed.is_empty() {
+    let root_created = matches!(root_status, RootStatus::Created(_));
+    if changed.is_empty() && !root_created {
         println!(
             "Mynd is already set up in {}",
             display_path(&root, &root, &home)
@@ -53,6 +78,16 @@ pub fn cmd_init() -> Result<()> {
         for (path, status) in changed {
             println!("  {status:8} {}", display_path(path, &root, &home));
         }
+    }
+    match &root_status {
+        RootStatus::Created(id) => {
+            println!("  created  memory \"{} root\" ({id})", config.project_name)
+        }
+        RootStatus::HasMemories(n) => println!(
+            "  {n} memories found for {}; run /memory-audit in Claude Code to build the index from them.",
+            config.project_name
+        ),
+        RootStatus::Exists => {}
     }
     if report.iter().any(|(_, s)| *s == "outdated") {
         println!("  Your Mynd block in ~/.claude/CLAUDE.md is customized, so it was left as is.");
@@ -195,33 +230,76 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
 
 pub(crate) use crate::config::home_dir;
 
-/// Create project + global config files, plus the Claude Code integration
+/// What `mynd init` found or did about the project's root memory.
+#[derive(Debug)]
+pub(crate) enum RootStatus {
+    Exists,
+    Created(String),
+    HasMemories(i64),
+}
+
+/// Make sure the project has a root index memory. An existing root (here or in
+/// the org store) is left alone; a project that already has memories but no
+/// root is left to `/memory-audit`; otherwise a fresh root is stored.
+pub(crate) async fn ensure_project_root(
+    store: &crate::store::SqliteStore,
+    org_store: Option<&crate::store::SqliteStore>,
+    name: &str,
+    description: Option<&str>,
+) -> Result<RootStatus> {
+    if store.find_root(Some(name)).await?.is_some() {
+        return Ok(RootStatus::Exists);
+    }
+    if let Some(org) = org_store
+        && org.find_root(Some(name)).await.ok().flatten().is_some()
+    {
+        return Ok(RootStatus::Exists);
+    }
+    let tag = format!("project:{name}");
+    let mut count = store.count_tagged(&tag).await?;
+    if let Some(org) = org_store {
+        count += org.count_tagged(&tag).await.unwrap_or(0);
+    }
+    if count > 0 {
+        return Ok(RootStatus::HasMemories(count));
+    }
+    let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
+    let content = match description {
+        Some(d) if !d.trim().is_empty() => format!("# {name}\n{d}"),
+        _ => format!("# {name}"),
+    };
+    store
+        .store(&crate::store::NewMemoryRow {
+            id: &id,
+            title: &format!("{name} root"),
+            content: &content,
+            tags: &["role:root".to_string(), tag],
+            token_count: None,
+            layer: "workspace",
+            memory_type: "project",
+        })
+        .await?;
+    Ok(RootStatus::Created(id))
+}
+
+/// Create the global config file, plus the Claude Code integration
 /// (CLAUDE.md files and SessionStart hook) when `claude` is set.
 /// Returns (path, "created"|"updated"|"migrated"|"exists") for each target.
 /// Idempotent.
 pub fn scaffold(
     project_root: &Path,
+    project_name: &str,
     home: &Path,
     config_dir: &Path,
     claude: bool,
 ) -> Result<Vec<(PathBuf, &'static str)>> {
-    let project_name = project_root
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".to_string());
-
-    let mut report = vec![
-        write_if_absent(
-            &project_root.join(".mynd.toml"),
-            &project_toml(&project_name),
-        )?,
-        write_if_absent(&project_root.join(".mynd.local.toml"), LOCAL_TOML)?,
-        ensure_line(&project_root.join(".gitignore"), ".mynd.local.toml")?,
-        write_private_if_absent(&config_dir.join("config.toml"), GLOBAL_CONFIG)?,
-    ];
+    let mut report = vec![write_private_if_absent(
+        &config_dir.join("config.toml"),
+        GLOBAL_CONFIG,
+    )?];
     if claude {
         report.extend([
-            ensure_project_claude_md(&project_root.join("CLAUDE.md"), &project_name)?,
+            ensure_project_claude_md(&project_root.join("CLAUDE.md"), project_name)?,
             ensure_global_claude_block(&home.join(".claude").join("CLAUDE.md"))?,
         ]);
         let removed = remove_legacy_session_hook(project_root)?;
@@ -255,15 +333,7 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write_if_absent(path: &Path, contents: &str) -> Result<(PathBuf, &'static str)> {
-    if path.exists() {
-        return Ok((path.to_path_buf(), "exists"));
-    }
-    write_atomic(path, contents)?;
-    Ok((path.to_path_buf(), "created"))
-}
-
-/// `write_if_absent` for files that may hold credentials (the global
+/// Write `contents` unless `path` exists, for files that may hold credentials (the global
 /// config's `api_key`): created owner-only, see `config::write_private_file`.
 pub(crate) fn write_private_if_absent(
     path: &Path,
@@ -274,27 +344,6 @@ pub(crate) fn write_private_if_absent(
     }
     crate::config::write_private_file(path, contents)?;
     Ok((path.to_path_buf(), "created"))
-}
-
-/// Ensure `line` is present in the file (create the file if needed).
-pub(crate) fn ensure_line(path: &Path, line: &str) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
-    if existing.lines().any(|l| l.trim() == line) {
-        return Ok((path.to_path_buf(), "exists"));
-    }
-    let mut body = existing;
-    if !body.is_empty() && !body.ends_with('\n') {
-        body.push('\n');
-    }
-    let status = if body.is_empty() {
-        "created"
-    } else {
-        "updated"
-    };
-    body.push_str(line);
-    body.push('\n');
-    write_atomic(path, &body)?;
-    Ok((path.to_path_buf(), status))
 }
 
 /// Marker for the notice prepended to a pre-existing project `CLAUDE.md`
@@ -449,30 +498,6 @@ pub(crate) fn remove_legacy_session_hook(project_root: &Path) -> Result<(PathBuf
     Ok((path, "updated"))
 }
 
-pub(crate) fn project_toml(name: &str) -> String {
-    format!(
-        "[project]\n\
-         name = \"{name}\"\n\
-         layer = \"workspace\"\n\
-         description = \"\"  # fill in: one-line description of this project\n\
-         \n\
-         [hooks.on_session_start]\n\
-         max_tokens = 2000\n\
-         recalls = [\n\
-         \x20 # The project's root index loads automatically. Recalls are for\n\
-         \x20 # always-on extras such as preferences: exact titles or tag queries, e.g.:\n\
-         \x20 # \"tag:preferences\",\n\
-         \x20 # \"golang preferences\",\n\
-         ]\n"
-    )
-}
-
-pub(crate) const LOCAL_TOML: &str = "# Personal, gitignored recalls — additive on top of .mynd.toml.\n\
-# Teammates do not see these. max_tokens here is ADDED to the team budget.\n\
-[hooks.on_session_start]\n\
-recalls = []\n\
-max_tokens = 0\n";
-
 pub(crate) fn project_claude_md(name: &str) -> String {
     format!(
         "# Mynd — {name}\n\n\
@@ -483,6 +508,7 @@ pub(crate) fn project_claude_md(name: &str) -> String {
 
 pub(crate) const GLOBAL_CONFIG: &str = "[defaults]\n\
 max_inject_tokens = 2000\n\
+# recalls = [\"tag:preferences\"]  # loaded at the start of every session\n\
 suggest_store = true\n\
 \n\
 [sync]\n\

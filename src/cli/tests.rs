@@ -252,72 +252,6 @@ fn write_atomic_overwrites_existing_file() {
 }
 
 #[test]
-fn write_if_absent_creates_when_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("new.txt");
-    let (p, status) = write_if_absent(&path, "content").unwrap();
-    assert_eq!(status, "created");
-    assert_eq!(p, path);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "content");
-}
-
-#[test]
-fn write_if_absent_skips_when_present() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("existing.txt");
-    fs::write(&path, "original").unwrap();
-    let (_, status) = write_if_absent(&path, "new content").unwrap();
-    assert_eq!(status, "exists");
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        "original",
-        "must not overwrite"
-    );
-}
-
-#[test]
-fn ensure_line_appends_to_empty_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "created");
-    assert!(fs::read_to_string(&path).unwrap().contains("*.log"));
-}
-
-#[test]
-fn ensure_line_reports_updated_for_existing_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "target/\n").unwrap();
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "updated");
-}
-
-#[test]
-fn ensure_line_is_idempotent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "*.log\n").unwrap();
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "exists");
-    assert_eq!(
-        fs::read_to_string(&path).unwrap().matches("*.log").count(),
-        1
-    );
-}
-
-#[test]
-fn ensure_line_appends_to_existing_file_without_trailing_newline() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "node_modules").unwrap();
-    ensure_line(&path, "*.log").unwrap();
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(content.contains("node_modules"));
-    assert!(content.contains("*.log"));
-}
-
-#[test]
 fn append_block_if_absent_appends_when_marker_missing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
@@ -418,7 +352,7 @@ fn scaffold_migrates_an_existing_legacy_global_block() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, SAMPLE_LEGACY_BLOCK).unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert_eq!(gc.matches("Mynd Memory System").count(), 1);
@@ -476,9 +410,8 @@ fn scaffold_without_claude_skips_claude_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    scaffold(proj.path(), home.path(), cfg.path(), false).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), false).unwrap();
 
-    assert!(proj.path().join(".mynd.toml").is_file());
     assert!(cfg.path().join("config.toml").is_file());
     assert!(!proj.path().join("CLAUDE.md").exists());
     assert!(!proj.path().join(".claude").exists());
@@ -507,27 +440,25 @@ fn ensure_project_claude_md_skips_notice_on_own_file() {
 }
 
 #[test]
-fn scaffold_creates_all_files() {
+fn scaffold_writes_no_project_config_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    let report = scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    let report = scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
 
-    assert!(proj.path().join(".mynd.toml").is_file());
-    assert!(proj.path().join(".mynd.local.toml").is_file());
+    for f in [
+        ".mynd.toml",
+        ".mynd.local.toml",
+        ".gitignore",
+        ".claude/settings.json",
+    ] {
+        assert!(!proj.path().join(f).exists(), "{f} must not be written");
+    }
     assert!(proj.path().join("CLAUDE.md").is_file());
-    assert!(proj.path().join(".gitignore").is_file());
     assert!(home.path().join(".claude").join("CLAUDE.md").is_file());
     assert!(cfg.path().join("config.toml").is_file());
-
-    let gi = fs::read_to_string(proj.path().join(".gitignore")).unwrap();
-    assert!(gi.contains(".mynd.local.toml"));
     let gc = fs::read_to_string(home.path().join(".claude").join("CLAUDE.md")).unwrap();
     assert!(gc.contains("Mynd Memory System"));
-    let pj = fs::read_to_string(proj.path().join(".mynd.toml")).unwrap();
-    let dirname = proj.path().file_name().unwrap().to_string_lossy();
-    assert!(pj.contains(&*dirname));
-
     assert!(report.iter().all(|(_, status)| *status == "created"));
 }
 
@@ -537,15 +468,13 @@ fn scaffold_is_idempotent_and_does_not_duplicate_global_block() {
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let report2 = scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
+    let report2 = scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
 
     assert!(report2.iter().all(|(_, status)| *status == "exists"));
 
     let gc = fs::read_to_string(home.path().join(".claude").join("CLAUDE.md")).unwrap();
     assert_eq!(gc.matches("# Mynd Memory System").count(), 1);
-    let gi = fs::read_to_string(proj.path().join(".gitignore")).unwrap();
-    assert_eq!(gi.matches(".mynd.local.toml").count(), 1);
 }
 
 #[test]
@@ -559,7 +488,7 @@ fn scaffold_preserves_existing_user_claude_md() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, "# My personal rules\nAlways write tests first.\n").unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert!(
@@ -1572,6 +1501,93 @@ fn global_config_template_parses_with_org_sync_disabled_by_default() {
         crate::cli::init::GLOBAL_CONFIG.contains("[org_sync]"),
         "template should document the org_sync block, even commented out"
     );
+    assert!(
+        crate::config::load_config_with_global(None, &path)
+            .unwrap()
+            .recalls
+            .is_empty()
+    );
+}
+
+async fn temp_store(dir: &Path, name: &str) -> crate::store::SqliteStore {
+    let path = dir.join(name);
+    let database = crate::db::open_database(
+        &crate::config::SyncSettings::default(),
+        path.to_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    let conn = database.connect().unwrap();
+    crate::db::run_migrations(&conn).await.unwrap();
+    crate::store::SqliteStore::new(conn)
+}
+
+async fn store_tagged(s: &crate::store::SqliteStore, id: &str, tags: &[&str]) {
+    let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+    s.store(&crate::store::NewMemoryRow {
+        id,
+        title: "t",
+        content: "c",
+        tags: &tags,
+        token_count: None,
+        layer: "workspace",
+        memory_type: "project",
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn ensure_project_root_creates_one_root_for_a_new_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    let init::RootStatus::Created(id) =
+        init::ensure_project_root(&store, None, "demo", Some("A demo app"))
+            .await
+            .unwrap()
+    else {
+        panic!("expected Created")
+    };
+    let root = store.find_root(Some("demo")).await.unwrap().unwrap();
+    assert_eq!(root.id, id);
+    assert_eq!(root.title, "demo root");
+    assert_eq!(root.content, "# demo\nA demo app");
+    assert!(root.tags.contains(&"role:root".to_string()));
+    assert!(root.tags.contains(&"project:demo".to_string()));
+    assert!(matches!(
+        init::ensure_project_root(&store, None, "demo", None)
+            .await
+            .unwrap(),
+        init::RootStatus::Exists
+    ));
+    assert_eq!(store.count_tagged("role:root").await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn ensure_project_root_leaves_existing_memories_to_the_audit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    store_tagged(&store, "mem_leaf", &["project:demo"]).await;
+    let status = init::ensure_project_root(&store, None, "demo", None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(status, init::RootStatus::HasMemories(1)),
+        "{status:?}"
+    );
+    assert!(store.find_root(Some("demo")).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn ensure_project_root_counts_an_org_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    let org = temp_store(dir.path(), "org.db").await;
+    store_tagged(&org, "mem_orgroot", &["role:root", "project:demo"]).await;
+    let status = init::ensure_project_root(&store, Some(&org), "demo", None)
+        .await
+        .unwrap();
+    assert!(matches!(status, init::RootStatus::Exists), "{status:?}");
 }
 
 // ── dashboard-parity command parsing ─────────────────────────────────────
@@ -3037,14 +3053,6 @@ fn render_session_start_flags_a_missing_root_even_when_nothing_loaded() {
         out.contains("mynd: this project has no root index yet; run /memory-audit to build one"),
         "{out}"
     );
-}
-
-#[test]
-fn project_toml_does_not_suggest_bulk_loading_the_project() {
-    let t = project_toml("demo");
-    assert!(!t.contains("tag:project:demo"), "{t}");
-    assert!(t.contains("root index loads automatically"), "{t}");
-    toml::from_str::<toml::Value>(&t).expect("template stays valid TOML");
 }
 
 #[cfg(unix)]
