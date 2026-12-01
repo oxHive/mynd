@@ -13,7 +13,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Scaffold .mynd.toml + CLAUDE.md integration for this project
+    /// Write the CLAUDE.md line and create the project root memory
     Init {
         /// Print the current ~/.claude/CLAUDE.md memory block and exit, for
         /// merging into a customized one by hand

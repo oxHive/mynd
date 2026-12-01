@@ -335,7 +335,7 @@ The `CLAUDE.md` created by `mynd init` only covers how to **use** Mynd. It point
 ```
 mynd up                      Start the server (MCP + REST API + dashboard)
 mynd up --headless           Start without the dashboard UI
-mynd init                    Scaffold config files for the current project
+mynd init                    Write the CLAUDE.md line and create the project root memory
 mynd status                  Show config, memory count, and session-start preview
 mynd migrate                 Move the database from the legacy ~/.hivemind path to the XDG data dir
 mynd session-start [--json]  Print the session-start context; used by the Claude Code SessionStart hook
@@ -438,7 +438,7 @@ Unlike a plain title recall (which loads at most one memory), a tag expression l
 
 ### Personal config: `.mynd.local.toml`
 
-Gitignored. Your own additions on top of the team config.
+Keep it out of version control (add it to your `.gitignore`). Your own additions on top of the team config.
 
 ```toml
 [hooks.on_session_start]
@@ -838,11 +838,11 @@ It gets skipped. Mynd loads recalls in order; if an entry would push past the bu
 
 **Can I have different recalls per project?**
 
-Yes. Each project has its own root memory. To add recalls or a budget per project, put them in an optional `.mynd.toml`. Your personal additions go in `.mynd.local.toml` (gitignored), which stacks on top of the project config.
+Yes. Each project has its own root memory. To add recalls or a budget per project, put them in an optional `.mynd.toml`. Your personal additions go in `.mynd.local.toml` (keep it out of version control), which stacks on top of the project config.
 
 **Do my teammates see my personal memories?**
 
-No. Memories stored with `layer = "personal"` follow you, not the repo. Only `layer = "workspace"` memories are project-scoped. The `memory_store` MCP tool accepts `layer: "personal" | "workspace" | "org"` (default `workspace`), and the dashboard filters by layer. The `.mynd.local.toml` file is gitignored, and your personal layer is local to your machine unless you configure sync. See [Org layer](#org-layer-optional) for the third, separately-configured layer.
+No. Memories stored with `layer = "personal"` follow you, not the repo. Only `layer = "workspace"` memories are project-scoped. The `memory_store` MCP tool accepts `layer: "personal" | "workspace" | "org"` (default `workspace`), and the dashboard filters by layer. Keep `.mynd.local.toml` out of version control; your personal layer is local to your machine unless you configure sync. See [Org layer](#org-layer-optional) for the third, separately-configured layer.
 
 **Is the MCP connection authenticated?**
 
