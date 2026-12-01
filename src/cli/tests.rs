@@ -841,7 +841,7 @@ async fn build_status_data_matches_render_status_text() {
 async fn build_status_data_includes_org_memory_when_org_sync_configured() {
     use crate::{config::SyncSettings, db, store::SqliteStore};
 
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
 
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("test.db");
@@ -1088,7 +1088,7 @@ fn detect_registered_clients_codex() {
 fn detect_registered_clients_opencode_via_config_home() {
     // detect_registered_clients reads XDG_CONFIG_HOME; hold the mutex so
     // other tests that set that env var don't interfere.
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join(".config").join("opencode");
@@ -1471,7 +1471,7 @@ fn hook_merge_refuses_to_overwrite_malformed_settings() {
 
 #[test]
 fn ensure_global_config_creates_file_when_missing() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
@@ -1482,7 +1482,7 @@ fn ensure_global_config_creates_file_when_missing() {
 
 #[test]
 fn ensure_global_config_is_idempotent() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     let config_file = cfg_dir.path().join("mynd").join("config.toml");
     fs::create_dir_all(config_file.parent().unwrap()).unwrap();
@@ -1497,7 +1497,7 @@ fn ensure_global_config_is_idempotent() {
 
 #[test]
 fn warn_if_not_initialized_no_config_prints_hint() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
@@ -1507,7 +1507,7 @@ fn warn_if_not_initialized_no_config_prints_hint() {
 
 #[test]
 fn warn_if_not_initialized_config_but_no_clients_prints_hint() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     let home_dir_tmp = tempfile::tempdir().unwrap();
     let config_file = cfg_dir.path().join("mynd").join("config.toml");
@@ -1770,7 +1770,7 @@ fn parses_update_as_check_only_and_upgrade_with_yes_flag() {
 /// `f`, so `common::open_store`/`open_org_store` resolve to a fresh temp
 /// database and default (no-file) config instead of the host's real ones.
 fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");
@@ -1796,7 +1796,7 @@ fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
 /// which reads the REST API base URL from the global config rather than
 /// an env var.
 fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce() -> T) -> T {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");
@@ -2487,7 +2487,7 @@ fn print_json_does_not_panic() {
 
 #[test]
 fn update_check_reports_available_and_up_to_date() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let (addr_tx, addr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2523,7 +2523,7 @@ fn update_check_reports_available_and_up_to_date() {
 
 #[test]
 fn upgrade_without_yes_is_cancelled_without_running_install_script() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let (addr_tx, addr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2698,7 +2698,7 @@ fn audit_lifecycle_against_mock_server() {
 // deterministically.
 
 fn with_isolated_home<T>(f: impl FnOnce(&Path) -> T) -> T {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
@@ -2719,19 +2719,28 @@ fn mcp_install_rejects_unknown_client() {
 
 #[test]
 fn mcp_install_opencode_writes_config_when_cli_absent() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
     let xdg_config = tempfile::tempdir().unwrap();
+    // Empty PATH dir so the opencode CLI is really absent, even on machines
+    // that have it installed.
+    let empty_path = tempfile::tempdir().unwrap();
+    let old_path = std::env::var_os("PATH");
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
         std::env::set_var("HOME", home.path());
         std::env::set_var("XDG_CONFIG_HOME", xdg_config.path());
+        std::env::set_var("PATH", empty_path.path());
     }
     let result = cmd_mcp_install("opencode");
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
         std::env::remove_var("HOME");
         std::env::remove_var("XDG_CONFIG_HOME");
+        match old_path {
+            Some(p) => std::env::set_var("PATH", p),
+            None => std::env::remove_var("PATH"),
+        }
     }
     result.unwrap();
     let content =
@@ -2812,7 +2821,7 @@ fn cmd_session_start_logs_and_prints_against_real_project_config() {
 
 #[test]
 fn cmd_migrate_reports_nothing_to_migrate_when_isolated() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
@@ -2832,7 +2841,7 @@ fn cmd_migrate_reports_nothing_to_migrate_when_isolated() {
 
 #[test]
 fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
-    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let _lock = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");

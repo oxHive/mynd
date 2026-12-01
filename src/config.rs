@@ -1086,9 +1086,7 @@ mod tests {
 
     #[test]
     fn sync_api_keys_can_come_from_the_environment() {
-        let _lock = crate::test_env_lock::ENV_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("config.toml");
         fs::write(
@@ -1314,9 +1312,7 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::ENV_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         write(
             tmp.path(),
@@ -1356,9 +1352,7 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::ENV_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _lock = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         let global = tmp.path().join("config.toml");
         std::fs::write(
@@ -1478,7 +1472,7 @@ mod tests {
 
     #[test]
     fn global_config_dir_uses_xdg_when_set() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
         unsafe {

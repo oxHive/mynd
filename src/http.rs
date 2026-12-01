@@ -1119,7 +1119,7 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_pid_and_guard_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
         unsafe {
@@ -1169,7 +1169,7 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_this_processs_pid_and_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
         unsafe { std::env::set_var("XDG_DATA_HOME", dir.path()) };
