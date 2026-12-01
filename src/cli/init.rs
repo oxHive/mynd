@@ -33,14 +33,16 @@ pub fn cmd_init() -> Result<()> {
     use std::io::IsTerminal as _;
 
     let home = home_dir();
-    let root =
-        crate::config::resolve_project(&std::env::current_dir()?, &home).ok_or_else(|| {
-            anyhow::anyhow!(
-                "run `mynd init` inside a project folder, not in your home directory or /"
-            )
-        })?;
+    let cwd = std::env::current_dir()?;
+    let not_here = || {
+        anyhow::anyhow!("run `mynd init` inside a project folder, not in your home directory or /")
+    };
+    // The project (name, root memory) comes from the main checkout; the files
+    // are written in this checkout, which may be a linked worktree.
+    let project = crate::config::resolve_project(&cwd, &home).ok_or_else(not_here)?;
+    let root = crate::config::project_files_dir(&cwd, &home).ok_or_else(not_here)?;
     let config = crate::config::load_config_with_global(
-        Some(root.as_path()),
+        Some(project.as_path()),
         &crate::config::global_config_path(),
     )?;
     let installed = installed_clients(&home);

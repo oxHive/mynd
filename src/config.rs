@@ -440,15 +440,30 @@ pub fn home_dir() -> PathBuf {
 /// repo, stray init) is ignored. `None` at `home` or `/`, which are never
 /// projects.
 pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
+    resolve_dir(start, home, true)
+}
+
+/// Where `mynd init` writes the project's files for `start`: like
+/// [`resolve_project`], but a linked worktree stays itself, so init never
+/// edits the main checkout (another branch) from a worktree.
+pub fn project_files_dir(start: &Path, home: &Path) -> Option<PathBuf> {
+    resolve_dir(start, home, false)
+}
+
+fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf> {
     let start = start.canonicalize().ok()?;
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     let dir = discover_project_root(&start)
         .filter(|d| *d != home)
         .or_else(|| {
-            start
+            let git_root = start
                 .ancestors()
-                .find(|d| *d != home.as_path() && d.join(".git").exists())
-                .map(main_checkout)
+                .find(|d| *d != home.as_path() && d.join(".git").exists())?;
+            Some(if map_worktree {
+                main_checkout(git_root)
+            } else {
+                git_root.to_path_buf()
+            })
         })
         .unwrap_or(start);
     (dir != home && dir.parent().is_some()).then_some(dir)
@@ -2067,6 +2082,21 @@ mod tests {
         fs::write(gitdir.join("commondir"), format!("{commondir}\n")).unwrap();
         fs::create_dir_all(wt).unwrap();
         fs::write(wt.join(".git"), format!("gitdir: {gitdir_line}\n")).unwrap();
+    }
+
+    #[test]
+    fn project_files_dir_keeps_a_linked_worktree_while_the_name_comes_from_main() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("wtmain");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = main.join(".claude").join("worktrees").join("feat");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        fs::create_dir_all(wt.join("sub")).unwrap();
+        assert_eq!(project_files_dir(&wt.join("sub"), &home), Some(wt.clone()));
+        assert_eq!(resolve_project(&wt.join("sub"), &home), Some(main.clone()));
+        assert_eq!(project_files_dir(&main, &home), Some(main));
+        assert_eq!(project_files_dir(&home, &home), None);
     }
 
     #[test]
