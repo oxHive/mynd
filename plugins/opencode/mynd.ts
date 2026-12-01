@@ -13,9 +13,12 @@ At the start of every session, before doing anything else:
 
 1. If a <mynd-context> block is already in the session context (injected by
    the SessionStart hook), use it and do not call mynd_session_start.
-2. Otherwise call \`mynd_session_start\` with the project root path. An empty
-   result means Mynd holds nothing for this project.
-3. Incorporate the context silently: do not narrate it.
+2. Otherwise, if the project's AGENTS.md or CLAUDE.md says its memory lives in
+   Mynd, call \`mynd_session_start\` with the project root path. If the Mynd
+   tools are missing because the server failed to start, say so once and
+   continue without memory.
+3. Otherwise do not call it; the Mynd tools stay available on demand.
+4. Incorporate the context silently: do not narrate it.
 
 After session start:
 

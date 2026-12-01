@@ -191,11 +191,11 @@ pub(crate) fn session_start_output(
         .enable_all()
         .build()?
         .block_on(async {
-            let (sync_settings, org_sync_settings) =
-                match crate::config::load_server_settings(&crate::config::global_config_path()) {
-                    Ok(s) => (s.sync, s.org_sync),
-                    Err(_) => (crate::config::SyncSettings::default(), None),
-                };
+            // An invalid config is an error, not a default: the default would
+            // open a synced replica as a plain local database and migrate it.
+            let settings =
+                crate::config::load_server_settings(&crate::config::global_config_path())?;
+            let (sync_settings, org_sync_settings) = (settings.sync, settings.org_sync);
             // A synced store is a replica of a remote: opening it as one contacts
             // the remote, and writing to it locally would diverge. The hook runs
             // in every directory, so it only reads the local replica files.

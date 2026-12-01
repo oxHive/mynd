@@ -352,7 +352,7 @@ fn scaffold_migrates_an_existing_legacy_global_block() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, SAMPLE_LEGACY_BLOCK).unwrap();
 
-    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert_eq!(gc.matches("Mynd Memory System").count(), 1);
@@ -456,7 +456,7 @@ fn scaffold_without_claude_skips_claude_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    scaffold(proj.path(), "demo", home.path(), cfg.path(), false).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), false, false).unwrap();
 
     assert!(cfg.path().join("config.toml").is_file());
     assert!(!proj.path().join("CLAUDE.md").exists());
@@ -465,9 +465,10 @@ fn scaffold_without_claude_skips_claude_files() {
 }
 
 #[test]
-fn mcp_install_claude_points_at_plugin() {
+fn mcp_install_claude_is_an_unknown_client_that_points_at_the_plugin() {
     let err = cmd_mcp_install("claude").unwrap_err().to_string();
-    assert!(err.contains("claude plugin install mynd@mynd"));
+    assert!(err.contains("unknown client"), "{err}");
+    assert!(err.contains("claude plugin install mynd@mynd"), "{err}");
 }
 
 #[test]
@@ -475,7 +476,7 @@ fn scaffold_writes_no_project_config_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    let report = scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
+    let report = scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     for f in [
         ".mynd.toml",
@@ -499,8 +500,8 @@ fn scaffold_is_idempotent_and_does_not_duplicate_global_block() {
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
 
-    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
-    let report2 = scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
+    let report2 = scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     assert!(report2.iter().all(|(_, status)| *status == "exists"));
 
@@ -519,7 +520,7 @@ fn scaffold_preserves_existing_user_claude_md() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, "# My personal rules\nAlways write tests first.\n").unwrap();
 
-    scaffold(proj.path(), "demo", home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert!(
@@ -3430,4 +3431,140 @@ fn audit_cli_parses_every_subcommand() {
         parse(&["mynd", "suggest", "start"]).is_err(),
         "suggest is gone"
     );
+}
+
+// ── Task 9: the instruction-file line is the trigger ────────────────────────
+
+#[test]
+fn project_instruction_texts_are_the_approved_copy() {
+    let line = "This project's memory lives in Mynd under project `demo`: decisions and\n\
+context are stored there, not in this repo. If the Mynd tools are available,\n\
+session start loads its root index; follow the root's pointers for detail.\n\
+Without them, ignore this.";
+    assert_eq!(project_claude_line("demo"), line);
+    let md = project_claude_md("demo");
+    assert_eq!(
+        md,
+        format!(
+            "# Mynd: demo\n\n{line}\nSuggest storing any new architectural decisions made during this session.\n"
+        )
+    );
+    let notice = project_claude_notice("demo");
+    assert_eq!(
+        notice,
+        "# Mynd Memory\n\nThis project's memory lives in Mynd under project `demo`. If the Mynd\n\
+tools are available, load it at session start; without them, ignore this.\n\
+The instructions below still apply.\n"
+    );
+    assert!(!md.contains('\u{2014}') && !notice.contains('\u{2014}'));
+}
+
+#[test]
+fn global_block_starts_the_session_only_when_the_project_file_says_so() {
+    assert!(
+        GLOBAL_CLAUDE_BLOCK.contains("if the project's CLAUDE.md says its memory lives in Mynd")
+    );
+    assert!(GLOBAL_CLAUDE_BLOCK.contains("Otherwise do not call it"));
+    // The V2 text differs from the current one in its session-start list and
+    // its "After session start" bullets, so compare the preamble and the
+    // reading/writing sections.
+    let (pre, rest) = GLOBAL_CLAUDE_BLOCK
+        .split_once("At the start of every session")
+        .unwrap();
+    let (pre2, _) = GLOBAL_CLAUDE_BLOCK_V2
+        .split_once("At the start of every session")
+        .unwrap();
+    assert_eq!(pre, pre2);
+    let from_reading = |b: &str| b[b.find("## Reading memory").unwrap()..].to_string();
+    assert_eq!(
+        from_reading(GLOBAL_CLAUDE_BLOCK),
+        from_reading(GLOBAL_CLAUDE_BLOCK_V2)
+    );
+    assert!(rest.contains("4. Incorporate the context silently: do not narrate it."));
+}
+
+#[test]
+fn scaffold_writes_agents_md_only_when_asked() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
+    assert!(!proj.path().join("AGENTS.md").exists());
+
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, true).unwrap();
+    assert_eq!(
+        fs::read_to_string(proj.path().join("AGENTS.md")).unwrap(),
+        project_claude_md("demo")
+    );
+}
+
+#[test]
+fn scaffold_prepends_the_notice_to_a_foreign_agents_md() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    fs::write(proj.path().join("AGENTS.md"), "# Team rules\nUse pnpm.\n").unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), false, true).unwrap();
+    let content = fs::read_to_string(proj.path().join("AGENTS.md")).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("# Team rules\nUse pnpm.\n"));
+    assert!(!proj.path().join("CLAUDE.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn scaffold_writes_a_linked_claude_and_agents_md_once() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    fs::write(proj.path().join("AGENTS.md"), "# Team rules\n").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", proj.path().join("CLAUDE.md")).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, true).unwrap();
+    let content = fs::read_to_string(proj.path().join("AGENTS.md")).unwrap();
+    assert_eq!(content.matches(PROJECT_CLAUDE_MARKER).count(), 1);
+    assert!(
+        fs::symlink_metadata(proj.path().join("CLAUDE.md"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn agents_md_clients_are_the_ones_that_read_it() {
+    assert!(reads_agents_md(&["claude", "cursor"]));
+    assert!(reads_agents_md(&["codex"]));
+    assert!(!reads_agents_md(&["claude"]));
+    assert!(!reads_agents_md(&[]));
+}
+
+#[test]
+fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(base.join("cfg").join("mynd")).unwrap();
+    fs::write(
+        base.join("cfg").join("mynd").join("config.toml"),
+        "[sync]\nenabled = \"yes please\"\n",
+    )
+    .unwrap();
+    let db = base.join("memories.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+    }
+    let result = session_start_output(&proj, &home, false, true);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+    }
+    assert!(result.is_err());
+    assert!(!db.exists(), "no db file may be created");
 }

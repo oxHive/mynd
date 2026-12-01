@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
-pub(crate) const SERVER_INSTRUCTIONS: &str = "Mynd is the user's persistent memory for their projects. At the start of every session, unless a <mynd-context> block is already in context, call mynd_session_start with the absolute path of the current project; an empty result means Mynd holds nothing for it. Never store a memory without the user's confirmation.";
+pub(crate) const SERVER_INSTRUCTIONS: &str = "Mynd is the user's persistent memory for their projects. At the start of a session, unless a <mynd-context> block is already in context, call mynd_session_start with the absolute path of the current project when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd; otherwise do not call it. If the Mynd tools fail to start, say so once and continue without memory. Never store a memory without the user's confirmation.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MemoryStoreInput {

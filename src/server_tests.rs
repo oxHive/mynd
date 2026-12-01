@@ -2707,6 +2707,16 @@ async fn server_info_tells_clients_to_start_the_session() {
     );
 }
 
+#[tokio::test]
+async fn server_info_names_the_instruction_file_trigger() {
+    use rmcp::ServerHandler as _;
+    let (hm, _dir) = test_mynd().await;
+    let info = serde_json::to_value(hm.get_info()).unwrap();
+    let text = info["instructions"].as_str().unwrap();
+    assert!(text.contains("AGENTS.md"), "{text}");
+    assert!(text.contains("otherwise do not call it"), "{text}");
+}
+
 #[test]
 fn session_start_project_path_schema_does_not_require_a_mynd_toml() {
     let schema = serde_json::to_string(&schemars::schema_for!(SessionStartInput)).unwrap();

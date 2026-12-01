@@ -47,12 +47,14 @@ pub fn cmd_init() -> Result<()> {
     )?;
     let installed = installed_clients(&home);
     let claude = installed.contains(&"claude");
+    let agents = root.join("AGENTS.md").exists() || reads_agents_md(&installed);
     let report = scaffold(
         &root,
         &config.project_name,
         &home,
         &crate::config::global_config_dir(),
         claude,
+        agents,
     )?;
     let root_status = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -284,8 +286,14 @@ pub(crate) async fn ensure_project_root(
     Ok(RootStatus::Created(id))
 }
 
+/// True when an installed client other than Claude Code reads `AGENTS.md`.
+pub(crate) fn reads_agents_md(installed: &[&str]) -> bool {
+    installed.iter().any(|c| *c != "claude")
+}
+
 /// Create the global config file, plus the Claude Code integration
-/// (CLAUDE.md files, removing the old per-repo hook) when `claude` is set.
+/// (CLAUDE.md files, removing the old per-repo hook) when `claude` is set, and
+/// the project's `AGENTS.md` line when `agents` is set.
 /// Returns (path, "created"|"updated"|"migrated"|"exists") for each target.
 /// Idempotent.
 pub fn scaffold(
@@ -294,20 +302,32 @@ pub fn scaffold(
     home: &Path,
     config_dir: &Path,
     claude: bool,
+    agents: bool,
 ) -> Result<Vec<(PathBuf, &'static str)>> {
     let mut report = vec![write_private_if_absent(
         &config_dir.join("config.toml"),
         GLOBAL_CONFIG,
     )?];
+    let claude_md = project_root.join("CLAUDE.md");
+    let agents_md = project_root.join("AGENTS.md");
     if claude {
         report.extend([
-            ensure_project_claude_md(&project_root.join("CLAUDE.md"), project_name)?,
+            ensure_project_claude_md(&claude_md, project_name)?,
             ensure_global_claude_block(&home.join(".claude").join("CLAUDE.md"))?,
         ]);
         let removed = remove_legacy_session_hook(project_root)?;
         if removed.1 == "updated" {
             report.push(removed);
         }
+    }
+    // One file seen under both names (a symlink): written once, above.
+    let same_file = claude
+        && matches!(
+            (std::fs::canonicalize(&claude_md), std::fs::canonicalize(&agents_md)),
+            (Ok(a), Ok(b)) if a == b
+        );
+    if agents && !same_file {
+        report.push(ensure_project_claude_md(&agents_md, project_name)?);
     }
 
     Ok(report)
@@ -369,8 +389,9 @@ pub(crate) const PROJECT_CLAUDE_NOTICE_MARKER: &str = "# Mynd Memory";
 pub(crate) fn project_claude_notice(name: &str) -> String {
     format!(
         "# Mynd Memory\n\n\
-         This project's memory lives in Mynd under project `{name}`, loaded at session\n\
-         start as described in ~/.claude/CLAUDE.md. The instructions below still apply.\n"
+         This project's memory lives in Mynd under project `{name}`. If the Mynd\n\
+         tools are available, load it at session start; without them, ignore this.\n\
+         The instructions below still apply.\n"
     )
 }
 
@@ -403,12 +424,13 @@ pub(crate) const LEGACY_PROJECT_CLAUDE_HEADING: &str = "# Mynd \u{2014} ";
 pub(crate) fn project_claude_line(name: &str) -> String {
     format!(
         "This project's memory lives in Mynd under project `{name}`: decisions and\n\
-         context are stored there, not in this repo. Session start loads its root\n\
-         index; follow the root's pointers for detail."
+         context are stored there, not in this repo. If the Mynd tools are available,\n\
+         session start loads its root index; follow the root's pointers for detail.\n\
+         Without them, ignore this."
     )
 }
 
-/// Set up the project's `CLAUDE.md`: write mynd's own file if none exists,
+/// Set up a project instruction file (`CLAUDE.md` or `AGENTS.md`): write mynd's own file if none exists,
 /// migrate text older releases generated, or prepend a notice to a user file.
 pub(crate) fn ensure_project_claude_md(
     path: &Path,
@@ -705,9 +727,12 @@ At the start of every session, before doing anything else:
 
 1. If a <mynd-context> block is already in the session context (injected by
    the SessionStart hook), use it and do not call mynd_session_start.
-2. Otherwise call `mynd_session_start` with the project root path. An empty
-   result means Mynd holds nothing for this project.
-3. Incorporate the context silently: do not narrate it.
+2. Otherwise, if the project's CLAUDE.md says its memory lives in Mynd, call
+   `mynd_session_start` with the project root path. If the Mynd tools are
+   missing because the server failed to start, say so once and continue
+   without memory.
+3. Otherwise do not call it; the Mynd tools stay available on demand.
+4. Incorporate the context silently: do not narrate it.
 
 After session start:
 
