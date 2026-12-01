@@ -17,7 +17,7 @@ Group memories by tag when there are more than 10, preferring a registered names
 
 ### 1b. Tree view ($ARGUMENTS starts with `tree`)
 
-1. The project is the name after `tree`, else `[project] name` from `.mynd.toml`.
+1. The project is the name after `tree`, else the `project` attribute of the `<mynd-context>` block, else the repo's folder name lowercased (a `.mynd.toml` `[project] name` overrides it).
 2. Call `memory_tree` with that `project`.
 3. `root_id` is null: say the project has no root index yet, suggest `/memory-audit`, and list the nodes flat.
 4. Otherwise render an indented outline starting at the root. Under each node, indent the memories its `pointers` point to, each as `title (short id)` followed by its pointer text. Show each memory once, under the first index that points to it.

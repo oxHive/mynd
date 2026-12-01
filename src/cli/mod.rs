@@ -13,7 +13,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Scaffold .mynd.toml + CLAUDE.md integration for this project
+    /// Write the CLAUDE.md / AGENTS.md line and create the project root memory
     Init {
         /// Print the current ~/.claude/CLAUDE.md memory block and exit, for
         /// merging into a customized one by hand
@@ -73,6 +73,9 @@ pub enum Command {
         /// Emit machine-readable JSON instead of tagged text
         #[arg(long)]
         json: bool,
+        /// Set by the plugin's SessionStart hook; a bare call yields to it
+        #[arg(long, hide = true)]
+        plugin: bool,
     },
     /// Manage memories (list, search, create, edit, delete, tag)
     Memory {

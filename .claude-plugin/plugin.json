@@ -3,6 +3,11 @@
   "version": "0.20.0",
   "description": "Mynd: persistent memory for AI coding agents. Gives Claude Code access to a local memory store that survives across sessions.",
   "commands": ["./plugins/claude/skills"],
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "mynd session-start --plugin", "timeout": 10 }] }
+    ]
+  },
   "mcpServers": {
     "mynd": {
       "command": "mynd",

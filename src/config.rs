@@ -8,6 +8,8 @@ pub const DEFAULT_MAX_TOKENS: usize = 2000;
 pub enum RecallSource {
     Project,
     Local,
+    /// From the global config's `[defaults] recalls`.
+    Global,
 }
 
 #[derive(Debug, Clone)]
@@ -19,6 +21,9 @@ pub struct Recall {
 #[derive(Debug, Clone)]
 pub struct MyndConfig {
     pub project_name: String,
+    pub description: Option<String>,
+    /// The `.mynd.toml` / `.hivemind.toml` that was read, if any.
+    pub config_file: Option<PathBuf>,
     pub max_tokens: usize,
     pub recalls: Vec<Recall>,
     pub file_open_rule_count: usize,
@@ -37,6 +42,8 @@ struct RawProject {
 struct RawProjectMeta {
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    description: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -382,6 +389,8 @@ struct RawGlobal {
 #[derive(Debug, Default, Deserialize)]
 struct RawDefaults {
     max_inject_tokens: Option<usize>,
+    #[serde(default)]
+    recalls: Vec<String>,
 }
 
 /// Project config filename, current then legacy. `discover_project_root` and
@@ -419,6 +428,72 @@ pub fn discover_project_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// The project directory for `start`: the nearest ancestor with a
+/// `.mynd.toml`, else the enclosing git repo (a linked worktree maps to its
+/// main checkout), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
+/// repo, stray init) is ignored. `None` at `home` or `/`, which are never
+/// projects.
+pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
+    resolve_dir(start, home, true)
+}
+
+/// Where `mynd init` writes the project's files for `start`: like
+/// [`resolve_project`], but a linked worktree stays itself, so init never
+/// edits the main checkout (another branch) from a worktree.
+pub fn project_files_dir(start: &Path, home: &Path) -> Option<PathBuf> {
+    resolve_dir(start, home, false)
+}
+
+fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf> {
+    let start = start.canonicalize().ok()?;
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let dir = discover_project_root(&start)
+        .filter(|d| *d != home)
+        .or_else(|| {
+            let git_root = start
+                .ancestors()
+                .find(|d| *d != home.as_path() && d.join(".git").exists())?;
+            Some(if map_worktree {
+                main_checkout(git_root)
+            } else {
+                git_root.to_path_buf()
+            })
+        })
+        .unwrap_or(start);
+    (dir != home && dir.parent().is_some()).then_some(dir)
+}
+
+/// For a linked worktree (`.git` is a file pointing at `<main>/.git/worktrees/x`)
+/// the main checkout; otherwise `git_root` unchanged. The common dir's parent
+/// counts as the main checkout only when it has a `.git` of its own: a bare
+/// repo's (`x.git`) parent is just the folder holding it and other repos.
+fn main_checkout(git_root: &Path) -> PathBuf {
+    let resolve = || -> Option<PathBuf> {
+        let text = std::fs::read_to_string(git_root.join(".git")).ok()?;
+        let gitdir = git_root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim());
+        let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+        let main = gitdir.join(common.trim()).canonicalize().ok()?;
+        let main = main.parent()?;
+        main.join(".git").exists().then(|| main.to_path_buf())
+    };
+    resolve().unwrap_or_else(|| git_root.to_path_buf())
+}
+
+pub fn project_name_for(dir: &Path) -> String {
+    dir.file_name()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn config_base() -> PathBuf {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg);
@@ -443,32 +518,35 @@ pub fn global_config_path() -> PathBuf {
     global_config_dir().join("config.toml")
 }
 
-pub fn load_config(project_path: &Path) -> Result<MyndConfig> {
-    let root = discover_project_root(project_path).ok_or_else(|| {
-        anyhow::anyhow!(
-            "no {} found at or above {}",
-            PROJECT_CONFIG_NAMES[0],
-            project_path.display()
-        )
-    })?;
-    load_config_with_global(&root, &global_config_path())
+pub fn load_config(start: &Path) -> Result<MyndConfig> {
+    load_config_with_global(
+        resolve_project(start, &home_dir()).as_deref(),
+        &global_config_path(),
+    )
 }
 
-pub fn load_config_with_global(project_root: &Path, global_path: &Path) -> Result<MyndConfig> {
-    let global_default = if global_path.is_file() {
-        let raw: RawGlobal = toml::from_str(&std::fs::read_to_string(global_path)?)
-            .with_context(|| format!("parsing {}", global_path.display()))?;
-        raw.defaults.max_inject_tokens
+pub fn load_config_with_global(
+    project_root: Option<&Path>,
+    global_path: &Path,
+) -> Result<MyndConfig> {
+    let raw_global: RawGlobal = if global_path.is_file() {
+        toml::from_str(&std::fs::read_to_string(global_path)?)
+            .with_context(|| format!("parsing {}", global_path.display()))?
     } else {
-        None
+        RawGlobal::default()
     };
+    let global_default = raw_global.defaults.max_inject_tokens;
 
-    let project_file = project_config_file(project_root);
-    let raw_project: RawProject = toml::from_str(
-        &std::fs::read_to_string(&project_file)
-            .with_context(|| format!("reading {}", project_file.display()))?,
-    )
-    .with_context(|| format!("parsing {}", project_file.display()))?;
+    let project_file = project_root
+        .map(project_config_file)
+        .filter(|f| f.is_file());
+    let raw_project: RawProject = match &project_file {
+        Some(f) => toml::from_str(
+            &std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?,
+        )
+        .with_context(|| format!("parsing {}", f.display()))?,
+        None => RawProject::default(),
+    };
 
     let base_max = raw_project
         .hooks
@@ -477,19 +555,29 @@ pub fn load_config_with_global(project_root: &Path, global_path: &Path) -> Resul
         .or(global_default)
         .unwrap_or(DEFAULT_MAX_TOKENS);
 
-    let mut recalls: Vec<Recall> = raw_project
-        .hooks
-        .on_session_start
+    let mut recalls: Vec<Recall> = raw_global
+        .defaults
         .recalls
         .iter()
         .map(|q| Recall {
             query: q.clone(),
-            source: RecallSource::Project,
+            source: RecallSource::Global,
         })
         .collect();
+    recalls.extend(
+        raw_project
+            .hooks
+            .on_session_start
+            .recalls
+            .iter()
+            .map(|q| Recall {
+                query: q.clone(),
+                source: RecallSource::Project,
+            }),
+    );
 
     let mut max_tokens = base_max;
-    if let Some(local_file) = project_local_config_file(project_root) {
+    if let Some(local_file) = project_root.and_then(project_local_config_file) {
         let raw_local: RawLocal = toml::from_str(&std::fs::read_to_string(&local_file)?)
             .with_context(|| format!("parsing {}", local_file.display()))?;
         max_tokens =
@@ -502,17 +590,17 @@ pub fn load_config_with_global(project_root: &Path, global_path: &Path) -> Resul
         }
     }
 
-    let project_name = if raw_project.project.name.is_empty() {
-        project_root
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "project".to_string())
-    } else {
-        raw_project.project.name
+    let project_name = match (raw_project.project.name.as_str(), project_root) {
+        ("", Some(root)) => project_name_for(root),
+        ("", None) => String::new(),
+        (name, _) => name.to_string(),
     };
+    let description = Some(raw_project.project.description).filter(|d| !d.is_empty());
 
     Ok(MyndConfig {
         project_name,
+        description,
+        config_file: project_file,
         max_tokens,
         recalls,
         file_open_rule_count: raw_project.hooks.on_file_open.rules.len(),
@@ -1162,7 +1250,7 @@ mod tests {
             "[hooks.on_session_start]\nmax_tokens=500\nrecalls=[\"mine\"]\n",
         );
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.project_name, "p");
         assert_eq!(cfg.max_tokens, 2500);
         assert_eq!(cfg.recalls.len(), 2);
@@ -1175,7 +1263,7 @@ mod tests {
         write(tmp.path(), ".hivemind.toml", "[project]\nname=\"old\"\n");
         write(tmp.path(), ".mynd.toml", "[project]\nname=\"new\"\n");
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.project_name, "new");
     }
 
@@ -1188,7 +1276,7 @@ mod tests {
             "[project]\nname=\"oxhive-api\"\n[hooks.on_session_start]\nmax_tokens=1500\nrecalls=[\"a\",\"b\"]\n",
         );
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.project_name, "oxhive-api");
         assert_eq!(cfg.max_tokens, 1500);
         assert_eq!(cfg.recalls.len(), 2);
@@ -1210,7 +1298,7 @@ mod tests {
             "[hooks.on_session_start]\nmax_tokens=500\nrecalls=[\"mine\"]\n",
         );
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.max_tokens, 2500, "local max_tokens adds to team budget");
         assert_eq!(cfg.recalls.len(), 2);
         assert_eq!(cfg.recalls[1].query, "mine");
@@ -1222,7 +1310,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         write(tmp.path(), ".hivemind.toml", "[project]\nname=\"p\"\n");
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.max_tokens, 2000);
         assert_eq!(cfg.recalls.len(), 0);
     }
@@ -1238,7 +1326,7 @@ mod tests {
              [hooks.on_mention]\ntriggers=[{keyword=\"@db\",recall=\"z\"}]\n",
         );
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         assert_eq!(cfg.file_open_rule_count, 2);
         assert_eq!(cfg.mention_trigger_count, 1);
     }
@@ -1452,10 +1540,84 @@ mod tests {
     }
 
     #[test]
-    fn load_config_errors_when_no_hivemind_toml_found() {
+    fn load_without_a_project_file_uses_folder_name_and_global_defaults() {
         let tmp = tempfile::tempdir().unwrap();
-        let err = load_config(tmp.path());
-        assert!(err.is_err(), "should error when no .hivemind.toml exists");
+        let proj = tmp.path().join("My App");
+        fs::create_dir_all(&proj).unwrap();
+        write(
+            tmp.path(),
+            "global.toml",
+            "[defaults]\nmax_inject_tokens = 1500\nrecalls = [\"tag:preferences\"]\n",
+        );
+        let cfg =
+            load_config_with_global(Some(proj.as_path()), &tmp.path().join("global.toml")).unwrap();
+        assert_eq!(cfg.project_name, "my-app");
+        assert_eq!(cfg.max_tokens, 1500);
+        assert!(cfg.config_file.is_none());
+        assert_eq!(cfg.recalls.len(), 1);
+        assert!(matches!(cfg.recalls[0].source, RecallSource::Global));
+    }
+
+    #[test]
+    fn global_recalls_come_before_project_and_local_recalls() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            ".mynd.toml",
+            "[hooks.on_session_start]\nrecalls=[\"team\"]\n",
+        );
+        write(
+            tmp.path(),
+            ".mynd.local.toml",
+            "[hooks.on_session_start]\nrecalls=[\"mine\"]\n",
+        );
+        write(
+            tmp.path(),
+            "global.toml",
+            "[defaults]\nrecalls = [\"tag:preferences\"]\n",
+        );
+        let cfg =
+            load_config_with_global(Some(tmp.path()), &tmp.path().join("global.toml")).unwrap();
+        let q: Vec<_> = cfg.recalls.iter().map(|r| r.query.as_str()).collect();
+        assert_eq!(q, ["tag:preferences", "team", "mine"]);
+        assert_eq!(cfg.config_file, Some(tmp.path().join(".mynd.toml")));
+    }
+
+    #[test]
+    fn no_project_loads_only_global_recalls() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            "global.toml",
+            "[defaults]\nrecalls = [\"tag:preferences\"]\n",
+        );
+        let cfg = load_config_with_global(None, &tmp.path().join("global.toml")).unwrap();
+        assert_eq!(cfg.project_name, "");
+        assert_eq!(cfg.recalls.len(), 1);
+    }
+
+    #[test]
+    fn description_comes_from_the_project_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            ".mynd.toml",
+            "[project]\nname=\"p\"\ndescription = \"Memory server\"\n",
+        );
+        let missing = tmp.path().join("no-global.toml");
+        let cfg = load_config_with_global(Some(tmp.path()), &missing).unwrap();
+        assert_eq!(cfg.description.as_deref(), Some("Memory server"));
+        write(
+            tmp.path(),
+            ".mynd.toml",
+            "[project]\nname=\"p\"\ndescription = \"\"\n",
+        );
+        assert_eq!(
+            load_config_with_global(Some(tmp.path()), &missing)
+                .unwrap()
+                .description,
+            None
+        );
     }
 
     #[test]
@@ -1498,9 +1660,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         write(tmp.path(), ".hivemind.toml", "[project]\n");
         let missing_global = tmp.path().join("no-global.toml");
-        let cfg = load_config_with_global(tmp.path(), &missing_global).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &missing_global).unwrap();
         let dir_name = tmp.path().file_name().unwrap().to_string_lossy();
-        assert_eq!(cfg.project_name, dir_name.as_ref());
+        assert_eq!(cfg.project_name, dir_name.to_lowercase());
     }
 
     #[test]
@@ -1514,7 +1676,7 @@ mod tests {
         let global_dir = tempfile::tempdir().unwrap();
         let global_path = global_dir.path().join("config.toml");
         fs::write(&global_path, "[defaults]\nmax_inject_tokens=4000\n").unwrap();
-        let cfg = load_config_with_global(tmp.path(), &global_path).unwrap();
+        let cfg = load_config_with_global(Some(tmp.path()), &global_path).unwrap();
         assert_eq!(cfg.max_tokens, 4000);
     }
 
@@ -1844,5 +2006,153 @@ mod tests {
         assert_eq!(view["values"]["agent"]["command"], "claude");
         assert_eq!(view["editable"], true);
         assert_eq!(view["api_keys"]["org_sync"], "none");
+    }
+
+    #[test]
+    fn resolve_project_prefers_config_then_git_root_then_cwd() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let repo = home.join("repo");
+        let sub = repo.join("a").join("b");
+        fs::create_dir_all(&sub).unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(sub.clone()));
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(repo.clone()));
+        fs::write(repo.join("a").join(".mynd.toml"), "").unwrap();
+        assert_eq!(resolve_project(&sub, &home), Some(repo.join("a")));
+    }
+
+    #[test]
+    fn resolve_project_skips_a_dotfiles_repo_and_has_no_project_at_home_or_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        fs::create_dir_all(home.join(".git")).unwrap();
+        let other = home.join("other");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(resolve_project(&other, &home), Some(other.clone()));
+        assert_eq!(resolve_project(&home, &home), None);
+        assert_eq!(resolve_project(Path::new("/"), &home), None);
+    }
+
+    #[test]
+    fn resolve_project_ignores_a_mynd_toml_in_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        fs::write(home.join(".mynd.toml"), "[project]\nname = \"home\"\n").unwrap();
+        let proj = home.join("src").join("proj");
+        fs::create_dir_all(proj.join(".git")).unwrap();
+        fs::create_dir_all(proj.join("sub")).unwrap();
+        assert_eq!(resolve_project(&proj.join("sub"), &home), Some(proj));
+    }
+
+    #[test]
+    fn resolve_project_maps_a_linked_worktree_to_its_main_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat-x");
+        fs::create_dir_all(&gitdir).unwrap();
+        fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        let wt = main.join(".worktrees").join("feat-x");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(main));
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_worktree_whose_gitdir_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let wt = home.join("orphan-wt");
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), "gitdir: /no/such/gitdir\n").unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
+    }
+
+    /// A linked worktree whose `.git` file says `gitdir: <gitdir>`, with
+    /// `<gitdir>/commondir` holding `commondir`.
+    fn linked_worktree(wt: &Path, gitdir_line: &str, gitdir: &Path, commondir: &str) {
+        fs::create_dir_all(gitdir).unwrap();
+        fs::write(gitdir.join("commondir"), format!("{commondir}\n")).unwrap();
+        fs::create_dir_all(wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {gitdir_line}\n")).unwrap();
+    }
+
+    #[test]
+    fn project_files_dir_keeps_a_linked_worktree_while_the_name_comes_from_main() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("wtmain");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = main.join(".claude").join("worktrees").join("feat");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        fs::create_dir_all(wt.join("sub")).unwrap();
+        assert_eq!(project_files_dir(&wt.join("sub"), &home), Some(wt.clone()));
+        assert_eq!(resolve_project(&wt.join("sub"), &home), Some(main.clone()));
+        assert_eq!(project_files_dir(&main, &home), Some(main));
+        assert_eq!(project_files_dir(&home, &home), None);
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_worktree_of_a_bare_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let src = home.join("src");
+        for name in ["alpha", "beta"] {
+            let gitdir = src
+                .join(format!("{name}.git"))
+                .join("worktrees")
+                .join("main");
+            let wt = src.join(format!("{name}-main"));
+            linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+            assert_eq!(resolve_project(&wt, &home), Some(wt));
+        }
+    }
+
+    #[test]
+    fn resolve_project_maps_a_bare_container_worktree_to_the_container() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let container = home.join("delta");
+        fs::create_dir_all(container.join(".bare")).unwrap();
+        fs::write(container.join(".git"), "gitdir: ./.bare\n").unwrap();
+        let gitdir = container.join(".bare").join("worktrees").join("main");
+        let wt = container.join("main");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        assert_eq!(resolve_project(&wt, &home), Some(container));
+    }
+
+    #[test]
+    fn resolve_project_follows_a_relative_gitdir_and_an_absolute_commondir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = home.join("feat");
+        let common = main.join(".git").display().to_string();
+        linked_worktree(&wt, "../mynd/.git/worktrees/feat", &gitdir, &common);
+        assert_eq!(resolve_project(&wt, &home), Some(main));
+    }
+
+    #[test]
+    fn project_name_for_lowercases_and_dashes_whitespace() {
+        assert_eq!(project_name_for(Path::new("/x/My App")), "my-app");
+        assert_eq!(project_name_for(Path::new("/x/mynd")), "mynd");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_project_compares_against_a_symlinked_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap().join("real");
+        fs::create_dir_all(real.join("other")).unwrap();
+        fs::create_dir_all(real.join(".git")).unwrap();
+        let link_home = tmp.path().canonicalize().unwrap().join("link");
+        std::os::unix::fs::symlink(&real, &link_home).unwrap();
+        assert_eq!(resolve_project(&link_home, &link_home), None);
+        assert_eq!(
+            resolve_project(&link_home.join("other"), &link_home),
+            Some(real.join("other"))
+        );
     }
 }

@@ -982,8 +982,43 @@ async fn memory_update_concurrent_with_delete_never_panics() {
     }
 }
 
+/// Points the global config at an empty dir so the developer's real
+/// `[defaults] recalls` cannot leak into session-start assertions.
+struct IsolatedGlobalConfig {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    _dir: TempDir,
+}
+
+impl IsolatedGlobalConfig {
+    fn new() -> Self {
+        let lock = crate::test_env_lock::ENV_MUTEX
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+        unsafe {
+            std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        }
+        Self {
+            _lock: lock,
+            _dir: dir,
+        }
+    }
+}
+
+impl Drop for IsolatedGlobalConfig {
+    fn drop(&mut self) {
+        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+        unsafe {
+            std::env::remove_var("XDG_CONFIG_HOME");
+        }
+    }
+}
+
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn session_start_loads_configured_recalls() {
+    let _env = IsolatedGlobalConfig::new();
     let (hm, _dir) = test_mynd().await;
     hm.do_memory_store(MemoryStoreInput {
         title: "golang preferences".to_string(),
@@ -1018,13 +1053,16 @@ async fn session_start_loads_configured_recalls() {
     assert!(val["budget"]["used_tokens"].as_u64().unwrap() > 0);
 }
 
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn session_start_writes_a_log_entry() {
+    let _env = IsolatedGlobalConfig::new();
     let (hm, _dir) = test_mynd().await;
+    store_mem(&hm, "golang preferences", "use zap", &[], None).await;
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
         tmp.path().join(".mynd.toml"),
-        "[project]\nname=\"demo\"\n[hooks.on_session_start]\nmax_tokens=2000\nrecalls=[]\n",
+        "[project]\nname=\"demo\"\n[hooks.on_session_start]\nmax_tokens=2000\nrecalls=[\"golang preferences\"]\n",
     )
     .unwrap();
 
@@ -1051,16 +1089,26 @@ async fn session_start_rejects_nonexistent_path() {
     assert!(err.is_err());
 }
 
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
-async fn session_start_errors_without_config() {
+async fn session_start_without_config_uses_the_folder_name() {
+    let _env = IsolatedGlobalConfig::new();
     let (hm, _dir) = test_mynd().await;
     let tmp = tempfile::tempdir().unwrap();
-    let err = hm
+    let project = tmp.path().join("Demo App");
+    std::fs::create_dir(&project).unwrap();
+    let val = hm
         .do_session_start(SessionStartInput {
-            project_path: tmp.path().to_string_lossy().into_owned(),
+            project_path: project.to_string_lossy().into_owned(),
         })
-        .await;
-    assert!(err.is_err());
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(val["project"], "demo-app");
+    assert!(val["context_loaded"].as_array().unwrap().is_empty());
+    assert_eq!(val["roots_missing"], false);
+    assert!(hm.store.list_session_logs(10).await.unwrap().is_empty());
 }
 
 fn prompt_text(msg: &PromptMessage) -> &str {
@@ -2505,8 +2553,10 @@ async fn memory_store_rejects_a_parent_in_the_other_store() {
     assert_eq!(hm.store.count().await.unwrap(), 0);
 }
 
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn session_start_finds_the_root_for_a_mixed_case_project_name() {
+    let _env = IsolatedGlobalConfig::new();
     let (hm, _dir) = test_mynd().await;
     store_mem(
         &hm,
@@ -2642,4 +2692,46 @@ async fn memory_tree_tool_rejects_org_layer_without_org_store_and_empty_project(
         .await
         .unwrap_err();
     assert!(err.to_string().contains("project"), "{err}");
+}
+
+#[tokio::test]
+async fn server_info_tells_clients_to_start_the_session() {
+    use rmcp::ServerHandler as _;
+    let (hm, _dir) = test_mynd().await;
+    let info = serde_json::to_value(hm.get_info()).unwrap();
+    assert!(
+        info["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("mynd_session_start")
+    );
+}
+
+#[tokio::test]
+async fn server_info_names_the_instruction_file_trigger() {
+    use rmcp::ServerHandler as _;
+    let (hm, _dir) = test_mynd().await;
+    let info = serde_json::to_value(hm.get_info()).unwrap();
+    let text = info["instructions"].as_str().unwrap();
+    assert!(text.contains("AGENTS.md"), "{text}");
+    assert!(text.contains("otherwise do not call it"), "{text}");
+}
+
+#[test]
+fn session_start_project_path_schema_does_not_require_a_mynd_toml() {
+    let schema = serde_json::to_string(&schemars::schema_for!(SessionStartInput)).unwrap();
+    assert!(schema.contains("project's root directory"), "{schema}");
+    assert!(!schema.contains(".mynd.toml"), "{schema}");
+}
+
+#[test]
+fn session_start_tool_description_follows_the_trigger_rule() {
+    let tool = Mynd::tool_router()
+        .list_all()
+        .into_iter()
+        .find(|t| t.name == "mynd_session_start")
+        .unwrap();
+    let text = tool.description.unwrap();
+    assert!(text.contains("CLAUDE.md or AGENTS.md"), "{text}");
+    assert!(!text.contains("every session"), "{text}");
 }

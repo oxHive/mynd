@@ -888,6 +888,21 @@ impl SqliteStore {
         }
     }
 
+    /// Number of memories carrying `tag` (matched lowercased, as tags are stored).
+    pub async fn count_tagged(&self, tag: &str) -> Result<i64> {
+        let mut rows = self
+            .conn
+            .query(
+                "SELECT COUNT(DISTINCT memory_id) FROM memory_tags WHERE tag = ?1",
+                params![tag.to_lowercase()],
+            )
+            .await?;
+        match rows.next().await? {
+            Some(row) => Ok(row.get(0)?),
+            None => Ok(0),
+        }
+    }
+
     /// The root index for `project` (`role:root` + `project:<name>`), or the
     /// org-wide root (`role:root` with no `project:*` tag) when `project` is
     /// `None`. If sync ever delivers two, the oldest wins so callers stay
