@@ -436,12 +436,14 @@ pub fn home_dir() -> PathBuf {
 
 /// The project directory for `start`: the nearest ancestor with a
 /// `.mynd.toml`, else the enclosing git repo (a linked worktree maps to its
-/// main checkout), else `start`. A `.git` in `home` (dotfiles repo) is
-/// ignored. `None` at `home` or `/`, which are never projects.
+/// main checkout), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
+/// repo, stray init) is ignored. `None` at `home` or `/`, which are never
+/// projects.
 pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
     let start = start.canonicalize().ok()?;
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     let dir = discover_project_root(&start)
+        .filter(|d| *d != home)
         .or_else(|| {
             start
                 .ancestors()
@@ -2022,6 +2024,17 @@ mod tests {
         assert_eq!(resolve_project(&other, &home), Some(other.clone()));
         assert_eq!(resolve_project(&home, &home), None);
         assert_eq!(resolve_project(Path::new("/"), &home), None);
+    }
+
+    #[test]
+    fn resolve_project_ignores_a_mynd_toml_in_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        fs::write(home.join(".mynd.toml"), "[project]\nname = \"home\"\n").unwrap();
+        let proj = home.join("src").join("proj");
+        fs::create_dir_all(proj.join(".git")).unwrap();
+        fs::create_dir_all(proj.join("sub")).unwrap();
+        assert_eq!(resolve_project(&proj.join("sub"), &home), Some(proj));
     }
 
     #[test]
