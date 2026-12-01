@@ -127,7 +127,7 @@ pub struct TagNamespacesListInput {}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SessionStartInput {
-    /// Absolute path to the project root where .mynd.toml lives.
+    /// Absolute path to the project's root directory (the session's working directory).
     pub project_path: String,
 }
 

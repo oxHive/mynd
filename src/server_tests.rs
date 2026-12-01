@@ -2706,3 +2706,10 @@ async fn server_info_tells_clients_to_start_the_session() {
             .contains("mynd_session_start")
     );
 }
+
+#[test]
+fn session_start_project_path_schema_does_not_require_a_mynd_toml() {
+    let schema = serde_json::to_string(&schemars::schema_for!(SessionStartInput)).unwrap();
+    assert!(schema.contains("project's root directory"), "{schema}");
+    assert!(!schema.contains(".mynd.toml"), "{schema}");
+}
