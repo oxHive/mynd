@@ -359,14 +359,20 @@ fn draw(
             )));
         }
     }
-    if data.project.is_none() {
-        lines.push(Line::from(""));
-        lines.push(Line::from(
-            "No project here (home directory or filesystem root).",
-        ));
-        lines.push(Line::from(
-            "Run `mynd status` inside a project folder to see its memory.",
-        ));
+    lines.push(Line::from(""));
+    match &data.project {
+        Some(p) => {
+            lines.push(Line::from(format!("Project    {}", p.project_name)));
+            lines.push(Line::from(format!("Config     {}", p.config_source())));
+        }
+        None => {
+            lines.push(Line::from(
+                "No project here (home directory or filesystem root).",
+            ));
+            lines.push(Line::from(
+                "Run `mynd status` inside a project folder to see its memory.",
+            ));
+        }
     }
 
     // Error takes priority over an info message when both are somehow set;
@@ -660,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn draw_omits_no_project_message_when_project_is_some() {
+    fn draw_shows_the_project_and_where_it_came_from() {
         let mut data = sample_data();
         data.project = Some(ProjectStatus {
             project_name: "mynd".to_string(),
@@ -676,6 +682,12 @@ mod tests {
         });
         let content = render(&data, None, None);
         assert!(!content.contains("No project here (home directory or filesystem root)."));
+        assert!(content.contains("Project    mynd"));
+        assert!(content.contains("Config     none (project = folder name)"));
+
+        data.project.as_mut().unwrap().has_config_file = true;
+        let content = render(&data, None, None);
+        assert!(content.contains("Config     .mynd.toml"));
     }
 
     #[test]

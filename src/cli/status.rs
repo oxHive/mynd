@@ -386,6 +386,18 @@ pub struct ProjectStatus {
     pub truncated: bool,
 }
 
+impl ProjectStatus {
+    /// Where the project's settings came from, for `mynd status` and its TUI.
+    pub fn config_source(&self) -> &'static str {
+        match (self.has_config_file, self.has_local_config) {
+            (true, true) => ".mynd.toml + .mynd.local.toml",
+            (true, false) => ".mynd.toml",
+            (false, true) => ".mynd.local.toml",
+            (false, false) => "none (project = folder name)",
+        }
+    }
+}
+
 /// A newer release than the running binary, found by `mynd status`'s
 /// best-effort check.
 #[derive(Clone)]
@@ -707,13 +719,7 @@ pub fn format_status_text(data: &StatusData) -> String {
     };
 
     writeln!(out, "Project:    {}", project.project_name).unwrap();
-    let config_line = match (project.has_config_file, project.has_local_config) {
-        (true, true) => ".mynd.toml + .mynd.local.toml",
-        (true, false) => ".mynd.toml",
-        (false, true) => ".mynd.local.toml",
-        (false, false) => "none (project = folder name)",
-    };
-    writeln!(out, "Config:     {config_line}").unwrap();
+    writeln!(out, "Config:     {}", project.config_source()).unwrap();
     writeln!(out).unwrap();
     writeln!(out, "On session start will inject:").unwrap();
     if project.loaded.is_empty() {
