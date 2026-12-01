@@ -414,7 +414,10 @@ pub async fn build_status_data(
 
     let root = crate::config::discover_project_root(cwd);
     let config = match &root {
-        Some(r) => Some(crate::config::load_config_with_global(r, global_path)?),
+        Some(r) => Some(crate::config::load_config_with_global(
+            Some(r.as_path()),
+            global_path,
+        )?),
         None => None,
     };
     let project_label = config.as_ref().map(|c| c.project_name.clone());

@@ -1052,7 +1052,7 @@ async fn session_start_rejects_nonexistent_path() {
 }
 
 #[tokio::test]
-async fn session_start_errors_without_config() {
+async fn session_start_succeeds_without_config() {
     let (hm, _dir) = test_mynd().await;
     let tmp = tempfile::tempdir().unwrap();
     let err = hm
@@ -1060,7 +1060,7 @@ async fn session_start_errors_without_config() {
             project_path: tmp.path().to_string_lossy().into_owned(),
         })
         .await;
-    assert!(err.is_err());
+    assert!(err.is_ok());
 }
 
 fn prompt_text(msg: &PromptMessage) -> &str {

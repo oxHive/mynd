@@ -382,6 +382,8 @@ mod tests {
     fn config(max: usize, recalls: Vec<&str>) -> MyndConfig {
         MyndConfig {
             project_name: "test-proj".to_string(),
+            description: None,
+            config_file: None,
             max_tokens: max,
             recalls: recalls
                 .into_iter()
