@@ -255,7 +255,7 @@ async fn has_project_memories(
     store: &SqliteStore,
     org_store: Option<&SqliteStore>,
 ) -> bool {
-    let tag = format!("project:{}", project.to_lowercase());
+    let tag = format!("project:{project}");
     for s in std::iter::once(store).chain(org_store) {
         if s.count_tagged(&tag).await.is_ok_and(|n| n > 0) {
             return true;

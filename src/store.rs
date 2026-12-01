@@ -888,16 +888,13 @@ impl SqliteStore {
         }
     }
 
-    /// The root index for `project` (`role:root` + `project:<name>`), or the
-    /// org-wide root (`role:root` with no `project:*` tag) when `project` is
-    /// `None`. If sync ever delivers two, the oldest wins so callers stay
-    /// deterministic.
+    /// Number of memories carrying `tag` (matched lowercased, as tags are stored).
     pub async fn count_tagged(&self, tag: &str) -> Result<i64> {
         let mut rows = self
             .conn
             .query(
                 "SELECT COUNT(DISTINCT memory_id) FROM memory_tags WHERE tag = ?1",
-                params![tag],
+                params![tag.to_lowercase()],
             )
             .await?;
         match rows.next().await? {
@@ -906,6 +903,10 @@ impl SqliteStore {
         }
     }
 
+    /// The root index for `project` (`role:root` + `project:<name>`), or the
+    /// org-wide root (`role:root` with no `project:*` tag) when `project` is
+    /// `None`. If sync ever delivers two, the oldest wins so callers stay
+    /// deterministic.
     pub async fn find_root(&self, project: Option<&str>) -> Result<Option<MemoryEntry>> {
         const COLS: &str = "SELECT m.id, m.title, m.content, m.created_at, m.updated_at, \
              m.token_count, m.layer, m.memory_type FROM memories m \

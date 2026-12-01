@@ -1765,6 +1765,20 @@ async fn ensure_project_root_leaves_existing_memories_to_the_audit() {
 }
 
 #[tokio::test]
+async fn ensure_project_root_counts_memories_of_a_mixed_case_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    store_tagged(&store, "mem_leaf", &["project:myapp"]).await;
+    let status = init::ensure_project_root(&store, None, "MyApp", None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(status, init::RootStatus::HasMemories(1)),
+        "{status:?}"
+    );
+}
+
+#[tokio::test]
 async fn ensure_project_root_counts_an_org_root() {
     let dir = tempfile::tempdir().unwrap();
     let store = temp_store(dir.path(), "a.db").await;
