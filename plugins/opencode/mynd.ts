@@ -35,23 +35,23 @@ After session start:
 ## Reading memory: navigate from the root
 
 The project root (the entry marked root at session start) is a map. Each
-[pointer text](child:mem_x) line says what that memory holds.
+\`[pointer text](child:mem_x)\` line says what that memory holds.
 
 - To answer from memory, follow only the pointer whose text matches the task:
-  memory_recall it by id, and repeat inside an index. Stop once you have what
+  \`memory_recall\` it by id, and repeat inside an index. Stop once you have what
   you need; a pointer's text alone may already answer the question.
-- Given a title, an id, or a precise fact to look up: memory_recall or
-  memory_search directly instead of walking the tree.
-- Another project: memory_search with tags ["role:root", "project:<name>"],
+- Given a title, an id, or a precise fact to look up: \`memory_recall\` or
+  \`memory_search\` directly instead of walking the tree.
+- Another project: \`memory_search\` with tags \`["role:root", "project:<name>"]\`,
   then walk down from that root.
 - An index already in this session's context is never fetched again.
-- Any recalled memory, leaf or index, may hold [text](mem_x) cross-references.
+- Any recalled memory, leaf or index, may hold \`[text](mem_x)\` cross-references.
   Follow one only when its text names what the task still needs.
 
 ## Writing memory
 
-New project memories need a home in the tree: use /memory-store, which picks
-the index and writes the pointer. Change memories with /memory-edit, which
+New project memories need a home in the tree: use \`/memory-store\`, which picks
+the index and writes the pointer. Change memories with \`/memory-edit\`, which
 keeps their pointers accurate.
 
 ## Suggest storing, never auto-store

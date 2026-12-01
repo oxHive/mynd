@@ -1217,7 +1217,7 @@ impl Mynd {
     }
 
     #[tool(
-        description = "Call this once at the start of every session unless a <mynd-context> block is already present. Returns the project's root index and configured recalls; an empty result means Mynd holds nothing for this project."
+        description = "Call once at the start of a session, unless a <mynd-context> block is already present, when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd. Returns the project's root index and configured recalls."
     )]
     async fn mynd_session_start(
         &self,

@@ -15,18 +15,18 @@ Persistent memory for AI coding agents. Mynd is a local MCP server that gives Cl
 
 1. You register Mynd with your AI client once: the Mynd plugin for Claude Code, or `mynd mcp install <client>` for others.
 2. Your AI client spawns Mynd as a subprocess. No server to start or keep running.
-3. At the start of every session, your AI client loads the project's root memory and the recalls you configured.
+3. At the start of a session, your AI client loads the project's root memory and the recalls you configured. In Claude Code the plugin's hook does this everywhere. Other clients load memory only in projects where `mynd init` has written the Mynd line to `AGENTS.md`, so run `mynd init` once in each project.
 4. You ask Claude to store anything worth keeping. It never auto-stores.
 
 ### The session start flow in detail
 
 When you open a new Claude Code session in a project folder, the primary mechanism is the SessionStart hook that ships with the Mynd plugin. No project file is needed: the project is the repo's folder name (for a git worktree, the main checkout's name). Your home directory and `/` are never projects: there the hook loads only your always-on recalls (`[defaults] recalls`), and prints nothing when you have none.
 
-1. Claude Code runs `mynd session-start` before the session begins.
+1. Claude Code runs `mynd session-start --plugin` before the session begins.
 2. Mynd loads the project's root memory and your always-on recalls (`[defaults] recalls` in the global config), plus any `recalls` from an optional `.mynd.toml` (and `.mynd.local.toml` if present). It resolves each entry against the SQLite database (by exact title, then FTS), and prints the results inside a `<mynd-context>` block, staying within `max_tokens`.
 3. Claude Code injects that output into the session context deterministically — no tool call, no model discretion involved.
 
-Clients without hooks (Cursor, Codex, Windsurf, Kimi, OpenCode) use a line instead. `mynd init` writes it to the project's `AGENTS.md` (and to `CLAUDE.md` for Claude Code): "This project's memory lives in Mynd under project `<name>`". That line is the trigger. If the Mynd tools are available, the agent calls `mynd_session_start` with the project path and uses the result. An agent without the Mynd tools (a teammate who does not use Mynd) ignores the line. If the Mynd server failed to start, the agent says so once and carries on without memory. If the plugin's hook already injected a `<mynd-context>` block, Claude skips the tool call.
+Clients without hooks (Cursor, Codex, Windsurf, Kimi, OpenCode) use a line instead. `mynd init` writes it to the project's `AGENTS.md` (and to `CLAUDE.md` for Claude Code): "This project's memory lives in Mynd under project `<name>`". That line is the trigger. If the Mynd tools are available, the agent calls `mynd_session_start` with the project path and uses the result. An agent without the Mynd tools (a teammate who does not use Mynd) ignores the line. In Claude Code and OpenCode, an agent also says so once and carries on without memory if the Mynd server failed to start. If the plugin's hook already injected a `<mynd-context>` block, Claude skips the tool call.
 
 With `[sync]` enabled, the hook reads the local replica of your database (no network) and does not write the session log row.
 
@@ -113,14 +113,14 @@ cargo install --path .
 
 ### Claude Code
 
-Install the Mynd plugin (recommended):
+Install the Mynd plugin (the only way to use Mynd with Claude Code):
 
 ```sh
 claude plugin marketplace add oxHive/mynd
 claude plugin install mynd@mynd
 ```
 
-This registers the MCP server and installs `/memory-store`, `/memory-search`, `/memory-list`, `/memory-edit`, `/memory-status`, and `/memory-audit` as slash commands in one step.
+This registers the MCP server and installs `/memory-store`, `/memory-search`, `/memory-list`, `/memory-edit`, `/memory-status`, `/memory-connections`, and `/memory-audit` as slash commands in one step.
 
 If you have a local clone, you can add the marketplace from the path instead:
 
@@ -136,6 +136,8 @@ The plugin is the only way to register Mynd with Claude Code. `mynd mcp install 
 In addition, the plugin ships a Claude Code SessionStart hook that runs `mynd session-start --plugin`, so there is nothing to install per project. (`mynd init` removes the older per-repo hook from `.claude/settings.json`.) This injects the project's memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
 
 ### OpenCode
+
+Run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and OpenCode loads memory only where that line is present.
 
 Install the Mynd plugin (recommended):
 
@@ -179,6 +181,8 @@ Docs: [opencode.ai/docs/mcp-servers](https://opencode.ai/docs/mcp-servers/), [op
 
 ### Kimi Code CLI
 
+Run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and Kimi loads memory only where that line is present.
+
 ```sh
 mynd mcp install kimi
 ```
@@ -200,6 +204,8 @@ Docs: [moonshotai.github.io/kimi-cli/en/customization/mcp.html](https://moonshot
 
 ### OpenAI Codex CLI
 
+Run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and Codex loads memory only where that line is present.
+
 ```sh
 mynd mcp install codex
 ```
@@ -215,6 +221,8 @@ args = []
 Docs: [developers.openai.com/codex/mcp](https://developers.openai.com/codex/mcp)
 
 ### Cursor
+
+Run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and Cursor loads memory only where that line is present.
 
 ```sh
 mynd mcp install cursor
@@ -236,6 +244,8 @@ Writes to `~/.cursor/mcp.json`. Restart Cursor after running. Manual config:
 Docs: [cursor.com/docs/mcp](https://cursor.com/docs/mcp)
 
 ### Windsurf
+
+Run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and Windsurf loads memory only where that line is present.
 
 ```sh
 mynd mcp install windsurf
@@ -328,7 +338,7 @@ The same line goes into `AGENTS.md` when that file already exists or when a clie
 
 If the project has no memories yet, init creates its root memory. If it already has some, init tells you to run `/memory-audit` in Claude Code to build the index from them.
 
-Install Claude Code later? Re-run `mynd init`. Re-running is always safe: existing files are left alone. If an older init left `.mynd.toml` or `.mynd.local.toml` files that only hold defaults, you can delete them.
+Install Claude Code later? Re-run `mynd init`. Re-running is always safe: it never duplicates the Mynd line or block, and leaves the rest of your files as they are. If an older init left `.mynd.toml` or `.mynd.local.toml` files that only hold defaults, you can delete them.
 
 If no AI client has Mynd registered yet, init lists how to register and, in an interactive terminal, offers to do it for each client it finds (the plugin for Claude Code, `mynd mcp install <client>` for the rest).
 
@@ -858,7 +868,7 @@ The MCP endpoint (`/mcp`) and the REST API (`/api/v1/*`) are unauthenticated and
 
 **Can I use Mynd with agents other than Claude Code?**
 
-Yes, as long as the agent supports MCP over stdio. Register it the same way you would any local stdio MCP server, pointing it at the `mynd` binary. If your client only supports HTTP transport, run `mynd up` to start the HTTP server and connect to `http://127.0.0.1:3456/mcp`. The REST API is also fully accessible for custom integrations.
+Yes, as long as the agent supports MCP over stdio. These clients have no session hook, so run `mynd init` in each project: it writes the Mynd line to `AGENTS.md`, and the agent loads memory only in projects where that line is present. Register it the same way you would any local stdio MCP server, pointing it at the `mynd` binary. If your client only supports HTTP transport, run `mynd up` to start the HTTP server and connect to `http://127.0.0.1:3456/mcp`. The REST API is also fully accessible for custom integrations.
 
 **Where is the database stored?**
 

@@ -2723,3 +2723,15 @@ fn session_start_project_path_schema_does_not_require_a_mynd_toml() {
     assert!(schema.contains("project's root directory"), "{schema}");
     assert!(!schema.contains(".mynd.toml"), "{schema}");
 }
+
+#[test]
+fn session_start_tool_description_follows_the_trigger_rule() {
+    let tool = Mynd::tool_router()
+        .list_all()
+        .into_iter()
+        .find(|t| t.name == "mynd_session_start")
+        .unwrap();
+    let text = tool.description.unwrap();
+    assert!(text.contains("CLAUDE.md or AGENTS.md"), "{text}");
+    assert!(!text.contains("every session"), "{text}");
+}
