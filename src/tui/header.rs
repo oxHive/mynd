@@ -168,6 +168,7 @@ mod tests {
         let mut data = sample_data();
         data.project = Some(crate::cli::ProjectStatus {
             project_name: "mynd".to_string(),
+            has_config_file: false,
             has_local_config: false,
             file_open_rule_count: 0,
             mention_trigger_count: 0,

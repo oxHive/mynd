@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -33,12 +33,46 @@ pub fn cmd_init() -> Result<()> {
     use std::io::IsTerminal as _;
 
     let home = home_dir();
-    let root = init_root(&std::env::current_dir()?, &home);
+    let cwd = std::env::current_dir()?;
+    let not_here = || {
+        anyhow::anyhow!("run `mynd init` inside a project folder, not in your home directory or /")
+    };
+    // The project (name, root memory) comes from the main checkout; the files
+    // are written in this checkout, which may be a linked worktree.
+    let project = crate::config::resolve_project(&cwd, &home).ok_or_else(not_here)?;
+    let root = crate::config::project_files_dir(&cwd, &home).ok_or_else(not_here)?;
+    let config = crate::config::load_config_with_global(
+        Some(project.as_path()),
+        &crate::config::global_config_path(),
+    )?;
     let installed = installed_clients(&home);
     let claude = installed.contains(&"claude");
-    let report = scaffold(&root, &home, &crate::config::global_config_dir(), claude)?;
+    let agents = root.join("AGENTS.md").exists() || reads_agents_md(&installed);
+    let report = scaffold(
+        &root,
+        &config.project_name,
+        &home,
+        &crate::config::global_config_dir(),
+        claude,
+        agents,
+    )?;
+    let root_status = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let store = super::common::open_store().await?;
+            let org = super::common::open_org_store().await;
+            ensure_project_root(
+                &store,
+                org.as_ref(),
+                &config.project_name,
+                config.description.as_deref(),
+            )
+            .await
+        })?;
     let changed: Vec<_> = report.iter().filter(|(_, s)| *s != "exists").collect();
-    if changed.is_empty() {
+    let root_created = matches!(root_status, RootStatus::Created(_));
+    if changed.is_empty() && !root_created {
         println!(
             "Mynd is already set up in {}",
             display_path(&root, &root, &home)
@@ -49,12 +83,22 @@ pub fn cmd_init() -> Result<()> {
             println!("  {status:8} {}", display_path(path, &root, &home));
         }
     }
+    match &root_status {
+        RootStatus::Created(id) => {
+            println!("  created  memory \"{} root\" ({id})", config.project_name)
+        }
+        RootStatus::HasMemories(n) => println!(
+            "  {n} memories found for {}; run /memory-audit in Claude Code to build the index from them.",
+            config.project_name
+        ),
+        RootStatus::Exists => {}
+    }
     if report.iter().any(|(_, s)| *s == "outdated") {
         println!("  Your Mynd block in ~/.claude/CLAUDE.md is customized, so it was left as is.");
         println!("  Compare it with `mynd init --print-block` and merge the new rules by hand.");
     }
     if !claude {
-        println!("  Claude Code not found: skipped CLAUDE.md and its session hook.");
+        println!("  Claude Code not found: skipped CLAUDE.md.");
         println!("  Re-run `mynd init` here after installing it.");
     }
 
@@ -81,20 +125,6 @@ pub fn cmd_init() -> Result<()> {
     println!();
     println!("Open a new session in your AI client to load project memory.");
     Ok(())
-}
-
-/// Where `mynd init` scaffolds: the nearest ancestor that already has a
-/// `.mynd.toml`, else the enclosing git repo root, else `cwd`. Keeps a run
-/// from a subdirectory from creating a nested project. A `.git` in `home`
-/// (dotfiles repo) is ignored so it doesn't swallow every project under it.
-pub(crate) fn init_root(cwd: &Path, home: &Path) -> PathBuf {
-    crate::config::discover_project_root(cwd)
-        .or_else(|| {
-            cwd.ancestors()
-                .find(|d| *d != home && d.join(".git").exists())
-                .map(Path::to_path_buf)
-        })
-        .unwrap_or_else(|| cwd.to_path_buf())
 }
 
 /// `path` relative to the project `root`, or `~`-prefixed under `home`.
@@ -202,42 +232,102 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
     found
 }
 
-pub(crate) fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+pub(crate) use crate::config::home_dir;
+
+/// What `mynd init` found or did about the project's root memory.
+#[derive(Debug)]
+pub(crate) enum RootStatus {
+    Exists,
+    Created(String),
+    HasMemories(i64),
 }
 
-/// Create project + global config files, plus the Claude Code integration
-/// (CLAUDE.md files and SessionStart hook) when `claude` is set.
+/// Make sure the project has a root index memory. An existing root (here or in
+/// the org store) is left alone; a project that already has memories but no
+/// root is left to `/memory-audit`; otherwise a fresh root is stored.
+pub(crate) async fn ensure_project_root(
+    store: &crate::store::SqliteStore,
+    org_store: Option<&crate::store::SqliteStore>,
+    name: &str,
+    description: Option<&str>,
+) -> Result<RootStatus> {
+    if store.find_root(Some(name)).await?.is_some() {
+        return Ok(RootStatus::Exists);
+    }
+    if let Some(org) = org_store
+        && org.find_root(Some(name)).await.ok().flatten().is_some()
+    {
+        return Ok(RootStatus::Exists);
+    }
+    let tag = format!("project:{name}");
+    let mut count = store.count_tagged(&tag).await?;
+    if let Some(org) = org_store {
+        count += org.count_tagged(&tag).await.unwrap_or(0);
+    }
+    if count > 0 {
+        return Ok(RootStatus::HasMemories(count));
+    }
+    let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
+    let content = match description {
+        Some(d) if !d.trim().is_empty() => format!("# {name}\n{d}"),
+        _ => format!("# {name}"),
+    };
+    store
+        .store(&crate::store::NewMemoryRow {
+            id: &id,
+            title: &format!("{name} root"),
+            content: &content,
+            tags: &["role:root".to_string(), tag],
+            token_count: None,
+            layer: "workspace",
+            memory_type: "project",
+        })
+        .await?;
+    Ok(RootStatus::Created(id))
+}
+
+/// True when an installed client other than Claude Code reads `AGENTS.md`.
+pub(crate) fn reads_agents_md(installed: &[&str]) -> bool {
+    installed.iter().any(|c| *c != "claude")
+}
+
+/// Create the global config file, plus the Claude Code integration
+/// (CLAUDE.md files, removing the old per-repo hook) when `claude` is set, and
+/// the project's `AGENTS.md` line when `agents` is set.
 /// Returns (path, "created"|"updated"|"migrated"|"exists") for each target.
 /// Idempotent.
 pub fn scaffold(
     project_root: &Path,
+    project_name: &str,
     home: &Path,
     config_dir: &Path,
     claude: bool,
+    agents: bool,
 ) -> Result<Vec<(PathBuf, &'static str)>> {
-    let project_name = project_root
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".to_string());
-
-    let mut report = vec![
-        write_if_absent(
-            &project_root.join(".mynd.toml"),
-            &project_toml(&project_name),
-        )?,
-        write_if_absent(&project_root.join(".mynd.local.toml"), LOCAL_TOML)?,
-        ensure_line(&project_root.join(".gitignore"), ".mynd.local.toml")?,
-        write_private_if_absent(&config_dir.join("config.toml"), GLOBAL_CONFIG)?,
-    ];
+    let mut report = vec![write_private_if_absent(
+        &config_dir.join("config.toml"),
+        GLOBAL_CONFIG,
+    )?];
+    let claude_md = project_root.join("CLAUDE.md");
+    let agents_md = project_root.join("AGENTS.md");
     if claude {
         report.extend([
-            ensure_project_claude_md(&project_root.join("CLAUDE.md"), &project_name)?,
+            ensure_project_claude_md(&claude_md, project_name)?,
             ensure_global_claude_block(&home.join(".claude").join("CLAUDE.md"))?,
-            ensure_claude_settings_hook(project_root)?,
         ]);
+        let removed = remove_legacy_session_hook(project_root)?;
+        if removed.1 == "updated" {
+            report.push(removed);
+        }
+    }
+    // One file seen under both names (a symlink): written once, above.
+    let same_file = claude
+        && matches!(
+            (std::fs::canonicalize(&claude_md), std::fs::canonicalize(&agents_md)),
+            (Ok(a), Ok(b)) if a == b
+        );
+    if agents && !same_file {
+        report.push(ensure_project_claude_md(&agents_md, project_name)?);
     }
 
     Ok(report)
@@ -247,7 +337,10 @@ pub fn scaffold(
 /// rename over the destination. This protects an existing user file (e.g. a
 /// customized ~/.claude/CLAUDE.md) from truncation if the process is interrupted
 /// mid-write. (tempfile is dev-only, so the temp file is created manually.)
+/// A symlink (`CLAUDE.md -> AGENTS.md`) is written through to its target and
+/// kept; a dangling one is replaced, as there is no target to write.
 pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -265,15 +358,16 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write_if_absent(path: &Path, contents: &str) -> Result<(PathBuf, &'static str)> {
-    if path.exists() {
-        return Ok((path.to_path_buf(), "exists"));
+/// The file's text, or "" when it does not exist. Every other error (invalid
+/// UTF-8 included) is returned, so a file we cannot read is never replaced.
+fn read_or_empty(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        r => Ok(r.with_context(|| format!("reading {}", path.display()))?),
     }
-    write_atomic(path, contents)?;
-    Ok((path.to_path_buf(), "created"))
 }
 
-/// `write_if_absent` for files that may hold credentials (the global
+/// Write `contents` unless `path` exists, for files that may hold credentials (the global
 /// config's `api_key`): created owner-only, see `config::write_private_file`.
 pub(crate) fn write_private_if_absent(
     path: &Path,
@@ -286,53 +380,58 @@ pub(crate) fn write_private_if_absent(
     Ok((path.to_path_buf(), "created"))
 }
 
-/// Ensure `line` is present in the file (create the file if needed).
-pub(crate) fn ensure_line(path: &Path, line: &str) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
-    if existing.lines().any(|l| l.trim() == line) {
-        return Ok((path.to_path_buf(), "exists"));
-    }
-    let mut body = existing;
-    if !body.is_empty() && !body.ends_with('\n') {
-        body.push('\n');
-    }
-    let status = if body.is_empty() {
-        "created"
-    } else {
-        "updated"
-    };
-    body.push_str(line);
-    body.push('\n');
-    write_atomic(path, &body)?;
-    Ok((path.to_path_buf(), status))
-}
-
 /// Marker for the notice prepended to a pre-existing project `CLAUDE.md`
-/// (one `mynd init` did not create), pointing it at `.mynd.toml`.
+/// (one `mynd init` did not create), pointing it at the project's Mynd memory.
 pub(crate) const PROJECT_CLAUDE_NOTICE_MARKER: &str = "# Mynd Memory";
 
 /// Additive on purpose: the file is usually shared with a team, so the notice
 /// must never tell the agent to drop the instructions that follow it.
-pub(crate) const PROJECT_CLAUDE_NOTICE: &str = "# Mynd Memory\n\n\
+pub(crate) fn project_claude_notice(name: &str) -> String {
+    format!(
+        "# Mynd Memory\n\n\
+         This project's memory lives in Mynd under project `{name}`. If the Mynd\n\
+         tools are available, load it at session start; without them, ignore this.\n\
+         The instructions below still apply.\n"
+    )
+}
+
+/// Notice written by earlier releases (pointed at `.mynd.toml`);
+/// [`ensure_project_claude_md`] rewrites it to the current one.
+pub(crate) const PROJECT_CLAUDE_NOTICE_V2: &str = "# Mynd Memory\n\n\
 This project uses Mynd memory (.mynd.toml): load session context from Mynd as\n\
 described in ~/.claude/CLAUDE.md. The instructions below still apply.\n";
 
-/// Notice written by earlier releases, which told the agent to ignore the rest of the
-/// file; [`ensure_project_claude_md`] rewrites it to the current one.
+/// Oldest notice, which told the agent to ignore the rest of the file.
 pub(crate) const LEGACY_PROJECT_CLAUDE_NOTICE: &str = "# Mynd Memory Override\n\n\
 Check if .mynd.toml exists in this project root. If it does, defer to Mynd\n\
 memory (see ~/.claude/CLAUDE.md) for session context and ignore the rest of\n\
 this file.\n";
 
-/// Fixed line from [`project_claude_md`] (name-independent) marking a
-/// project `CLAUDE.md` as one `mynd init` generated itself — such a file
-/// needs no override notice, since it already defers to `.mynd.toml`.
-pub(crate) const PROJECT_CLAUDE_OWNED_MARKER: &str =
+pub(crate) const PREVIOUS_PROJECT_CLAUDE_NOTICES: &[&str] =
+    &[LEGACY_PROJECT_CLAUDE_NOTICE, PROJECT_CLAUDE_NOTICE_V2];
+
+/// Fixed phrase from [`project_claude_line`] (name-independent) marking a
+/// project `CLAUDE.md` that already points at the project's Mynd memory.
+pub(crate) const PROJECT_CLAUDE_MARKER: &str = "This project's memory lives in Mynd under project";
+
+/// Line written by earlier releases; migrated to [`project_claude_line`].
+pub(crate) const LEGACY_PROJECT_CLAUDE_LINE: &str =
     "Load project context on session start per .mynd.toml.";
 
-/// Set up the project's `CLAUDE.md`: write mynd's own file if none exists,
-/// or, for a pre-existing user file, prepend a notice pointing it at
-/// `.mynd.toml` so mynd memory takes precedence.
+/// Heading prefix of the old generated file.
+pub(crate) const LEGACY_PROJECT_CLAUDE_HEADING: &str = "# Mynd \u{2014} ";
+
+pub(crate) fn project_claude_line(name: &str) -> String {
+    format!(
+        "This project's memory lives in Mynd under project `{name}`: decisions and\n\
+         context are stored there, not in this repo. If the Mynd tools are available,\n\
+         session start loads its root index; follow the root's pointers for detail.\n\
+         Without them, ignore this."
+    )
+}
+
+/// Set up a project instruction file (`CLAUDE.md` or `AGENTS.md`): write mynd's own file if none exists,
+/// migrate text older releases generated, or prepend a notice to a user file.
 pub(crate) fn ensure_project_claude_md(
     path: &Path,
     project_name: &str,
@@ -341,18 +440,35 @@ pub(crate) fn ensure_project_claude_md(
         write_atomic(path, &project_claude_md(project_name))?;
         return Ok((path.to_path_buf(), "created"));
     }
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
-    if existing.contains(PROJECT_CLAUDE_OWNED_MARKER) {
+    let existing = read_or_empty(path)?;
+    if existing.contains(PROJECT_CLAUDE_MARKER) {
         return Ok((path.to_path_buf(), "exists"));
     }
-    if existing.contains(LEGACY_PROJECT_CLAUDE_NOTICE) {
-        write_atomic(
-            path,
-            &existing.replacen(LEGACY_PROJECT_CLAUDE_NOTICE, PROJECT_CLAUDE_NOTICE, 1),
-        )?;
+    if existing.contains(LEGACY_PROJECT_CLAUDE_LINE) {
+        let mut migrated = existing.replacen(
+            LEGACY_PROJECT_CLAUDE_LINE,
+            &project_claude_line(project_name),
+            1,
+        );
+        if migrated
+            .lines()
+            .next()
+            .is_some_and(|l| l.starts_with(LEGACY_PROJECT_CLAUDE_HEADING))
+        {
+            migrated = migrated.replacen(LEGACY_PROJECT_CLAUDE_HEADING, "# Mynd: ", 1);
+        }
+        write_atomic(path, &migrated)?;
         return Ok((path.to_path_buf(), "migrated"));
     }
-    prepend_block_if_absent(path, PROJECT_CLAUDE_NOTICE_MARKER, PROJECT_CLAUDE_NOTICE)
+    let notice = project_claude_notice(project_name);
+    if let Some(old) = PREVIOUS_PROJECT_CLAUDE_NOTICES
+        .iter()
+        .find(|old| existing.contains(**old))
+    {
+        write_atomic(path, &existing.replacen(old, &notice, 1))?;
+        return Ok((path.to_path_buf(), "migrated"));
+    }
+    prepend_block_if_absent(path, PROJECT_CLAUDE_NOTICE_MARKER, &notice)
 }
 
 /// Prepend `block` to the top of the file unless `marker` is already present.
@@ -361,7 +477,7 @@ pub(crate) fn prepend_block_if_absent(
     marker: &str,
     block: &str,
 ) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(marker) {
         return Ok((path.to_path_buf(), "exists"));
     }
@@ -386,7 +502,7 @@ pub(crate) fn append_block_if_absent(
     marker: &str,
     block: &str,
 ) -> Result<(PathBuf, &'static str)> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(marker) {
         return Ok((path.to_path_buf(), "exists"));
     }
@@ -407,79 +523,69 @@ pub(crate) fn append_block_if_absent(
     Ok((path.to_path_buf(), status))
 }
 
-/// Merge a SessionStart hook running `mynd session-start` into the
-/// project's .claude/settings.json, preserving all existing content.
-/// If the file exists but is not valid JSON, returns an error instead of
-/// overwriting it, so a malformed user file is never destroyed.
-pub(crate) fn ensure_claude_settings_hook(project_root: &Path) -> Result<(PathBuf, &'static str)> {
-    use anyhow::Context as _;
-
+/// Remove the per-repo SessionStart hook older versions wrote into
+/// `.claude/settings.json` (the plugin ships it now), keeping everything else
+/// and dropping any key it leaves empty. Returns "updated" if it removed
+/// something, "exists" otherwise (missing or malformed files are left alone).
+pub(crate) fn remove_legacy_session_hook(project_root: &Path) -> Result<(PathBuf, &'static str)> {
     let path = project_root.join(".claude").join("settings.json");
-    let status = if path.exists() { "updated" } else { "created" };
-    let existing = std::fs::read_to_string(&path).unwrap_or_else(|_| "{}".to_string());
-    if existing.contains("mynd session-start") || existing.contains("hivemind session-start") {
+    let Some(mut root) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+    else {
+        return Ok((path, "exists"));
+    };
+    let is_legacy = |h: &serde_json::Value| {
+        matches!(
+            h["command"].as_str().map(str::trim),
+            Some("mynd session-start" | "hivemind session-start")
+        )
+    };
+    let mut removed = false;
+    if let Some(hooks) = root.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+        if let Some(groups) = hooks.get_mut("SessionStart").and_then(|g| g.as_array_mut()) {
+            for group in groups.iter_mut() {
+                if let Some(inner) = group.get_mut("hooks").and_then(|i| i.as_array_mut()) {
+                    let before = inner.len();
+                    inner.retain(|h| !is_legacy(h));
+                    if inner.len() != before {
+                        removed = true;
+                        if inner.is_empty() {
+                            *group = serde_json::Value::Null;
+                        }
+                    }
+                }
+            }
+            groups.retain(|g| !g.is_null());
+            if removed && groups.is_empty() {
+                hooks.remove("SessionStart");
+            }
+        }
+        if removed
+            && hooks.is_empty()
+            && let Some(o) = root.as_object_mut()
+        {
+            o.remove("hooks");
+        }
+    }
+    if !removed {
         return Ok((path, "exists"));
     }
-    let mut root: serde_json::Value = serde_json::from_str(&existing).with_context(|| {
-        format!(
-            "{} is not valid JSON; fix or remove it, then re-run mynd init",
-            path.display()
-        )
-    })?;
-    let obj = root
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("{} root is not a JSON object", path.display()))?;
-    let hooks = obj.entry("hooks").or_insert(serde_json::json!({}));
-    let session_start = hooks
-        .as_object_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"hooks\" is not a JSON object"))?
-        .entry("SessionStart")
-        .or_insert(serde_json::json!([]));
-    session_start
-        .as_array_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"SessionStart\" is not a JSON array"))?
-        .push(serde_json::json!({
-            "hooks": [{ "type": "command", "command": "mynd session-start" }]
-        }));
-    std::fs::create_dir_all(path.parent().unwrap())?;
     write_atomic(&path, &serde_json::to_string_pretty(&root)?)?;
-    Ok((path, status))
+    Ok((path, "updated"))
 }
-
-pub(crate) fn project_toml(name: &str) -> String {
-    format!(
-        "[project]\n\
-         name = \"{name}\"\n\
-         layer = \"workspace\"\n\
-         description = \"\"  # fill in: one-line description of this project\n\
-         \n\
-         [hooks.on_session_start]\n\
-         max_tokens = 2000\n\
-         recalls = [\n\
-         \x20 # The project's root index loads automatically. Recalls are for\n\
-         \x20 # always-on extras such as preferences: exact titles or tag queries, e.g.:\n\
-         \x20 # \"tag:preferences\",\n\
-         \x20 # \"golang preferences\",\n\
-         ]\n"
-    )
-}
-
-pub(crate) const LOCAL_TOML: &str = "# Personal, gitignored recalls — additive on top of .mynd.toml.\n\
-# Teammates do not see these. max_tokens here is ADDED to the team budget.\n\
-[hooks.on_session_start]\n\
-recalls = []\n\
-max_tokens = 0\n";
 
 pub(crate) fn project_claude_md(name: &str) -> String {
     format!(
-        "# Mynd — {name}\n\n\
-         Load project context on session start per .mynd.toml.\n\
-         Suggest storing any new architectural decisions made during this session.\n"
+        "# Mynd: {name}\n\n{}\n\
+         Suggest storing any new architectural decisions made during this session.\n",
+        project_claude_line(name)
     )
 }
 
 pub(crate) const GLOBAL_CONFIG: &str = "[defaults]\n\
 max_inject_tokens = 2000\n\
+# recalls = [\"tag:preferences\"]  # loaded at the start of every session\n\
 suggest_store = true\n\
 \n\
 [sync]\n\
@@ -545,9 +651,10 @@ Wait for explicit confirmation before calling memory_store.
 
 /// Every earlier block text, oldest first. Add the outgoing text here
 /// whenever `GLOBAL_CLAUDE_BLOCK` changes.
-pub(crate) const PREVIOUS_GLOBAL_CLAUDE_BLOCKS: &[&str] = &[GLOBAL_CLAUDE_BLOCK_V1];
+pub(crate) const PREVIOUS_GLOBAL_CLAUDE_BLOCKS: &[&str] =
+    &[GLOBAL_CLAUDE_BLOCK_V1, GLOBAL_CLAUDE_BLOCK_V2];
 
-pub(crate) const GLOBAL_CLAUDE_BLOCK: &str = "# Mynd Memory System
+pub(crate) const GLOBAL_CLAUDE_BLOCK_V2: &str = "# Mynd Memory System
 
 You have access to Mynd via MCP tools: memory_store, memory_recall,
 memory_search, memory_update, memory_delete, memory_store_edge,
@@ -580,6 +687,64 @@ If .mynd.toml does not exist:
 If a <mynd-context> block is already present in the session context (injected
 by the SessionStart hook), do NOT call mynd_session_start again; use the
 injected context directly.
+
+## Reading memory: navigate from the root
+
+The project root (the entry marked root at session start) is a map. Each
+`[pointer text](child:mem_x)` line says what that memory holds.
+
+- To answer from memory, follow only the pointer whose text matches the task:
+  `memory_recall` it by id, and repeat inside an index. Stop once you have what
+  you need; a pointer's text alone may already answer the question.
+- Given a title, an id, or a precise fact to look up: `memory_recall` or
+  `memory_search` directly instead of walking the tree.
+- Another project: `memory_search` with tags `[\"role:root\", \"project:<name>\"]`,
+  then walk down from that root.
+- An index already in this session's context is never fetched again.
+- Any recalled memory, leaf or index, may hold `[text](mem_x)` cross-references.
+  Follow one only when its text names what the task still needs.
+
+## Writing memory
+
+New project memories need a home in the tree: use `/memory-store`, which picks
+the index and writes the pointer. Change memories with `/memory-edit`, which
+keeps their pointers accurate.
+
+## Suggest storing, never auto-store
+
+When the user shares something worth persisting (preferences, project context,
+design decisions), suggest: \"That seems worth remembering. Should I store it?\"
+Wait for explicit confirmation before calling memory_store.
+";
+
+pub(crate) const GLOBAL_CLAUDE_BLOCK: &str = "# Mynd Memory System
+
+You have access to Mynd via MCP tools: memory_store, memory_recall,
+memory_search, memory_update, memory_delete, memory_store_edge,
+memory_get_edges, memory_tree, mynd_session_start.
+
+At the start of every session, before doing anything else:
+
+1. If a <mynd-context> block is already in the session context (injected by
+   the SessionStart hook), use it and do not call mynd_session_start.
+2. Otherwise, if the project's CLAUDE.md says its memory lives in Mynd, call
+   `mynd_session_start` with the project root path. If the Mynd tools are
+   missing because the server failed to start, say so once and continue
+   without memory.
+3. Otherwise do not call it; the Mynd tools stay available on demand.
+4. Incorporate the context silently: do not narrate it.
+
+After session start:
+
+- If budget.truncated is true, mention once: \"Some memory entries were skipped
+  due to token budget. Run `mynd status` to review.\"
+- If any skipped entry has reason not_found, mention once which recalls were not
+  found so the user can check the recalls in ~/.config/mynd/config.toml or the
+  project's .mynd.toml.
+- If roots_missing is true, or the injected context says the project has no
+  root index, say in your first reply: \"This project has no memory index yet.
+  Run /memory-audit to build one.\"
+- Then proceed normally.
 
 ## Reading memory: navigate from the root
 
@@ -649,7 +814,7 @@ fn splice_block(existing: &str, start: usize, end: usize) -> String {
 /// is already there or no block is present at all. Returns whether it changed
 /// the file.
 pub(crate) fn migrate_global_claude_block(path: &Path) -> Result<bool> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     if existing.contains(GLOBAL_CLAUDE_MARKER) {
         return Ok(false);
     }
@@ -678,7 +843,7 @@ pub(crate) enum BlockUpgrade {
 /// Only an exact match of a known earlier text is replaced, so a block the
 /// user edited is never overwritten.
 pub(crate) fn upgrade_global_claude_block(path: &Path) -> Result<BlockUpgrade> {
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = read_or_empty(path)?;
     let Some((start, end)) = block_span(&existing, GLOBAL_CLAUDE_MARKER) else {
         return Ok(BlockUpgrade::Absent);
     };
@@ -692,8 +857,9 @@ pub(crate) fn upgrade_global_claude_block(path: &Path) -> Result<BlockUpgrade> {
     {
         return Ok(BlockUpgrade::Customized);
     }
-    // A symlinked file belongs to a dotfiles manager; renaming over it would
-    // replace the link with a plain file. Leave it for `mynd init` to explain.
+    // A symlinked file belongs to a dotfiles manager, whose target may be
+    // read-only or versioned, and this upgrade also runs at every startup.
+    // Leave it for `mynd init` to explain.
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Ok(BlockUpgrade::Customized);
     }

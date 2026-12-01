@@ -9,6 +9,8 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
+pub(crate) const SERVER_INSTRUCTIONS: &str = "Mynd is the user's persistent memory for their projects. At the start of a session, unless a <mynd-context> block is already in context, call mynd_session_start with the absolute path of the current project when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd; otherwise do not call it. If the Mynd tools fail to start, say so once and continue without memory. Never store a memory without the user's confirmation.";
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MemoryStoreInput {
     /// Short descriptive title for this memory
@@ -125,7 +127,7 @@ pub struct TagNamespacesListInput {}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SessionStartInput {
-    /// Absolute path to the project root where .mynd.toml lives.
+    /// Absolute path to the project's root directory (the session's working directory).
     pub project_path: String,
 }
 
@@ -1117,10 +1119,11 @@ impl Mynd {
                 .await
                 .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
 
-        if let Err(e) = self
-            .store
-            .log_session_start(&canon.to_string_lossy(), &result)
-            .await
+        if !result.is_empty()
+            && let Err(e) = self
+                .store
+                .log_session_start(&canon.to_string_lossy(), &result)
+                .await
         {
             tracing::warn!("failed to write session_start_log entry: {e:#}");
         }
@@ -1214,7 +1217,7 @@ impl Mynd {
     }
 
     #[tool(
-        description = "Call this once at the start of every session when .mynd.toml exists in the project root. Returns pre-configured memory context for this project."
+        description = "Call once at the start of a session, unless a <mynd-context> block is already present, when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd. Returns the project's root index and configured recalls."
     )]
     async fn mynd_session_start(
         &self,
@@ -1496,6 +1499,7 @@ impl rmcp::ServerHandler for Mynd {
             "mynd",
             env!("CARGO_PKG_VERSION"),
         ))
+        .with_instructions(SERVER_INSTRUCTIONS)
     }
 }
 

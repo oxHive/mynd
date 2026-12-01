@@ -34,19 +34,15 @@ pub const REGISTER_HINT: &str = "Register Mynd with your AI client (once per mac
 
 pub fn cmd_mcp_install(client: &str) -> Result<()> {
     match client {
-        "claude" => anyhow::bail!(
-            "Claude Code uses the Mynd plugin (MCP server + slash commands):\n  \
-             claude plugin marketplace add oxHive/mynd\n  \
-             claude plugin install mynd@mynd"
-        ),
         "opencode" => install_opencode(),
         "kimi" => install_kimi(),
         "codex" => install_codex(),
         "cursor" => install_cursor(),
         "windsurf" => install_windsurf(),
         other => anyhow::bail!(
-            "unknown client \"{other}\"; supported: opencode, kimi, codex, cursor, windsurf \
-             (Claude Code: use the Mynd plugin)"
+            "unknown client \"{other}\"; supported: opencode, kimi, codex, cursor, windsurf\n\
+             Claude Code uses the Mynd plugin: claude plugin marketplace add oxHive/mynd, \
+             then claude plugin install mynd@mynd"
         ),
     }
 }

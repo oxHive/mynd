@@ -252,72 +252,6 @@ fn write_atomic_overwrites_existing_file() {
 }
 
 #[test]
-fn write_if_absent_creates_when_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("new.txt");
-    let (p, status) = write_if_absent(&path, "content").unwrap();
-    assert_eq!(status, "created");
-    assert_eq!(p, path);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "content");
-}
-
-#[test]
-fn write_if_absent_skips_when_present() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("existing.txt");
-    fs::write(&path, "original").unwrap();
-    let (_, status) = write_if_absent(&path, "new content").unwrap();
-    assert_eq!(status, "exists");
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        "original",
-        "must not overwrite"
-    );
-}
-
-#[test]
-fn ensure_line_appends_to_empty_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "created");
-    assert!(fs::read_to_string(&path).unwrap().contains("*.log"));
-}
-
-#[test]
-fn ensure_line_reports_updated_for_existing_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "target/\n").unwrap();
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "updated");
-}
-
-#[test]
-fn ensure_line_is_idempotent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "*.log\n").unwrap();
-    let (_, status) = ensure_line(&path, "*.log").unwrap();
-    assert_eq!(status, "exists");
-    assert_eq!(
-        fs::read_to_string(&path).unwrap().matches("*.log").count(),
-        1
-    );
-}
-
-#[test]
-fn ensure_line_appends_to_existing_file_without_trailing_newline() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(".gitignore");
-    fs::write(&path, "node_modules").unwrap();
-    ensure_line(&path, "*.log").unwrap();
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(content.contains("node_modules"));
-    assert!(content.contains("*.log"));
-}
-
-#[test]
 fn append_block_if_absent_appends_when_marker_missing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
@@ -418,7 +352,7 @@ fn scaffold_migrates_an_existing_legacy_global_block() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, SAMPLE_LEGACY_BLOCK).unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert_eq!(gc.matches("Mynd Memory System").count(), 1);
@@ -426,49 +360,95 @@ fn scaffold_migrates_an_existing_legacy_global_block() {
 }
 
 #[test]
-fn ensure_project_claude_md_prepends_notice_on_foreign_file() {
+fn ensure_project_claude_md_writes_the_new_file_then_leaves_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
-    fs::write(&path, "# My rules\nAlways write tests first.\n").unwrap();
 
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status, "updated");
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+    assert_eq!(status, "created");
     let content = fs::read_to_string(&path).unwrap();
-    assert!(content.starts_with(PROJECT_CLAUDE_NOTICE_MARKER));
-    assert!(content.contains(".mynd.toml"));
-    assert!(content.contains("Always write tests first."));
+    assert_eq!(content, project_claude_md("demo"));
+    assert!(content.contains("project `demo`"));
+    assert!(!content.contains(".mynd.toml"));
 
-    // idempotent: running again does not duplicate the notice
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
+    let (_, status2) = ensure_project_claude_md(&path, "demo").unwrap();
     assert_eq!(status2, "exists");
-    assert_eq!(
-        fs::read_to_string(&path)
-            .unwrap()
-            .matches(PROJECT_CLAUDE_NOTICE_MARKER)
-            .count(),
-        1
-    );
 }
 
 #[test]
-fn ensure_project_claude_md_rewrites_legacy_ignore_notice() {
+fn ensure_project_claude_md_rewrites_the_old_heading_and_line_only() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("CLAUDE.md");
-    fs::write(
-        &path,
-        format!("{LEGACY_PROJECT_CLAUDE_NOTICE}\n# Team rules\nUse pnpm.\n"),
-    )
-    .unwrap();
+    let before = "# Mynd \u{2014} demo\n\nLoad project context on session start per .mynd.toml.\n\
+                  Suggest storing any new architectural decisions made during this session.\n\n\
+                  ## Dashboard\nkeep me\n";
+    fs::write(&path, before).unwrap();
 
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
     assert_eq!(status, "migrated");
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(content.starts_with(PROJECT_CLAUDE_NOTICE));
-    assert!(!content.contains("ignore the rest"));
-    assert!(content.contains("Use pnpm."));
+    let after = fs::read_to_string(&path).unwrap();
+    let expected = before
+        .replacen("# Mynd \u{2014} demo", "# Mynd: demo", 1)
+        .replacen(LEGACY_PROJECT_CLAUDE_LINE, &project_claude_line("demo"), 1);
+    assert_eq!(after, expected);
+    assert!(after.contains("## Dashboard\nkeep me"));
+    assert_eq!(ensure_project_claude_md(&path, "demo").unwrap().1, "exists");
 
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status2, "exists");
+    // the old line under another first line keeps that first line
+    let other = dir.path().join("OTHER.md");
+    fs::write(&other, format!("# Team\n\n{LEGACY_PROJECT_CLAUDE_LINE}\n")).unwrap();
+    assert_eq!(
+        ensure_project_claude_md(&other, "demo").unwrap().1,
+        "migrated"
+    );
+    assert!(fs::read_to_string(&other).unwrap().starts_with("# Team\n"));
+}
+
+#[test]
+fn ensure_project_claude_md_rewrites_every_older_notice() {
+    for old in PREVIOUS_PROJECT_CLAUDE_NOTICES {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CLAUDE.md");
+        fs::write(&path, format!("{old}\n# Team rules\nUse pnpm.\n")).unwrap();
+
+        let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+        assert_eq!(status, "migrated");
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.starts_with(&project_claude_notice("demo")));
+        assert!(content.contains("Use pnpm."));
+    }
+}
+
+#[test]
+fn ensure_project_claude_md_prepends_the_notice_to_a_foreign_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("CLAUDE.md");
+    fs::write(&path, "# Team rules\nUse pnpm.\n").unwrap();
+
+    let (_, status) = ensure_project_claude_md(&path, "demo").unwrap();
+    assert_eq!(status, "updated");
+    let content = fs::read_to_string(&path).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("Use pnpm."));
+}
+
+#[test]
+fn claude_md_that_is_not_utf8_is_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("CLAUDE.md");
+    let latin1 = b"# Team rules\nCaf\xe9 au lait.\nUse pnpm.\n";
+    fs::write(&path, latin1).unwrap();
+    assert!(ensure_project_claude_md(&path, "demo").is_err());
+    assert_eq!(fs::read(&path).unwrap(), latin1);
+    assert!(ensure_global_claude_block(&path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), latin1);
+}
+
+#[test]
+fn global_block_no_longer_gates_on_a_project_file() {
+    assert!(!GLOBAL_CLAUDE_BLOCK.contains("Check if .mynd.toml exists"));
+    assert!(!GLOBAL_CLAUDE_BLOCK.contains("If .mynd.toml does not exist"));
+    assert!(GLOBAL_CLAUDE_BLOCK.contains("## Reading memory: navigate from the root"));
 }
 
 #[test]
@@ -476,9 +456,8 @@ fn scaffold_without_claude_skips_claude_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    scaffold(proj.path(), home.path(), cfg.path(), false).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), false, false).unwrap();
 
-    assert!(proj.path().join(".mynd.toml").is_file());
     assert!(cfg.path().join("config.toml").is_file());
     assert!(!proj.path().join("CLAUDE.md").exists());
     assert!(!proj.path().join(".claude").exists());
@@ -486,48 +465,32 @@ fn scaffold_without_claude_skips_claude_files() {
 }
 
 #[test]
-fn mcp_install_claude_points_at_plugin() {
+fn mcp_install_claude_is_an_unknown_client_that_points_at_the_plugin() {
     let err = cmd_mcp_install("claude").unwrap_err().to_string();
-    assert!(err.contains("claude plugin install mynd@mynd"));
+    assert!(err.contains("unknown client"), "{err}");
+    assert!(err.contains("claude plugin install mynd@mynd"), "{err}");
 }
 
 #[test]
-fn ensure_project_claude_md_skips_notice_on_own_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("CLAUDE.md");
-
-    let (_, status) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status, "created");
-
-    // re-running over mynd's own generated file adds no override notice
-    let (_, status2) = ensure_project_claude_md(&path, "myproj").unwrap();
-    assert_eq!(status2, "exists");
-    let content = fs::read_to_string(&path).unwrap();
-    assert!(!content.contains(PROJECT_CLAUDE_NOTICE_MARKER));
-}
-
-#[test]
-fn scaffold_creates_all_files() {
+fn scaffold_writes_no_project_config_files() {
     let proj = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
-    let report = scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    let report = scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
-    assert!(proj.path().join(".mynd.toml").is_file());
-    assert!(proj.path().join(".mynd.local.toml").is_file());
+    for f in [
+        ".mynd.toml",
+        ".mynd.local.toml",
+        ".gitignore",
+        ".claude/settings.json",
+    ] {
+        assert!(!proj.path().join(f).exists(), "{f} must not be written");
+    }
     assert!(proj.path().join("CLAUDE.md").is_file());
-    assert!(proj.path().join(".gitignore").is_file());
     assert!(home.path().join(".claude").join("CLAUDE.md").is_file());
     assert!(cfg.path().join("config.toml").is_file());
-
-    let gi = fs::read_to_string(proj.path().join(".gitignore")).unwrap();
-    assert!(gi.contains(".mynd.local.toml"));
     let gc = fs::read_to_string(home.path().join(".claude").join("CLAUDE.md")).unwrap();
     assert!(gc.contains("Mynd Memory System"));
-    let pj = fs::read_to_string(proj.path().join(".mynd.toml")).unwrap();
-    let dirname = proj.path().file_name().unwrap().to_string_lossy();
-    assert!(pj.contains(&*dirname));
-
     assert!(report.iter().all(|(_, status)| *status == "created"));
 }
 
@@ -537,15 +500,13 @@ fn scaffold_is_idempotent_and_does_not_duplicate_global_block() {
     let home = tempfile::tempdir().unwrap();
     let cfg = tempfile::tempdir().unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let report2 = scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
+    let report2 = scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     assert!(report2.iter().all(|(_, status)| *status == "exists"));
 
     let gc = fs::read_to_string(home.path().join(".claude").join("CLAUDE.md")).unwrap();
     assert_eq!(gc.matches("# Mynd Memory System").count(), 1);
-    let gi = fs::read_to_string(proj.path().join(".gitignore")).unwrap();
-    assert_eq!(gi.matches(".mynd.local.toml").count(), 1);
 }
 
 #[test]
@@ -559,7 +520,7 @@ fn scaffold_preserves_existing_user_claude_md() {
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, "# My personal rules\nAlways write tests first.\n").unwrap();
 
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
 
     let gc = fs::read_to_string(&global).unwrap();
     assert!(
@@ -683,8 +644,9 @@ async fn render_status_without_config_reports_missing() {
 
     let proj = tempfile::tempdir().unwrap();
     let missing_global = proj.path().join("no-global.toml");
+    // `/` is never a project.
     let out = render_status(
-        proj.path(),
+        Path::new("/"),
         &missing_global,
         &store,
         "/tmp/x.db",
@@ -694,7 +656,97 @@ async fn render_status_without_config_reports_missing() {
     )
     .await
     .unwrap();
-    assert!(out.contains("mynd init"), "suggests init when no config");
+    assert!(out.contains("No project here (home directory or filesystem root)."));
+    assert!(out.contains("Run `mynd status` inside a project folder to see its memory."));
+    assert!(!out.contains(".mynd.toml"));
+}
+
+fn status_data_for_test(project: Option<ProjectStatus>) -> StatusData {
+    StatusData {
+        version: "0.0.0",
+        available_update: None,
+        project_label: project.as_ref().map(|p| p.project_name.clone()),
+        server_up: false,
+        server_host: "127.0.0.1".into(),
+        server_port: 3456,
+        db_path: "x.db".into(),
+        memory_count: 0,
+        sync_enabled: false,
+        sync_remote_url: String::new(),
+        registered_clients: vec![],
+        project,
+        matrix: MatrixStatusLine::NotConfigured,
+        discord: DiscordStatusLine::NotConfigured,
+    }
+}
+
+fn project_status_for_test(has_config_file: bool, has_local_config: bool) -> ProjectStatus {
+    ProjectStatus {
+        project_name: "demo".into(),
+        has_config_file,
+        has_local_config,
+        file_open_rule_count: 0,
+        mention_trigger_count: 0,
+        loaded: vec![
+            LoadedEntrySummary {
+                title: "always on".into(),
+                tokens: 5,
+                is_local: false,
+                is_global: true,
+            },
+            LoadedEntrySummary {
+                title: "mine".into(),
+                tokens: 5,
+                is_local: true,
+                is_global: false,
+            },
+        ],
+        skipped: vec![],
+        used_tokens: 10,
+        max_tokens: 100,
+        truncated: false,
+    }
+}
+
+#[test]
+fn status_names_the_folder_name_when_there_is_no_config_file() {
+    let data = status_data_for_test(Some(project_status_for_test(false, false)));
+    let out = format_status_text(&data);
+    assert!(
+        out.contains("Config:     none (project = folder name)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("always on") && out.contains("  (global)"),
+        "{out}"
+    );
+    assert!(out.contains("  (local)"), "{out}");
+}
+
+#[test]
+fn status_config_line_covers_file_and_local_combinations() {
+    let both = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        true, true,
+    ))));
+    assert!(
+        both.contains("Config:     .mynd.toml + .mynd.local.toml"),
+        "{both}"
+    );
+    let file = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        true, false,
+    ))));
+    assert!(file.contains("Config:     .mynd.toml\n"), "{file}");
+    let local = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        false, true,
+    ))));
+    assert!(local.contains("Config:     .mynd.local.toml\n"), "{local}");
+}
+
+#[test]
+fn status_without_a_project_says_why() {
+    let out = format_status_text(&status_data_for_test(None));
+    assert!(out.contains("No project here (home directory or filesystem root)."));
+    assert!(!out.contains(".mynd.toml"));
 }
 
 #[tokio::test]
@@ -1004,28 +1056,6 @@ fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
     )
     .unwrap();
     assert!(detect_registered_clients(home.path()).contains(&"claude"));
-}
-
-#[test]
-fn init_root_prefers_existing_config_then_git_root() {
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path().canonicalize().unwrap();
-    let repo = home.join("repo");
-    let sub = repo.join("a").join("b");
-    fs::create_dir_all(&sub).unwrap();
-    // no .git anywhere: cwd itself
-    assert_eq!(init_root(&sub, &home), sub);
-    // inside a git repo: the repo root
-    fs::create_dir_all(repo.join(".git")).unwrap();
-    assert_eq!(init_root(&sub, &home), repo);
-    // an ancestor already initialized wins over the git root
-    fs::write(repo.join("a").join(".mynd.toml"), "").unwrap();
-    assert_eq!(init_root(&sub, &home), repo.join("a"));
-    // a dotfiles repo at $HOME is not a project root
-    let other = home.join("other");
-    fs::create_dir_all(&other).unwrap();
-    fs::create_dir_all(home.join(".git")).unwrap();
-    assert_eq!(init_root(&other, &home), other);
 }
 
 #[test]
@@ -1419,51 +1449,262 @@ fn cmd_migrate_inner_proceeds_on_y_input() {
     assert_eq!(fs::read(&new_path).unwrap(), b"sqlite data");
 }
 
-// ── ensure_claude_settings_hook ──────────────────────────────────────────
+// ── plugin SessionStart hook ─────────────────────────────────────────────
 
 #[test]
-fn scaffold_writes_claude_session_start_hook() {
-    let proj = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let cfg = tempfile::tempdir().unwrap();
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let settings = fs::read_to_string(proj.path().join(".claude").join("settings.json")).unwrap();
-    assert!(settings.contains("SessionStart"));
-    assert!(settings.contains("mynd session-start"));
-    // idempotent
-    scaffold(proj.path(), home.path(), cfg.path(), true).unwrap();
-    let again = fs::read_to_string(proj.path().join(".claude").join("settings.json")).unwrap();
-    assert_eq!(again.matches("mynd session-start").count(), 1);
+fn plugin_manifest_declares_the_session_start_hook() {
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("../../.claude-plugin/plugin.json")).unwrap();
+    let hook = &v["hooks"]["SessionStart"][0]["hooks"][0];
+    assert_eq!(hook["command"], "mynd session-start --plugin");
+    assert_eq!(
+        hook["timeout"], 10,
+        "a stuck hook must not hold up the session"
+    );
 }
 
 #[test]
-fn hook_merge_preserves_existing_settings() {
-    let proj = tempfile::tempdir().unwrap();
-    let dir = proj.path().join(".claude");
-    fs::create_dir_all(&dir).unwrap();
+fn session_start_parses_the_hidden_plugin_flag() {
+    let cli = Cli::try_parse_from(["mynd", "session-start", "--plugin"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Command::SessionStart {
+            json: false,
+            plugin: true
+        })
+    ));
+    let help = <Cli as clap::CommandFactory>::command()
+        .find_subcommand_mut("session-start")
+        .unwrap()
+        .render_help()
+        .to_string();
+    assert!(
+        !help.contains("--plugin"),
+        "the flag is for the plugin only"
+    );
+}
+
+/// Registers an installed `mynd@mynd` plugin under `home` whose manifest is
+/// `manifest`.
+fn install_fake_plugin(home: &Path, manifest: &str) {
+    let install = home.join("cache").join("mynd");
+    fs::create_dir_all(install.join(".claude-plugin")).unwrap();
+    fs::write(install.join(".claude-plugin").join("plugin.json"), manifest).unwrap();
+    let plugins = home.join(".claude").join("plugins");
+    fs::create_dir_all(&plugins).unwrap();
     fs::write(
-        dir.join("settings.json"),
-        r#"{"permissions":{"allow":["Bash(ls:*)"]}}"#,
+        plugins.join("installed_plugins.json"),
+        serde_json::json!({"version": 2, "plugins": {"mynd@mynd": [{"installPath": install}]}})
+            .to_string(),
     )
     .unwrap();
-    ensure_claude_settings_hook(proj.path()).unwrap();
-    let merged = fs::read_to_string(dir.join("settings.json")).unwrap();
-    assert!(merged.contains("Bash(ls:*)"), "existing keys preserved");
-    assert!(merged.contains("mynd session-start"));
 }
 
 #[test]
-fn hook_merge_refuses_to_overwrite_malformed_settings() {
+fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(
+        !plugin_hook_installed(home.path()),
+        "no installed_plugins.json"
+    );
+    install_fake_plugin(home.path(), r#"{"name":"mynd"}"#);
+    assert!(
+        !plugin_hook_installed(home.path()),
+        "an older plugin without the hook does not count"
+    );
+    install_fake_plugin(
+        home.path(),
+        include_str!("../../.claude-plugin/plugin.json"),
+    );
+    assert!(plugin_hook_installed(home.path()));
+}
+
+/// The bare (per-repo) hook yields only to an installed plugin that ships
+/// the hook; the plugin's own `--plugin` call always injects.
+#[test]
+fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    let db = base.join("memories.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+    }
+    let run = |plugin: bool| {
+        session_start_output(&proj, &home, false, plugin)
+            .unwrap()
+            .contains("# proj index")
+    };
+    common::block_on(async {
+        common::open_store()
+            .await?
+            .store(&crate::store::NewMemoryRow {
+                id: "mem_root",
+                title: "proj root",
+                content: "# proj index",
+                tags: &["role:root".to_string(), "project:proj".to_string()],
+                token_count: None,
+                layer: "workspace",
+                memory_type: "project",
+            })
+            .await?;
+        Ok(())
+    })
+    .unwrap();
+    install_fake_plugin(&home, include_str!("../../.claude-plugin/plugin.json"));
+    let with_hook = (run(false), run(true));
+    install_fake_plugin(&home, r#"{"name":"mynd","version":"0.15.1"}"#);
+    let without_hook = run(false);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+    }
+    assert_eq!(with_hook, (false, true), "(bare, --plugin) with the hook");
+    assert!(
+        without_hook,
+        "an older plugin has no hook: the bare one injects"
+    );
+}
+
+/// With `[sync]` and `[org_sync]` enabled the hook reads the local replica
+/// files directly: no network (the remote is a closed port), no migrations,
+/// no log row, and no file created when there is no replica yet.
+#[test]
+fn session_start_reads_synced_stores_locally_without_the_network() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(base.join("cfg").join("mynd")).unwrap();
+    fs::write(
+        base.join("cfg").join("mynd").join("config.toml"),
+        "[sync]\nenabled = true\nremote_url = \"http://127.0.0.1:9\"\napi_key = \"\"\n\
+         [org_sync]\nenabled = true\nremote_url = \"http://127.0.0.1:9\"\napi_key = \"\"\n",
+    )
+    .unwrap();
+    let db = base.join("memories.db");
+    let org_db = base.join("org.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+        std::env::set_var("HIVEMIND_ORG_DB_PATH", &org_db);
+    }
+    let empty = session_start_output(&proj, &home, false, true);
+    let created_files = db.exists() || org_db.exists();
+    common::block_on(async {
+        let database = crate::db::open_database(
+            &crate::config::SyncSettings::default(),
+            db.to_str().unwrap(),
+        )
+        .await?;
+        let conn = database.connect()?;
+        crate::db::run_migrations(&conn).await?;
+        crate::store::SqliteStore::new(conn)
+            .store(&crate::store::NewMemoryRow {
+                id: "mem_root",
+                title: "proj root",
+                content: "# proj index",
+                tags: &["role:root".to_string(), "project:proj".to_string()],
+                token_count: None,
+                layer: "workspace",
+                memory_type: "project",
+            })
+            .await?;
+        Ok(())
+    })
+    .unwrap();
+    let loaded = session_start_output(&proj, &home, false, true);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+        std::env::remove_var("HIVEMIND_ORG_DB_PATH");
+    }
+    assert_eq!(empty.unwrap(), "", "no replica yet: nothing to inject");
+    assert!(!created_files, "the hook must not create replica files");
+    let loaded = loaded.unwrap();
+    assert!(loaded.contains("# proj index"), "got: {loaded}");
+    let log_rows: i64 = common::block_on(async {
+        let database = libsql::Builder::new_local(&db).build().await?;
+        let mut rows = database
+            .connect()?
+            .query("SELECT COUNT(*) FROM session_start_log", ())
+            .await?;
+        Ok(rows.next().await?.unwrap().get(0)?)
+    })
+    .unwrap();
+    assert_eq!(log_rows, 0, "a synced store is never written by the hook");
+}
+
+fn write_settings(root: &Path, json: &serde_json::Value) -> std::path::PathBuf {
+    let dir = root.join(".claude");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    fs::write(&path, json.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn remove_legacy_session_hook_keeps_everything_else() {
     let proj = tempfile::tempdir().unwrap();
+    let settings = write_settings(
+        proj.path(),
+        &serde_json::json!({
+            "permissions": {"allow": ["Bash(ls:*)"]},
+            "hooks": {"SessionStart": [
+                {"hooks": [{"type": "command", "command": "mynd session-start"}]},
+                {"hooks": [{"type": "command", "command": "other-cmd"}]}
+            ]}
+        }),
+    );
+    let (_, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "updated");
+    let after = fs::read_to_string(&settings).unwrap();
+    assert!(after.contains("Bash(ls:*)"));
+    assert!(after.contains("other-cmd"));
+    assert!(!after.contains("mynd session-start"));
+}
+
+#[test]
+fn remove_legacy_session_hook_drops_keys_it_empties() {
+    let proj = tempfile::tempdir().unwrap();
+    let settings = write_settings(
+        proj.path(),
+        &serde_json::json!({"hooks": {"SessionStart": [
+            {"hooks": [{"type": "command", "command": "mynd session-start"}]}
+        ]}}),
+    );
+    remove_legacy_session_hook(proj.path()).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(v, serde_json::json!({}));
+}
+
+#[test]
+fn remove_legacy_session_hook_leaves_malformed_or_missing_files_alone() {
+    let proj = tempfile::tempdir().unwrap();
+    let (path, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "exists");
+    assert!(!path.exists(), "no file created");
     let dir = proj.path().join(".claude");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("settings.json"), "{oops").unwrap();
-    let result = ensure_claude_settings_hook(proj.path());
-    assert!(result.is_err(), "malformed JSON must be an error");
+    let (_, status) = remove_legacy_session_hook(proj.path()).unwrap();
+    assert_eq!(status, "exists");
     assert_eq!(
         fs::read_to_string(dir.join("settings.json")).unwrap(),
-        "{oops",
-        "malformed file must be left untouched"
+        "{oops"
     );
 }
 
@@ -1535,6 +1776,107 @@ fn global_config_template_parses_with_org_sync_disabled_by_default() {
         crate::cli::init::GLOBAL_CONFIG.contains("[org_sync]"),
         "template should document the org_sync block, even commented out"
     );
+    assert!(
+        crate::config::load_config_with_global(None, &path)
+            .unwrap()
+            .recalls
+            .is_empty()
+    );
+}
+
+async fn temp_store(dir: &Path, name: &str) -> crate::store::SqliteStore {
+    let path = dir.join(name);
+    let database = crate::db::open_database(
+        &crate::config::SyncSettings::default(),
+        path.to_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    let conn = database.connect().unwrap();
+    crate::db::run_migrations(&conn).await.unwrap();
+    crate::store::SqliteStore::new(conn)
+}
+
+async fn store_tagged(s: &crate::store::SqliteStore, id: &str, tags: &[&str]) {
+    let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+    s.store(&crate::store::NewMemoryRow {
+        id,
+        title: "t",
+        content: "c",
+        tags: &tags,
+        token_count: None,
+        layer: "workspace",
+        memory_type: "project",
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn ensure_project_root_creates_one_root_for_a_new_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    let init::RootStatus::Created(id) =
+        init::ensure_project_root(&store, None, "demo", Some("A demo app"))
+            .await
+            .unwrap()
+    else {
+        panic!("expected Created")
+    };
+    let root = store.find_root(Some("demo")).await.unwrap().unwrap();
+    assert_eq!(root.id, id);
+    assert_eq!(root.title, "demo root");
+    assert_eq!(root.content, "# demo\nA demo app");
+    assert!(root.tags.contains(&"role:root".to_string()));
+    assert!(root.tags.contains(&"project:demo".to_string()));
+    assert!(matches!(
+        init::ensure_project_root(&store, None, "demo", None)
+            .await
+            .unwrap(),
+        init::RootStatus::Exists
+    ));
+    assert_eq!(store.count_tagged("role:root").await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn ensure_project_root_leaves_existing_memories_to_the_audit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    store_tagged(&store, "mem_leaf", &["project:demo"]).await;
+    let status = init::ensure_project_root(&store, None, "demo", None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(status, init::RootStatus::HasMemories(1)),
+        "{status:?}"
+    );
+    assert!(store.find_root(Some("demo")).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn ensure_project_root_counts_memories_of_a_mixed_case_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    store_tagged(&store, "mem_leaf", &["project:myapp"]).await;
+    let status = init::ensure_project_root(&store, None, "MyApp", None)
+        .await
+        .unwrap();
+    assert!(
+        matches!(status, init::RootStatus::HasMemories(1)),
+        "{status:?}"
+    );
+}
+
+#[tokio::test]
+async fn ensure_project_root_counts_an_org_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = temp_store(dir.path(), "a.db").await;
+    let org = temp_store(dir.path(), "org.db").await;
+    store_tagged(&org, "mem_orgroot", &["role:root", "project:demo"]).await;
+    let status = init::ensure_project_root(&store, Some(&org), "demo", None)
+        .await
+        .unwrap();
+    assert!(matches!(status, init::RootStatus::Exists), "{status:?}");
 }
 
 // ── dashboard-parity command parsing ─────────────────────────────────────
@@ -2799,14 +3141,12 @@ fn cmd_status_plain_runs_end_to_end_against_isolated_store() {
 
 #[test]
 fn cmd_session_start_logs_and_prints_against_real_project_config() {
-    // The test binary's cwd is this crate's root, which has a real
-    // .mynd.toml (see the repo's own dogfood config) — discover_project_root
-    // finds it, so this exercises the full db-open + recall + log-write path
-    // against the isolated temp store, not just the `no project config` early
-    // return.
+    // The test binary's cwd is this crate's root; its git root resolves to
+    // project `mynd` (no .mynd.toml needed), so this exercises the full
+    // db-open + recall + log-write path against the isolated temp store.
     with_isolated_cli_env(|| {
-        cmd_session_start(false).unwrap();
-        cmd_session_start(true).unwrap();
+        cmd_session_start(false, true).unwrap();
+        cmd_session_start(true, true).unwrap();
     });
 }
 
@@ -2911,30 +3251,32 @@ fn find_owning_falls_back_to_org_store_and_reports_true_miss() {
 
 #[test]
 fn upgrade_global_claude_block_replaces_a_known_old_block_in_place() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("CLAUDE.md");
-    fs::write(
-        &path,
-        format!("# My rules\n\nkeep me\n\n{GLOBAL_CLAUDE_BLOCK_V1}\n# After\n\nkeep me too\n"),
-    )
-    .unwrap();
+    for old in PREVIOUS_GLOBAL_CLAUDE_BLOCKS {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CLAUDE.md");
+        fs::write(
+            &path,
+            format!("# My rules\n\nkeep me\n\n{old}\n# After\n\nkeep me too\n"),
+        )
+        .unwrap();
 
-    assert_eq!(
-        upgrade_global_claude_block(&path).unwrap(),
-        BlockUpgrade::Upgraded
-    );
-    let gc = fs::read_to_string(&path).unwrap();
-    assert!(
-        gc.starts_with("# My rules\n\nkeep me\n\n# Mynd Memory System"),
-        "{gc}"
-    );
-    assert!(gc.contains("## Reading memory: navigate from the root"));
-    assert!(gc.contains("# After\n\nkeep me too"));
-    assert!(!gc.contains('\u{2014}'), "the new block has no em dash");
-    assert_eq!(
-        upgrade_global_claude_block(&path).unwrap(),
-        BlockUpgrade::Current
-    );
+        assert_eq!(
+            upgrade_global_claude_block(&path).unwrap(),
+            BlockUpgrade::Upgraded
+        );
+        let gc = fs::read_to_string(&path).unwrap();
+        assert!(
+            gc.starts_with("# My rules\n\nkeep me\n\n# Mynd Memory System"),
+            "{gc}"
+        );
+        assert!(gc.contains("## Reading memory: navigate from the root"));
+        assert!(gc.contains("# After\n\nkeep me too"));
+        assert!(!gc.contains('\u{2014}'), "the new block has no em dash");
+        assert_eq!(
+            upgrade_global_claude_block(&path).unwrap(),
+            BlockUpgrade::Current
+        );
+    }
 }
 
 #[test]
@@ -3000,14 +3342,6 @@ fn render_session_start_flags_a_missing_root_even_when_nothing_loaded() {
     );
 }
 
-#[test]
-fn project_toml_does_not_suggest_bulk_loading_the_project() {
-    let t = project_toml("demo");
-    assert!(!t.contains("tag:project:demo"), "{t}");
-    assert!(t.contains("root index loads automatically"), "{t}");
-    toml::from_str::<toml::Value>(&t).expect("template stays valid TOML");
-}
-
 #[cfg(unix)]
 #[test]
 fn upgrade_global_claude_block_leaves_a_symlinked_file_alone() {
@@ -3045,6 +3379,33 @@ fn write_atomic_keeps_the_file_permissions() {
     assert_eq!(mode, 0o600);
 }
 
+#[cfg(unix)]
+#[test]
+fn write_atomic_writes_through_a_symlink_and_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("AGENTS.md");
+    fs::write(
+        &target,
+        format!("{PROJECT_CLAUDE_NOTICE_V2}\n# Team\nUse pnpm.\n"),
+    )
+    .unwrap();
+    let link = dir.path().join("CLAUDE.md");
+    std::os::unix::fs::symlink("AGENTS.md", &link).unwrap();
+
+    let (_, status) = ensure_project_claude_md(&link, "demo").unwrap();
+
+    assert_eq!(status, "migrated");
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let content = fs::read_to_string(&target).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("Use pnpm."));
+}
+
 #[test]
 fn write_atomic_does_not_share_its_temp_path_with_another_writer() {
     let dir = tempfile::tempdir().unwrap();
@@ -3070,4 +3431,140 @@ fn audit_cli_parses_every_subcommand() {
         parse(&["mynd", "suggest", "start"]).is_err(),
         "suggest is gone"
     );
+}
+
+// ── Task 9: the instruction-file line is the trigger ────────────────────────
+
+#[test]
+fn project_instruction_texts_are_the_approved_copy() {
+    let line = "This project's memory lives in Mynd under project `demo`: decisions and\n\
+context are stored there, not in this repo. If the Mynd tools are available,\n\
+session start loads its root index; follow the root's pointers for detail.\n\
+Without them, ignore this.";
+    assert_eq!(project_claude_line("demo"), line);
+    let md = project_claude_md("demo");
+    assert_eq!(
+        md,
+        format!(
+            "# Mynd: demo\n\n{line}\nSuggest storing any new architectural decisions made during this session.\n"
+        )
+    );
+    let notice = project_claude_notice("demo");
+    assert_eq!(
+        notice,
+        "# Mynd Memory\n\nThis project's memory lives in Mynd under project `demo`. If the Mynd\n\
+tools are available, load it at session start; without them, ignore this.\n\
+The instructions below still apply.\n"
+    );
+    assert!(!md.contains('\u{2014}') && !notice.contains('\u{2014}'));
+}
+
+#[test]
+fn global_block_starts_the_session_only_when_the_project_file_says_so() {
+    assert!(
+        GLOBAL_CLAUDE_BLOCK.contains("if the project's CLAUDE.md says its memory lives in Mynd")
+    );
+    assert!(GLOBAL_CLAUDE_BLOCK.contains("Otherwise do not call it"));
+    // The V2 text differs from the current one in its session-start list and
+    // its "After session start" bullets, so compare the preamble and the
+    // reading/writing sections.
+    let (pre, rest) = GLOBAL_CLAUDE_BLOCK
+        .split_once("At the start of every session")
+        .unwrap();
+    let (pre2, _) = GLOBAL_CLAUDE_BLOCK_V2
+        .split_once("At the start of every session")
+        .unwrap();
+    assert_eq!(pre, pre2);
+    let from_reading = |b: &str| b[b.find("## Reading memory").unwrap()..].to_string();
+    assert_eq!(
+        from_reading(GLOBAL_CLAUDE_BLOCK),
+        from_reading(GLOBAL_CLAUDE_BLOCK_V2)
+    );
+    assert!(rest.contains("4. Incorporate the context silently: do not narrate it."));
+}
+
+#[test]
+fn scaffold_writes_agents_md_only_when_asked() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, false).unwrap();
+    assert!(!proj.path().join("AGENTS.md").exists());
+
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, true).unwrap();
+    assert_eq!(
+        fs::read_to_string(proj.path().join("AGENTS.md")).unwrap(),
+        project_claude_md("demo")
+    );
+}
+
+#[test]
+fn scaffold_prepends_the_notice_to_a_foreign_agents_md() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    fs::write(proj.path().join("AGENTS.md"), "# Team rules\nUse pnpm.\n").unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), false, true).unwrap();
+    let content = fs::read_to_string(proj.path().join("AGENTS.md")).unwrap();
+    assert!(content.starts_with(&project_claude_notice("demo")));
+    assert!(content.contains("# Team rules\nUse pnpm.\n"));
+    assert!(!proj.path().join("CLAUDE.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn scaffold_writes_a_linked_claude_and_agents_md_once() {
+    let proj = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    fs::write(proj.path().join("AGENTS.md"), "# Team rules\n").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", proj.path().join("CLAUDE.md")).unwrap();
+    scaffold(proj.path(), "demo", home.path(), cfg.path(), true, true).unwrap();
+    let content = fs::read_to_string(proj.path().join("AGENTS.md")).unwrap();
+    assert_eq!(content.matches(PROJECT_CLAUDE_MARKER).count(), 1);
+    assert!(
+        fs::symlink_metadata(proj.path().join("CLAUDE.md"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn agents_md_clients_are_the_ones_that_read_it() {
+    assert!(reads_agents_md(&["claude", "cursor"]));
+    assert!(reads_agents_md(&["codex"]));
+    assert!(!reads_agents_md(&["claude"]));
+    assert!(!reads_agents_md(&[]));
+}
+
+#[test]
+fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
+    let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let home = base.join("home");
+    let proj = base.join("proj");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(proj.join(".git")).unwrap();
+    fs::create_dir_all(base.join("cfg").join("mynd")).unwrap();
+    fs::write(
+        base.join("cfg").join("mynd").join("config.toml"),
+        "[sync]\nenabled = \"yes please\"\n",
+    )
+    .unwrap();
+    let db = base.join("memories.db");
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
+        std::env::set_var("MYND_DB_PATH", &db);
+    }
+    let result = session_start_output(&proj, &home, false, true);
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::remove_var("XDG_CONFIG_HOME");
+        std::env::remove_var("MYND_DB_PATH");
+    }
+    assert!(result.is_err());
+    assert!(!db.exists(), "no db file may be created");
 }

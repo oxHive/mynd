@@ -17,7 +17,7 @@ Input from $ARGUMENTS: a title and content, or a description of what to remember
 
 ### 2. Default the project tag
 
-`.mynd.toml` in the project root has `[project] name`: default the tag to `project:<name>`, lowercased. An explicit user instruction about the project tag (another project, or none) wins. No `.mynd.toml` or no name: no default.
+The default project is the `project` attribute of the `<mynd-context>` block, else the repo's folder name lowercased; a `.mynd.toml` `[project] name` overrides it. Default the tag to `project:<name>`, lowercased. An explicit user instruction about the project tag (another project, or none) wins. No project (no `<mynd-context>` block and no repo): no default.
 
 ### 3. Find the home
 
@@ -83,4 +83,4 @@ The response has `parent_oversized: true`: tell the user the home index is now o
 
 - Show the user what will be saved before every store.
 - Keep titles short and specific enough to find by keyword later.
-- The `.mynd.toml` project tag is a default; the user's explicit tagging instruction wins.
+- The inferred project tag is only a default; the user's explicit tagging instruction wins.

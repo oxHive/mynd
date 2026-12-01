@@ -44,6 +44,12 @@ pub struct SessionStartResult {
 }
 
 impl SessionStartResult {
+    /// Nothing loaded, nothing skipped, no missing-root hint: session start
+    /// has nothing to say (and nothing worth logging).
+    pub fn is_empty(&self) -> bool {
+        self.loaded.is_empty() && self.skipped.is_empty() && !self.roots_missing
+    }
+
     pub fn truncated(&self) -> bool {
         !self.skipped.is_empty()
     }
@@ -242,6 +248,22 @@ async fn load_roots(
     found_project_root
 }
 
+/// Whether either store holds any memory tagged for `project`. A failed
+/// count means "no memories": an unknown project stays silent.
+async fn has_project_memories(
+    project: &str,
+    store: &SqliteStore,
+    org_store: Option<&SqliteStore>,
+) -> bool {
+    let tag = format!("project:{project}");
+    for s in std::iter::once(store).chain(org_store) {
+        if s.count_tagged(&tag).await.is_ok_and(|n| n > 0) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Run the configured session-start recalls under the token budget.
 /// The project's roots (see `load_roots`, org roots included) spend budget
 /// first, then personal/workspace recalls (from `store`). Org recalls (from
@@ -271,7 +293,8 @@ pub async fn execute_session_start(
             &mut loaded,
             &mut skipped,
         )
-        .await;
+        .await
+        && has_project_memories(project, store, org_store).await;
 
     recall_pass(
         store,
@@ -382,6 +405,8 @@ mod tests {
     fn config(max: usize, recalls: Vec<&str>) -> MyndConfig {
         MyndConfig {
             project_name: "test-proj".to_string(),
+            description: None,
+            config_file: None,
             max_tokens: max,
             recalls: recalls
                 .into_iter()
@@ -730,7 +755,7 @@ mod tests {
 
     #[tokio::test]
     async fn roots_missing_ignores_the_org_wide_root_but_not_an_org_project_root() {
-        let (s, _dir) = store_with(&[]).await;
+        let (s, _dir) = store_with(&[("id_m", "m", "x", vec!["project:test-proj".into()])]).await;
         let (org_wide_only, _a) = org_with(&[("id_w", "org wide", root_tags(None))]).await;
         let r = execute_session_start(&config(2000, vec![]), &s, Some(&org_wide_only))
             .await
@@ -761,7 +786,8 @@ mod tests {
 
     #[tokio::test]
     async fn to_json_marks_roots_and_hints_at_the_audit_when_missing() {
-        let (s, _dir) = store_with(&[("id_a", "pref a", "short", vec![])]).await;
+        let (s, _dir) =
+            store_with(&[("id_a", "pref a", "short", vec!["project:test-proj".into()])]).await;
         let v = execute_session_start(&config(2000, vec!["pref a"]), &s, None)
             .await
             .unwrap()
@@ -769,5 +795,35 @@ mod tests {
         assert_eq!(v["roots_missing"], true);
         assert_eq!(v["context_loaded"][0]["root"], false);
         assert!(v["hint"].as_str().unwrap().contains("/memory-audit"));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_project_gets_no_root_hint() {
+        let (s, _d) = store_with(&[("id_a", "pref a", "short", vec![])]).await;
+        let r = execute_session_start(&config(2000, vec!["pref a"]), &s, None)
+            .await
+            .unwrap();
+        assert!(!r.roots_missing);
+        assert_eq!(r.loaded.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn project_memories_without_a_root_report_roots_missing() {
+        let (s, _d) = store_with(&[("id_m", "m", "x", vec!["project:test-proj".into()])]).await;
+        let r = execute_session_start(&config(2000, vec![]), &s, None)
+            .await
+            .unwrap();
+        assert!(r.roots_missing);
+    }
+
+    #[tokio::test]
+    async fn an_empty_project_name_loads_recalls_without_a_hint() {
+        let (s, _d) = store_with(&[("id_a", "pref a", "short", vec![])]).await;
+        let mut cfg = config(2000, vec!["pref a"]);
+        cfg.project_name = String::new();
+        let r = execute_session_start(&cfg, &s, None).await.unwrap();
+        assert_eq!(r.loaded.len(), 1);
+        assert!(!r.roots_missing);
+        assert!(!r.is_empty());
     }
 }

@@ -136,67 +136,123 @@ pub fn cmd_status(plain: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn cmd_session_start(json: bool) -> Result<()> {
-    let cwd = std::env::current_dir()?;
-    if crate::config::discover_project_root(&cwd).is_none() {
-        return Ok(()); // no project config: stay silent so hooks can run unconditionally
-    }
-    let db_path = crate::db::resolve_db_path();
-    let out = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let (sync_settings, org_sync_settings) =
-                match crate::config::load_server_settings(&crate::config::global_config_path()) {
-                    Ok(s) => (s.sync, s.org_sync),
-                    Err(_) => (crate::config::SyncSettings::default(), None),
-                };
-            let database = crate::db::open_database(&sync_settings, &db_path).await?;
-            let conn = database.connect()?;
-            crate::db::run_migrations(&conn).await?;
-            let store = crate::store::SqliteStore::new(conn);
+/// True when an installed `mynd@*` plugin's manifest ships the SessionStart hook.
+/// Any read or parse failure is false.
+pub(crate) fn plugin_hook_installed(home: &Path) -> bool {
+    let read = || -> Option<bool> {
+        let raw = std::fs::read_to_string(
+            home.join(".claude")
+                .join("plugins")
+                .join("installed_plugins.json"),
+        )
+        .ok()?;
+        let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        let found = v.get("plugins")?.as_object()?.iter().any(|(k, entries)| {
+            k.starts_with("mynd@")
+                && entries.as_array().is_some_and(|a| {
+                    a.iter().any(|e| {
+                        e["installPath"].as_str().is_some_and(|p| {
+                            std::fs::read_to_string(
+                                Path::new(p).join(".claude-plugin").join("plugin.json"),
+                            )
+                            .is_ok_and(|m| m.contains("mynd session-start --plugin"))
+                        })
+                    })
+                })
+        });
+        Some(found)
+    };
+    read().unwrap_or(false)
+}
 
-            let org_store = match &org_sync_settings {
-                Some(org_sync) => {
-                    let org_db_path = crate::db::resolve_org_db_path();
-                    match crate::db::open_database(org_sync, &org_db_path).await {
-                        Ok(org_database) => match org_database.connect() {
-                            Ok(org_conn) => match crate::db::run_migrations(&org_conn).await {
-                                Ok(()) => Some(crate::store::SqliteStore::new(org_conn)),
-                                Err(e) => {
-                                    tracing::warn!("org db migration failed: {e:#}");
-                                    None
-                                }
-                            },
-                            Err(e) => {
-                                tracing::warn!("org db connect failed: {e:#}");
-                                None
-                            }
-                        },
-                        Err(e) => {
-                            tracing::warn!("could not open org database: {e:#}");
-                            None
-                        }
-                    }
-                }
-                None => None,
-            };
-
-            let config = crate::config::load_config(&cwd)?;
-            let result =
-                crate::session::execute_session_start(&config, &store, org_store.as_ref()).await?;
-            if let Err(e) = store
-                .log_session_start(&cwd.to_string_lossy(), &result)
-                .await
-            {
-                tracing::warn!("failed to write session_start_log entry: {e:#}");
-            }
-            Ok::<_, anyhow::Error>(render_session_start(&result, json))
-        })?;
+/// `plugin` is set by the plugin's own hook (`mynd session-start --plugin`).
+pub fn cmd_session_start(json: bool, plugin: bool) -> Result<()> {
+    let out = session_start_output(&std::env::current_dir()?, &home_dir(), json, plugin)?;
     if !out.is_empty() {
         println!("{out}");
     }
     Ok(())
+}
+
+/// What `mynd session-start` prints in `cwd`; empty when there is nothing to inject.
+pub(crate) fn session_start_output(
+    cwd: &Path,
+    home: &Path,
+    json: bool,
+    plugin: bool,
+) -> Result<String> {
+    // A bare call (an old per-repo hook) yields to the plugin's hook so the
+    // context is not injected twice.
+    if !plugin && plugin_hook_installed(home) {
+        return Ok(String::new());
+    }
+    let db_path = crate::db::resolve_db_path();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            // An invalid config is an error, not a default: the default would
+            // open a synced replica as a plain local database and migrate it.
+            let settings =
+                crate::config::load_server_settings(&crate::config::global_config_path())?;
+            let (sync_settings, org_sync_settings) = (settings.sync, settings.org_sync);
+            // A synced store is a replica of a remote: opening it as one contacts
+            // the remote, and writing to it locally would diverge. The hook runs
+            // in every directory, so it only reads the local replica files.
+            let synced = sync_settings.enabled;
+            let store = if !synced {
+                let database = crate::db::open_database(&sync_settings, &db_path).await?;
+                let conn = database.connect()?;
+                crate::db::run_migrations(&conn).await?;
+                crate::store::SqliteStore::new(conn)
+            } else if let Some(s) = open_local_replica(&db_path).await? {
+                s
+            } else {
+                // No replica yet: an empty store.
+                let conn = libsql::Builder::new_local(":memory:")
+                    .build()
+                    .await?
+                    .connect()?;
+                crate::db::run_migrations(&conn).await?;
+                crate::store::SqliteStore::new(conn)
+            };
+            let org_store = match org_sync_settings {
+                Some(_) => open_local_replica(&crate::db::resolve_org_db_path())
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("could not open org database: {e:#}");
+                        None
+                    }),
+                None => None,
+            };
+
+            let config = crate::config::load_config_with_global(
+                crate::config::resolve_project(cwd, home).as_deref(),
+                &crate::config::global_config_path(),
+            )?;
+            let result =
+                crate::session::execute_session_start(&config, &store, org_store.as_ref()).await?;
+            if !synced
+                && !result.is_empty()
+                && let Err(e) = store
+                    .log_session_start(&cwd.to_string_lossy(), &result)
+                    .await
+            {
+                tracing::warn!("failed to write session_start_log entry: {e:#}");
+            }
+            Ok(render_session_start(&result, json))
+        })
+}
+
+/// A synced store's local replica file opened as a plain database, so the
+/// session-start hook never waits on the network. `None` when there is no
+/// replica file yet.
+async fn open_local_replica(path: &str) -> Result<Option<crate::store::SqliteStore>> {
+    if !Path::new(path).is_file() {
+        return Ok(None);
+    }
+    let conn = libsql::Builder::new_local(path).build().await?.connect()?;
+    Ok(Some(crate::store::SqliteStore::new(conn)))
 }
 
 pub(crate) fn render_session_start(
@@ -206,7 +262,7 @@ pub(crate) fn render_session_start(
     if json {
         return serde_json::to_string_pretty(&result.to_json()).unwrap_or_default();
     }
-    if result.loaded.is_empty() && result.skipped.is_empty() && !result.roots_missing {
+    if result.is_empty() {
         return String::new();
     }
     use crate::prompt_data::{DATA_NOTICE, neutralize_context_tags, single_line};
@@ -309,6 +365,7 @@ pub struct LoadedEntrySummary {
     pub title: String,
     pub tokens: usize,
     pub is_local: bool,
+    pub is_global: bool,
 }
 
 pub struct SkippedEntrySummary {
@@ -318,6 +375,7 @@ pub struct SkippedEntrySummary {
 
 pub struct ProjectStatus {
     pub project_name: String,
+    pub has_config_file: bool,
     pub has_local_config: bool,
     pub file_open_rule_count: usize,
     pub mention_trigger_count: usize,
@@ -326,6 +384,18 @@ pub struct ProjectStatus {
     pub used_tokens: usize,
     pub max_tokens: usize,
     pub truncated: bool,
+}
+
+impl ProjectStatus {
+    /// Where the project's settings came from, for `mynd status` and its TUI.
+    pub fn config_source(&self) -> &'static str {
+        match (self.has_config_file, self.has_local_config) {
+            (true, true) => ".mynd.toml + .mynd.local.toml",
+            (true, false) => ".mynd.toml",
+            (false, true) => ".mynd.local.toml",
+            (false, false) => "none (project = folder name)",
+        }
+    }
 }
 
 /// A newer release than the running binary, found by `mynd status`'s
@@ -412,9 +482,12 @@ pub async fn build_status_data(
     let version = env!("CARGO_PKG_VERSION");
     let memory_count = store.count().await?;
 
-    let root = crate::config::discover_project_root(cwd);
+    let root = crate::config::resolve_project(cwd, &home_dir());
     let config = match &root {
-        Some(r) => Some(crate::config::load_config_with_global(r, global_path)?),
+        Some(r) => Some(crate::config::load_config_with_global(
+            Some(r.as_path()),
+            global_path,
+        )?),
         None => None,
     };
     let project_label = config.as_ref().map(|c| c.project_name.clone());
@@ -508,6 +581,7 @@ pub async fn build_status_data(
 
     data.project = Some(ProjectStatus {
         project_name: config.project_name.clone(),
+        has_config_file: config.config_file.is_some(),
         has_local_config: crate::config::PROJECT_LOCAL_CONFIG_NAMES
             .iter()
             .any(|n| root.join(n).is_file()),
@@ -520,6 +594,7 @@ pub async fn build_status_data(
                 title: l.entry.title.clone(),
                 tokens: l.tokens,
                 is_local: matches!(l.source, crate::config::RecallSource::Local),
+                is_global: matches!(l.source, crate::config::RecallSource::Global),
             })
             .collect(),
         skipped: result
@@ -634,33 +709,30 @@ pub fn format_status_text(data: &StatusData) -> String {
     writeln!(out).unwrap();
 
     let Some(project) = &data.project else {
-        writeln!(out, "No .mynd.toml found in this directory tree.").unwrap();
+        writeln!(out, "No project here (home directory or filesystem root).").unwrap();
         writeln!(
             out,
-            "Run `mynd init` to set up memory hooks for this project."
+            "Run `mynd status` inside a project folder to see its memory."
         )
         .unwrap();
         return out;
     };
 
     writeln!(out, "Project:    {}", project.project_name).unwrap();
-    writeln!(
-        out,
-        "Config:     .mynd.toml{}",
-        if project.has_local_config {
-            " + .mynd.local.toml"
-        } else {
-            ""
-        }
-    )
-    .unwrap();
+    writeln!(out, "Config:     {}", project.config_source()).unwrap();
     writeln!(out).unwrap();
     writeln!(out, "On session start will inject:").unwrap();
     if project.loaded.is_empty() {
         writeln!(out, "  (nothing — no recalls configured or none resolved)").unwrap();
     }
     for entry in &project.loaded {
-        let local = if entry.is_local { "  (local)" } else { "" };
+        let local = if entry.is_local {
+            "  (local)"
+        } else if entry.is_global {
+            "  (global)"
+        } else {
+            ""
+        };
         writeln!(
             out,
             "  {:<40} ~{} tokens{}",
