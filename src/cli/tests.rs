@@ -631,8 +631,9 @@ async fn render_status_without_config_reports_missing() {
 
     let proj = tempfile::tempdir().unwrap();
     let missing_global = proj.path().join("no-global.toml");
+    // `/` is never a project.
     let out = render_status(
-        proj.path(),
+        Path::new("/"),
         &missing_global,
         &store,
         "/tmp/x.db",
@@ -642,7 +643,97 @@ async fn render_status_without_config_reports_missing() {
     )
     .await
     .unwrap();
-    assert!(out.contains("mynd init"), "suggests init when no config");
+    assert!(out.contains("No project here (home directory or filesystem root)."));
+    assert!(out.contains("Run `mynd status` inside a project folder to see its memory."));
+    assert!(!out.contains(".mynd.toml"));
+}
+
+fn status_data_for_test(project: Option<ProjectStatus>) -> StatusData {
+    StatusData {
+        version: "0.0.0",
+        available_update: None,
+        project_label: project.as_ref().map(|p| p.project_name.clone()),
+        server_up: false,
+        server_host: "127.0.0.1".into(),
+        server_port: 3456,
+        db_path: "x.db".into(),
+        memory_count: 0,
+        sync_enabled: false,
+        sync_remote_url: String::new(),
+        registered_clients: vec![],
+        project,
+        matrix: MatrixStatusLine::NotConfigured,
+        discord: DiscordStatusLine::NotConfigured,
+    }
+}
+
+fn project_status_for_test(has_config_file: bool, has_local_config: bool) -> ProjectStatus {
+    ProjectStatus {
+        project_name: "demo".into(),
+        has_config_file,
+        has_local_config,
+        file_open_rule_count: 0,
+        mention_trigger_count: 0,
+        loaded: vec![
+            LoadedEntrySummary {
+                title: "always on".into(),
+                tokens: 5,
+                is_local: false,
+                is_global: true,
+            },
+            LoadedEntrySummary {
+                title: "mine".into(),
+                tokens: 5,
+                is_local: true,
+                is_global: false,
+            },
+        ],
+        skipped: vec![],
+        used_tokens: 10,
+        max_tokens: 100,
+        truncated: false,
+    }
+}
+
+#[test]
+fn status_names_the_folder_name_when_there_is_no_config_file() {
+    let data = status_data_for_test(Some(project_status_for_test(false, false)));
+    let out = format_status_text(&data);
+    assert!(
+        out.contains("Config:     none (project = folder name)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("always on") && out.contains("  (global)"),
+        "{out}"
+    );
+    assert!(out.contains("  (local)"), "{out}");
+}
+
+#[test]
+fn status_config_line_covers_file_and_local_combinations() {
+    let both = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        true, true,
+    ))));
+    assert!(
+        both.contains("Config:     .mynd.toml + .mynd.local.toml"),
+        "{both}"
+    );
+    let file = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        true, false,
+    ))));
+    assert!(file.contains("Config:     .mynd.toml\n"), "{file}");
+    let local = format_status_text(&status_data_for_test(Some(project_status_for_test(
+        false, true,
+    ))));
+    assert!(local.contains("Config:     .mynd.local.toml\n"), "{local}");
+}
+
+#[test]
+fn status_without_a_project_says_why() {
+    let out = format_status_text(&status_data_for_test(None));
+    assert!(out.contains("No project here (home directory or filesystem root)."));
+    assert!(!out.contains(".mynd.toml"));
 }
 
 #[tokio::test]

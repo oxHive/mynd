@@ -5,7 +5,7 @@ description: Check a project's memory index tree and fix what is wrong with it, 
 
 Audit one project's memory index tree in Mynd and fix it with the user's approval.
 
-Input from $ARGUMENTS: an optional project name (default: `[project] name` from `.mynd.toml`) and an optional `full`. The user asking about the org layer means `layer: "org"`.
+Input from $ARGUMENTS: an optional project name (default: the `project` attribute of the `<mynd-context>` block, else the repo's folder name lowercased; a `.mynd.toml` `[project] name` overrides it) and an optional `full`. The user asking about the org layer means `layer: "org"`.
 
 ## Process
 

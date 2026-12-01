@@ -345,6 +345,7 @@ pub struct LoadedEntrySummary {
     pub title: String,
     pub tokens: usize,
     pub is_local: bool,
+    pub is_global: bool,
 }
 
 pub struct SkippedEntrySummary {
@@ -354,6 +355,7 @@ pub struct SkippedEntrySummary {
 
 pub struct ProjectStatus {
     pub project_name: String,
+    pub has_config_file: bool,
     pub has_local_config: bool,
     pub file_open_rule_count: usize,
     pub mention_trigger_count: usize,
@@ -448,7 +450,7 @@ pub async fn build_status_data(
     let version = env!("CARGO_PKG_VERSION");
     let memory_count = store.count().await?;
 
-    let root = crate::config::discover_project_root(cwd);
+    let root = crate::config::resolve_project(cwd, &home_dir());
     let config = match &root {
         Some(r) => Some(crate::config::load_config_with_global(
             Some(r.as_path()),
@@ -547,6 +549,7 @@ pub async fn build_status_data(
 
     data.project = Some(ProjectStatus {
         project_name: config.project_name.clone(),
+        has_config_file: config.config_file.is_some(),
         has_local_config: crate::config::PROJECT_LOCAL_CONFIG_NAMES
             .iter()
             .any(|n| root.join(n).is_file()),
@@ -559,6 +562,7 @@ pub async fn build_status_data(
                 title: l.entry.title.clone(),
                 tokens: l.tokens,
                 is_local: matches!(l.source, crate::config::RecallSource::Local),
+                is_global: matches!(l.source, crate::config::RecallSource::Global),
             })
             .collect(),
         skipped: result
@@ -673,33 +677,36 @@ pub fn format_status_text(data: &StatusData) -> String {
     writeln!(out).unwrap();
 
     let Some(project) = &data.project else {
-        writeln!(out, "No .mynd.toml found in this directory tree.").unwrap();
+        writeln!(out, "No project here (home directory or filesystem root).").unwrap();
         writeln!(
             out,
-            "Run `mynd init` to set up memory hooks for this project."
+            "Run `mynd status` inside a project folder to see its memory."
         )
         .unwrap();
         return out;
     };
 
     writeln!(out, "Project:    {}", project.project_name).unwrap();
-    writeln!(
-        out,
-        "Config:     .mynd.toml{}",
-        if project.has_local_config {
-            " + .mynd.local.toml"
-        } else {
-            ""
-        }
-    )
-    .unwrap();
+    let config_line = match (project.has_config_file, project.has_local_config) {
+        (true, true) => ".mynd.toml + .mynd.local.toml",
+        (true, false) => ".mynd.toml",
+        (false, true) => ".mynd.local.toml",
+        (false, false) => "none (project = folder name)",
+    };
+    writeln!(out, "Config:     {config_line}").unwrap();
     writeln!(out).unwrap();
     writeln!(out, "On session start will inject:").unwrap();
     if project.loaded.is_empty() {
         writeln!(out, "  (nothing — no recalls configured or none resolved)").unwrap();
     }
     for entry in &project.loaded {
-        let local = if entry.is_local { "  (local)" } else { "" };
+        let local = if entry.is_local {
+            "  (local)"
+        } else if entry.is_global {
+            "  (global)"
+        } else {
+            ""
+        };
         writeln!(
             out,
             "  {:<40} ~{} tokens{}",

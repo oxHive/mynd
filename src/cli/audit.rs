@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
@@ -8,7 +8,7 @@ use super::common::{block_on, print_json};
 pub enum AuditAction {
     /// Start a background audit of a project's memory index tree
     Start {
-        /// Project to audit (default: this directory's .mynd.toml project)
+        /// Project to audit (default: this directory's project)
         #[arg(long)]
         project: Option<String>,
         /// Audit the org store instead of the workspace store
@@ -80,10 +80,10 @@ async fn call(method: reqwest::Method, path: &str, body: Option<Value>) -> Resul
 }
 
 fn current_project() -> Result<String> {
-    let cwd = std::env::current_dir()?;
-    let root = crate::config::discover_project_root(&cwd).unwrap_or(cwd);
-    let cfg =
-        crate::config::load_config(&root).context("reading .mynd.toml (or pass --project)")?;
+    let cfg = crate::config::load_config(&std::env::current_dir()?)?;
+    if cfg.project_name.is_empty() {
+        return Err(anyhow!("no project here; pass --project"));
+    }
     Ok(cfg.project_name)
 }
 

@@ -20,13 +20,13 @@ Persistent memory for AI coding agents. Mynd is a local MCP server that gives Cl
 
 ### The session start flow in detail
 
-When you open a new Claude Code session in a project that has `.mynd.toml`, the primary mechanism is the SessionStart hook that `mynd init` installs in `.claude/settings.json`:
+When you open a new Claude Code session in a project folder, the primary mechanism is the SessionStart hook that ships with the Mynd plugin. No project file is needed: the project is the repo's folder name (for a git worktree, the main checkout's name). It stays silent in your home directory and at `/`.
 
 1. Claude Code runs `mynd session-start` before the session begins.
-2. Mynd reads `.mynd.toml` (and `.mynd.local.toml` if present), resolves each `recalls` entry against the SQLite database (by exact title, then FTS), and prints the results inside a `<mynd-context>` block, staying within `max_tokens`.
+2. Mynd loads the project's root memory and your always-on recalls (`[defaults] recalls` in the global config), plus any `recalls` from an optional `.mynd.toml` (and `.mynd.local.toml` if present). It resolves each entry against the SQLite database (by exact title, then FTS), and prints the results inside a `<mynd-context>` block, staying within `max_tokens`.
 3. Claude Code injects that output into the session context deterministically — no tool call, no model discretion involved.
 
-For clients without hook support (or projects initialised before the hook existed), the fallback is the CLAUDE.md-instructed tool call: Claude reads CLAUDE.md, calls the `mynd_session_start` MCP tool with the project path, and incorporates the returned JSON silently. If the hook already injected a `<mynd-context>` block, Claude skips the tool call.
+For clients without hook support the fallback is the CLAUDE.md-instructed tool call: Claude reads CLAUDE.md, calls the `mynd_session_start` MCP tool with the project path, and incorporates the returned JSON silently. If the hook already injected a `<mynd-context>` block, Claude skips the tool call.
 
 That's it. One injection, one round-trip to the database, zero per-prompt overhead after that.
 
@@ -38,7 +38,7 @@ The `max_tokens` cap prevents session start from consuming too much of Claude's 
 
 ## Fetching memories during a session
 
-The `recalls` list in `.mynd.toml` is only for **automatic injection at session start**. You can always fetch any memory on demand during a session:
+The `recalls` lists (global `[defaults]`, and `.mynd.toml` if you use one) are only for **automatic injection at session start**. You can always fetch any memory on demand during a session:
 
 - **By title or ID**: ask Claude: *"recall the memory titled 'golang preferences'"* → Claude calls `memory_recall`
 - **By keyword**: ask Claude: *"search my memories for postgres"* → Claude calls `memory_search` (FTS, returns snippets)
@@ -131,7 +131,7 @@ Verify with `/plugin` in a Claude Code session — Mynd should be listed as inst
 
 The plugin is the only supported way to register Mynd with Claude Code; `mynd mcp install claude` just prints these commands.
 
-In addition, `mynd init` installs a Claude Code SessionStart hook in the project's `.claude/settings.json` that runs `mynd session-start`. This injects the configured memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
+In addition, the plugin ships a Claude Code SessionStart hook that runs `mynd session-start`, so there is nothing to install per project. (`mynd init` removes the older per-repo hook from `.claude/settings.json`.) This injects the project's memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
 
 ### OpenCode
 
@@ -307,30 +307,26 @@ mynd service status    # check if running
 mynd service uninstall # stop and remove
 ```
 
-`mynd init` scaffolds the project root: the nearest directory that already has a `.mynd.toml`, else the git repo root, else the current directory. It creates:
+`mynd init` needs no project file. The project is the folder name of the repo root (the main checkout for a git worktree), or of the nearest directory that has a `.mynd.toml`. It creates the project's root memory (`<name> root`) in the database. It also writes:
 
 | File | Description |
 |------|-------------|
-| `.mynd.toml` | Project config (commit this) |
-| `.mynd.local.toml` | Personal recalls, gitignored |
-| `.gitignore` | Adds `.mynd.local.toml` entry |
 | `~/.config/mynd/config.toml` | Global config, if missing |
 
 When Claude Code is installed (`claude` on `PATH` or `~/.claude.json` present), it also sets up the Claude Code side:
 
 | File | Description |
 |------|-------------|
-| `CLAUDE.md` | Instructs Claude to call `mynd_session_start` |
-| `.claude/settings.json` | Adds the `mynd session-start` SessionStart hook (merged into existing settings) |
+| `CLAUDE.md` | One line saying the project's memory lives in Mynd under project `<name>` |
 | `~/.claude/CLAUDE.md` | Appends the Mynd block (existing content preserved) so Claude knows how to use the MCP tools |
 
-Install Claude Code later? Re-run `mynd init`. Re-running is always safe: existing files are left alone.
+Install Claude Code later? Re-run `mynd init`. Re-running is always safe: existing files are left alone. If an older init left `.mynd.toml` or `.mynd.local.toml` files that only hold defaults, you can delete them.
 
 If no AI client has Mynd registered yet, init lists how to register and, in an interactive terminal, offers to do it for each client it finds (the plugin for Claude Code, `mynd mcp install <client>` for the rest).
 
-> **If you already have a project `CLAUDE.md`**, init prepends a short "Mynd Memory" notice pointing Claude at `.mynd.toml` and saying the rest of the file still applies. The older notice that told Claude to ignore the rest of the file is rewritten in place on the next `mynd init`.
+> **If you already have a project `CLAUDE.md`**, init prepends a short "Mynd Memory" notice pointing Claude at the project's Mynd memory and saying the rest of the file still applies. The older notice that told Claude to ignore the rest of the file is rewritten in place on the next `mynd init`.
 
-The `CLAUDE.md` created by `mynd init` only covers how to **use** Mynd. It tells Claude when to call `mynd_session_start` and nothing else. It does not document your project's own codebase. If you want Claude Code to understand your codebase architecture, run `/init` in Claude Code after `mynd init`. The `/init` command reads your source code and generates a comprehensive `CLAUDE.md` with build commands, architecture overview, and key design decisions.
+The `CLAUDE.md` created by `mynd init` only covers how to **use** Mynd. It points Claude at the project's Mynd memory and nothing else. It does not document your project's own codebase. If you want Claude Code to understand your codebase architecture, run `/init` in Claude Code after `mynd init`. The `/init` command reads your source code and generates a comprehensive `CLAUDE.md` with build commands, architecture overview, and key design decisions.
 
 ---
 
@@ -408,9 +404,9 @@ Pass `--json` where available for machine-readable output. Run `mynd <command> -
 
 ## Configuration
 
-### Project config: `.mynd.toml`
+### Project config: `.mynd.toml` (optional)
 
-Committed to the repo. Shared across the team.
+You don't need this file. Without it the project is the repo's folder name and the default token budget applies. Add it to override the project name, set a budget, add recalls, or make a subfolder its own project (a `.mynd.toml` in a monorepo package makes that package a separate project). Commit it to share it with the team.
 
 ```toml
 [project]
@@ -457,6 +453,7 @@ Created by `mynd init`. Applies to all projects.
 ```toml
 [defaults]
 max_inject_tokens = 2000   # default token budget when project doesn't set one
+recalls = ["tag:preferences"]   # always-on memories, loaded in every project
 
 [server]
 host = "127.0.0.1"
@@ -736,7 +733,7 @@ cd ~/projects/myapp
 mynd init
 ```
 
-This creates `.mynd.toml`, sets up CLAUDE.md (when Claude Code is installed), and writes the global config file that makes the hint go away.
+This creates the project's root memory, sets up CLAUDE.md (when Claude Code is installed), and writes the global config file that makes the hint go away.
 
 ### "hint: no AI client is registered with Mynd yet"
 
@@ -773,12 +770,12 @@ If `mynd_session_start` errors during a session, the most likely causes are:
 
 - **`mynd` not found in PATH**: verify with `which mynd`. Make sure its install directory is in your PATH: `~/.local/bin` for the install script (or your `INSTALL_DIR`), `~/.cargo/bin` for `cargo install`.
 - **Database error**: check `MYND_DB_PATH` and ensure the directory is writable.
-- **Corrupt config**: run `mynd status` in the project directory to validate `.mynd.toml`.
+- **Corrupt config**: run `mynd status` in the project directory to validate your config files.
 - **Recalls with special characters**: recall titles containing FTS special characters (`/`, `+`, `-`, quotes) no longer fail the whole call; unmatched entries are simply reported as `not_found` in the result.
 
 ### Session start succeeds but no memories are injected
 
-`mynd_session_start` loads only the entries listed in `[hooks.on_session_start].recalls` in `.mynd.toml`. If that list is empty or no entries match titles in the database, nothing is injected. Check with:
+`mynd_session_start` loads the project's root memory, the global `[defaults] recalls`, and the entries in `[hooks.on_session_start].recalls` of an optional `.mynd.toml`. If there is no root memory and none of those entries match the database, nothing is injected. Check with:
 
 ```sh
 mynd status    # previews exactly what would be injected
@@ -841,7 +838,7 @@ It gets skipped. Mynd loads recalls in order; if an entry would push past the bu
 
 **Can I have different recalls per project?**
 
-Yes. Each project has its own `.mynd.toml` with its own `recalls` list and `max_tokens`. Your personal additions go in `.mynd.local.toml` (gitignored), which stacks on top of the project config.
+Yes. Each project has its own root memory. To add recalls or a budget per project, put them in an optional `.mynd.toml`. Your personal additions go in `.mynd.local.toml` (gitignored), which stacks on top of the project config.
 
 **Do my teammates see my personal memories?**
 

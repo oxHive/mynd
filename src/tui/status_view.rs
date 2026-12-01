@@ -361,7 +361,12 @@ fn draw(
     }
     if data.project.is_none() {
         lines.push(Line::from(""));
-        lines.push(Line::from("No .mynd.toml found in this directory tree."));
+        lines.push(Line::from(
+            "No project here (home directory or filesystem root).",
+        ));
+        lines.push(Line::from(
+            "Run `mynd status` inside a project folder to see its memory.",
+        ));
     }
 
     // Error takes priority over an info message when both are somehow set;
@@ -556,7 +561,7 @@ mod tests {
         let content = render(&data, None, None);
         assert!(content.contains("not running"));
         assert!(!content.contains("none registered")); // has one client
-        assert!(content.contains("No .mynd.toml found in this directory tree."));
+        assert!(content.contains("No project here (home directory or filesystem root)."));
         assert!(content.contains("q quit"));
         assert!(!content.contains("k kill server"));
     }
@@ -651,7 +656,7 @@ mod tests {
     fn draw_shows_no_project_message_when_project_is_none() {
         let data = sample_data();
         let content = render(&data, None, None);
-        assert!(content.contains("No .mynd.toml found in this directory tree."));
+        assert!(content.contains("No project here (home directory or filesystem root)."));
     }
 
     #[test]
@@ -659,6 +664,7 @@ mod tests {
         let mut data = sample_data();
         data.project = Some(ProjectStatus {
             project_name: "mynd".to_string(),
+            has_config_file: false,
             has_local_config: false,
             file_open_rule_count: 0,
             mention_trigger_count: 0,
@@ -669,7 +675,7 @@ mod tests {
             truncated: false,
         });
         let content = render(&data, None, None);
-        assert!(!content.contains("No .mynd.toml found in this directory tree."));
+        assert!(!content.contains("No project here (home directory or filesystem root)."));
     }
 
     #[test]
