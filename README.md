@@ -15,7 +15,7 @@ Persistent memory for AI coding agents. Mynd is a local MCP server that gives Cl
 
 1. You register Mynd with your AI client once: the Mynd plugin for Claude Code, or `mynd mcp install <client>` for others.
 2. Your AI client spawns Mynd as a subprocess. No server to start or keep running.
-3. At the start of every session, Claude automatically recalls the memories configured for your project.
+3. At the start of every session, your AI client loads the project's root memory and the recalls you configured.
 4. You ask Claude to store anything worth keeping. It never auto-stores.
 
 ### The session start flow in detail
@@ -26,7 +26,9 @@ When you open a new Claude Code session in a project folder, the primary mechani
 2. Mynd loads the project's root memory and your always-on recalls (`[defaults] recalls` in the global config), plus any `recalls` from an optional `.mynd.toml` (and `.mynd.local.toml` if present). It resolves each entry against the SQLite database (by exact title, then FTS), and prints the results inside a `<mynd-context>` block, staying within `max_tokens`.
 3. Claude Code injects that output into the session context deterministically — no tool call, no model discretion involved.
 
-For clients without hook support the fallback is the CLAUDE.md-instructed tool call: Claude reads CLAUDE.md, calls the `mynd_session_start` MCP tool with the project path, and incorporates the returned JSON silently. If the hook already injected a `<mynd-context>` block, Claude skips the tool call.
+Clients without hooks (Cursor, Codex, Windsurf, Kimi, OpenCode) use a line instead. `mynd init` writes it to the project's `AGENTS.md` (and to `CLAUDE.md` for Claude Code): "This project's memory lives in Mynd under project `<name>`". That line is the trigger. If the Mynd tools are available, the agent calls `mynd_session_start` with the project path and uses the result. An agent without the Mynd tools (a teammate who does not use Mynd) ignores the line. If the Mynd server failed to start, the agent says so once and carries on without memory. If the plugin's hook already injected a `<mynd-context>` block, Claude skips the tool call.
+
+With `[sync]` enabled, the hook reads the local replica of your database (no network) and does not write the session log row.
 
 That's it. One injection, one round-trip to the database, zero per-prompt overhead after that.
 
@@ -129,7 +131,7 @@ claude plugin install mynd@mynd
 
 Verify with `/plugin` in a Claude Code session — Mynd should be listed as installed, with its MCP server connected under `/mcp`. The slash commands appear in the `/` menu.
 
-The plugin is the only supported way to register Mynd with Claude Code; `mynd mcp install claude` just prints these commands.
+The plugin is the only way to register Mynd with Claude Code. `mynd mcp install claude` does not exist; it fails and points to these commands.
 
 In addition, the plugin ships a Claude Code SessionStart hook that runs `mynd session-start --plugin`, so there is nothing to install per project. (`mynd init` removes the older per-repo hook from `.claude/settings.json`.) This injects the project's memory context deterministically at the start of every session, without relying on Claude deciding to call the MCP tool. The `mynd_session_start` MCP tool remains available for other clients and for on-demand use.
 
@@ -273,7 +275,7 @@ claude plugin install mynd@mynd
 cd ~/projects/myapp
 mynd init
 
-# 3. Open a new Claude Code session (memory hooks are now active)
+# 3. Open a new Claude Code session (the plugin's hook loads the project's memory)
 ```
 
 No server to start. Claude Code spawns Mynd as a subprocess automatically.
@@ -320,11 +322,17 @@ When Claude Code is installed (`claude` on `PATH` or `~/.claude.json` present), 
 | `CLAUDE.md` | One line saying the project's memory lives in Mynd under project `<name>` |
 | `~/.claude/CLAUDE.md` | Appends the Mynd block (existing content preserved) so Claude knows how to use the MCP tools |
 
+`mynd init` writes no hook. It removes the old per-repo `mynd session-start` hook from `.claude/settings.json` if an earlier version added one; the plugin ships the hook now.
+
+The same line goes into `AGENTS.md` when that file already exists or when a client that reads it (Cursor, Windsurf, OpenCode, Kimi, Codex) is installed. If `CLAUDE.md` and `AGENTS.md` are the same file (a symlink), it is written once and the link is kept.
+
+If the project has no memories yet, init creates its root memory. If it already has some, init tells you to run `/memory-audit` in Claude Code to build the index from them.
+
 Install Claude Code later? Re-run `mynd init`. Re-running is always safe: existing files are left alone. If an older init left `.mynd.toml` or `.mynd.local.toml` files that only hold defaults, you can delete them.
 
 If no AI client has Mynd registered yet, init lists how to register and, in an interactive terminal, offers to do it for each client it finds (the plugin for Claude Code, `mynd mcp install <client>` for the rest).
 
-> **If you already have a project `CLAUDE.md`**, init prepends a short "Mynd Memory" notice pointing Claude at the project's Mynd memory and saying the rest of the file still applies. The older notice that told Claude to ignore the rest of the file is rewritten in place on the next `mynd init`.
+> **If you already have a project `CLAUDE.md` or `AGENTS.md`**, init prepends a short "Mynd Memory" notice pointing the agent at the project's Mynd memory (and saying to ignore it without the Mynd tools). The rest of the file still applies. The older notice that told Claude to ignore the rest of the file is rewritten in place on the next `mynd init`.
 
 The `CLAUDE.md` created by `mynd init` only covers how to **use** Mynd. It points Claude at the project's Mynd memory and nothing else. It does not document your project's own codebase. If you want Claude Code to understand your codebase architecture, run `/init` in Claude Code after `mynd init`. The `/init` command reads your source code and generates a comprehensive `CLAUDE.md` with build commands, architecture overview, and key design decisions.
 
@@ -335,10 +343,10 @@ The `CLAUDE.md` created by `mynd init` only covers how to **use** Mynd. It point
 ```
 mynd up                      Start the server (MCP + REST API + dashboard)
 mynd up --headless           Start without the dashboard UI
-mynd init                    Write the CLAUDE.md line and create the project root memory
+mynd init                    Write the CLAUDE.md / AGENTS.md line and create the project root memory
 mynd status                  Show config, memory count, and session-start preview
 mynd migrate                 Move the database from the legacy ~/.hivemind path to the XDG data dir
-mynd session-start [--json]  Print the session-start context; used by the Claude Code SessionStart hook
+mynd session-start [--json]  Print the session-start context (the Mynd plugin's SessionStart hook calls it; run by hand with the plugin installed it prints nothing)
 mynd mcp install opencode    Register with OpenCode (manual; the npm plugin does this automatically)
 mynd mcp install kimi        Register with Kimi Code CLI
 mynd mcp install codex       Register with OpenAI Codex CLI
@@ -452,7 +460,7 @@ Created by `mynd init`. Applies to all projects.
 
 ```toml
 [defaults]
-max_inject_tokens = 2000   # default token budget when project doesn't set one
+max_inject_tokens = 2000   # token budget for session start, unless a project's .mynd.toml sets max_tokens
 recalls = ["tag:preferences"]   # always-on memories, loaded in every project
 
 [server]
@@ -733,7 +741,7 @@ cd ~/projects/myapp
 mynd init
 ```
 
-This creates the project's root memory, sets up CLAUDE.md (when Claude Code is installed), and writes the global config file that makes the hint go away.
+This creates the project's root memory, sets up CLAUDE.md (when Claude Code is installed) and AGENTS.md (when it exists or a client that reads it is installed), and writes the global config file that makes the hint go away.
 
 ### "hint: no AI client is registered with Mynd yet"
 
@@ -818,7 +826,7 @@ the better trade.
 
 **Does Mynd inject memories into every prompt I send?**
 
-No. Memories are injected once, when Claude calls `mynd_session_start` at the start of the session. After that, the loaded memories are part of the conversation context, but nothing extra is added per prompt. Tools like `UserPromptSubmit` hooks in `.claude/settings.json` run on every message; Mynd does not.
+No. Memories are injected once, at the start of the session (by the plugin's hook, or when the agent calls `mynd_session_start`). After that, the loaded memories are part of the conversation context, but nothing extra is added per prompt. Tools like `UserPromptSubmit` hooks in `.claude/settings.json` run on every message; Mynd does not.
 
 **What's the difference between Mynd's session start and a Claude Code `UserPromptSubmit` hook?**
 
