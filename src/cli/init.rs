@@ -96,7 +96,7 @@ pub fn cmd_init() -> Result<()> {
         println!("  Compare it with `mynd init --print-block` and merge the new rules by hand.");
     }
     if !claude {
-        println!("  Claude Code not found: skipped CLAUDE.md and its session hook.");
+        println!("  Claude Code not found: skipped CLAUDE.md.");
         println!("  Re-run `mynd init` here after installing it.");
     }
 
@@ -285,7 +285,7 @@ pub(crate) async fn ensure_project_root(
 }
 
 /// Create the global config file, plus the Claude Code integration
-/// (CLAUDE.md files and SessionStart hook) when `claude` is set.
+/// (CLAUDE.md files, removing the old per-repo hook) when `claude` is set.
 /// Returns (path, "created"|"updated"|"migrated"|"exists") for each target.
 /// Idempotent.
 pub fn scaffold(
