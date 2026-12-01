@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn install_script_runs_with_install_dir_and_reports_failure() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         tokio::runtime::Runtime::new()
             .unwrap()
             .block_on(install_script_runs_with_install_dir_and_reports_failure_inner());

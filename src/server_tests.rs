@@ -991,9 +991,7 @@ struct IsolatedGlobalConfig {
 
 impl IsolatedGlobalConfig {
     fn new() -> Self {
-        let lock = crate::test_env_lock::ENV_MUTEX
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let lock = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
         unsafe {

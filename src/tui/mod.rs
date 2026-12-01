@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn no_color_is_false_when_env_var_unset() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
         unsafe { std::env::remove_var("NO_COLOR") };
         assert!(!no_color());
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn no_color_is_true_when_env_var_set_to_any_value() {
-        let _lock = crate::test_env_lock::ENV_MUTEX.lock().unwrap();
+        let _lock = crate::test_env_lock::lock_env();
         // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
         unsafe { std::env::set_var("NO_COLOR", "1") };
         let result = no_color();

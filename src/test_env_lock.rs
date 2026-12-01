@@ -8,4 +8,26 @@
 //! this lock for the duration of the mutation and the assertion.
 use std::sync::Mutex;
 
-pub(crate) static ENV_MUTEX: Mutex<()> = Mutex::new(());
+static ENV_MUTEX: Mutex<()> = Mutex::new(());
+
+/// Takes the env lock, recovering it if a previous test panicked while
+/// holding it, so one failing env test never fails the others.
+pub(crate) fn lock_env() -> std::sync::MutexGuard<'static, ()> {
+    ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_env_recovers_a_poisoned_lock() {
+        let _ = std::thread::spawn(|| {
+            let _g = lock_env();
+            panic!("poison the env lock");
+        })
+        .join();
+        assert!(ENV_MUTEX.is_poisoned());
+        drop(lock_env());
+    }
+}
