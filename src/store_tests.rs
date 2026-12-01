@@ -3116,3 +3116,27 @@ async fn delete_impact_counts_only_parsed_links() {
     assert_eq!(impact.orphaned_children.len(), 1, "prose is not a home");
     assert!(impact.dangling_in.is_empty(), "prose is not a link");
 }
+
+#[tokio::test]
+async fn count_tagged_counts_memories_with_the_exact_tag() {
+    let (store, _dir) = make_store().await;
+    store
+        .store(&test_row(
+            "m1",
+            "a",
+            "x",
+            &["project:demo".into(), "role:root".into()],
+        ))
+        .await
+        .unwrap();
+    store
+        .store(&test_row("m2", "b", "x", &["project:demo".into()]))
+        .await
+        .unwrap();
+    store
+        .store(&test_row("m3", "c", "x", &["project:other".into()]))
+        .await
+        .unwrap();
+    assert_eq!(store.count_tagged("project:demo").await.unwrap(), 2);
+    assert_eq!(store.count_tagged("project:none").await.unwrap(), 0);
+}

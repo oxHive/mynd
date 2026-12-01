@@ -2777,11 +2777,9 @@ fn cmd_status_plain_runs_end_to_end_against_isolated_store() {
 
 #[test]
 fn cmd_session_start_logs_and_prints_against_real_project_config() {
-    // The test binary's cwd is this crate's root, which has a real
-    // .mynd.toml (see the repo's own dogfood config) — discover_project_root
-    // finds it, so this exercises the full db-open + recall + log-write path
-    // against the isolated temp store, not just the `no project config` early
-    // return.
+    // The test binary's cwd is this crate's root; its git root resolves to
+    // project `mynd` (no .mynd.toml needed), so this exercises the full
+    // db-open + recall + log-write path against the isolated temp store.
     with_isolated_cli_env(|| {
         cmd_session_start(false).unwrap();
         cmd_session_start(true).unwrap();

@@ -138,9 +138,6 @@ pub fn cmd_status(plain: bool) -> Result<()> {
 
 pub fn cmd_session_start(json: bool) -> Result<()> {
     let cwd = std::env::current_dir()?;
-    if crate::config::discover_project_root(&cwd).is_none() {
-        return Ok(()); // no project config: stay silent so hooks can run unconditionally
-    }
     let db_path = crate::db::resolve_db_path();
     let out = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -185,9 +182,10 @@ pub fn cmd_session_start(json: bool) -> Result<()> {
             let config = crate::config::load_config(&cwd)?;
             let result =
                 crate::session::execute_session_start(&config, &store, org_store.as_ref()).await?;
-            if let Err(e) = store
-                .log_session_start(&cwd.to_string_lossy(), &result)
-                .await
+            if !result.is_empty()
+                && let Err(e) = store
+                    .log_session_start(&cwd.to_string_lossy(), &result)
+                    .await
             {
                 tracing::warn!("failed to write session_start_log entry: {e:#}");
             }
@@ -206,7 +204,7 @@ pub(crate) fn render_session_start(
     if json {
         return serde_json::to_string_pretty(&result.to_json()).unwrap_or_default();
     }
-    if result.loaded.is_empty() && result.skipped.is_empty() && !result.roots_missing {
+    if result.is_empty() {
         return String::new();
     }
     use crate::prompt_data::{DATA_NOTICE, neutralize_context_tags, single_line};

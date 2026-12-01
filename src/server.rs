@@ -1117,10 +1117,11 @@ impl Mynd {
                 .await
                 .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
 
-        if let Err(e) = self
-            .store
-            .log_session_start(&canon.to_string_lossy(), &result)
-            .await
+        if !result.is_empty()
+            && let Err(e) = self
+                .store
+                .log_session_start(&canon.to_string_lossy(), &result)
+                .await
         {
             tracing::warn!("failed to write session_start_log entry: {e:#}");
         }
@@ -1214,7 +1215,7 @@ impl Mynd {
     }
 
     #[tool(
-        description = "Call this once at the start of every session when .mynd.toml exists in the project root. Returns pre-configured memory context for this project."
+        description = "Call this once at the start of every session unless a <mynd-context> block is already present. Returns the project's root index and configured recalls; an empty result means Mynd holds nothing for this project."
     )]
     async fn mynd_session_start(
         &self,
