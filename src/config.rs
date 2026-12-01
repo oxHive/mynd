@@ -431,11 +431,12 @@ pub fn home_dir() -> PathBuf {
 /// ignored. `None` at `home` or `/`, which are never projects.
 pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
     let start = start.canonicalize().ok()?;
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     let dir = discover_project_root(&start)
         .or_else(|| {
             start
                 .ancestors()
-                .find(|d| *d != home && d.join(".git").exists())
+                .find(|d| *d != home.as_path() && d.join(".git").exists())
                 .map(main_checkout)
         })
         .unwrap_or(start);
@@ -1955,5 +1956,21 @@ mod tests {
     fn project_name_for_lowercases_and_dashes_whitespace() {
         assert_eq!(project_name_for(Path::new("/x/My App")), "my-app");
         assert_eq!(project_name_for(Path::new("/x/mynd")), "mynd");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_project_compares_against_a_symlinked_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap().join("real");
+        fs::create_dir_all(real.join("other")).unwrap();
+        fs::create_dir_all(real.join(".git")).unwrap();
+        let link_home = tmp.path().canonicalize().unwrap().join("link");
+        std::os::unix::fs::symlink(&real, &link_home).unwrap();
+        assert_eq!(resolve_project(&link_home, &link_home), None);
+        assert_eq!(
+            resolve_project(&link_home.join("other"), &link_home),
+            Some(real.join("other"))
+        );
     }
 }
