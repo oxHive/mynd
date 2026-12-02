@@ -459,11 +459,12 @@ fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf>
             let git_root = start
                 .ancestors()
                 .find(|d| *d != home.as_path() && d.join(".git").exists())?;
-            Some(if map_worktree {
-                main_checkout(git_root)
-            } else {
-                git_root.to_path_buf()
-            })
+            // A worktree of the home repo (dotfiles) keeps itself: home is never a project.
+            let main = map_worktree.then(|| main_checkout(git_root));
+            Some(
+                main.filter(|m| *m != home)
+                    .unwrap_or_else(|| git_root.to_path_buf()),
+            )
         })
         .unwrap_or(start);
     (dir != home && dir.parent().is_some()).then_some(dir)
@@ -2135,6 +2136,16 @@ mod tests {
         let wt = container.join("main");
         linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
         assert_eq!(resolve_project(&wt, &home), Some(container));
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_worktree_of_the_home_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let gitdir = home.join(".git").join("worktrees").join("dots");
+        let wt = home.join("dots");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
     }
 
     #[test]
