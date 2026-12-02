@@ -2,7 +2,6 @@
 /docs/superpowers/
 /docs/MYND_*.md
 /.superpowers/
-.mynd.local.toml
 /.testenv/
 /.claude/
 
