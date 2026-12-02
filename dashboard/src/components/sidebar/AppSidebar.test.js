@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AppSidebar from './AppSidebar.vue'
@@ -12,6 +12,11 @@ describe('AppSidebar theme switcher', () => {
   beforeEach(() => {
     localStorage.clear()
     setActivePinia(createPinia())
+  })
+  // Don't leak the chosen theme into the other describe blocks.
+  afterEach(() => {
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
   })
 
   it('sets the shared theme mode and reflects changes made elsewhere', async () => {

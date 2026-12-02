@@ -76,7 +76,8 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
 </script>
 
 <template>
-  <aside class="flex h-full w-[248px] shrink-0 flex-col border-r border-side-border bg-side text-side-fg">
+  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg">
+    <!-- overflow-y-auto: on short windows or large text sizes the status card's theme switcher would be clipped. -->
     <!-- Brand -->
     <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
