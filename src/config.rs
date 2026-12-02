@@ -481,9 +481,9 @@ fn main_checkout(git_root: &Path) -> PathBuf {
         let gitdir = git_dir_of(git_root)?;
         let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
         let common = gitdir.join(common.trim()).canonicalize().ok()?;
-        let configured = core_worktree(&common).and_then(|p| p.canonicalize().ok());
-        configured
+        core_worktrees(&common)
             .into_iter()
+            .filter_map(|p| p.canonicalize().ok())
             .chain(common.parent().map(Path::to_path_buf))
             .find(|main| {
                 git_dir_of(main)
@@ -509,17 +509,17 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     Some(root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim()))
 }
 
-/// The folder `core.worktree` names, resolved against `common` as git does.
+/// The folders `core.worktree` names, resolved against `common` as git does.
 /// Git sets it for a submodule, whose checkout is not the common dir's
-/// parent. `config.worktree` is read after `config`, so its value wins: that
-/// is where `git sparse-checkout` moves the key.
+/// parent. `config.worktree`'s value comes first: with
+/// `extensions.worktreeConfig` (which `git sparse-checkout` turns on) git reads
+/// it after `config`, so it wins; without, git ignores it, so `config`'s value
+/// stays a candidate.
 // shortcut: no escapes, inline comments, [include] or "[core] key = v" on one line; upgrade if a real core.worktree uses them.
-fn core_worktree(common: &Path) -> Option<PathBuf> {
-    let mut value = None;
-    for file in ["config", "config.worktree"] {
-        let Ok(text) = std::fs::read_to_string(common.join(file)) else {
-            continue;
-        };
+fn core_worktrees(common: &Path) -> Vec<PathBuf> {
+    let read = |file: &str| {
+        let text = std::fs::read_to_string(common.join(file)).ok()?;
+        let mut value = None;
         let mut section = String::new();
         for line in text.lines().map(str::trim) {
             if let Some(name) = line.strip_prefix('[') {
@@ -536,8 +536,12 @@ fn core_worktree(common: &Path) -> Option<PathBuf> {
                 value = Some(common.join(v));
             }
         }
-    }
-    value
+        value
+    };
+    ["config.worktree", "config"]
+        .into_iter()
+        .filter_map(read)
+        .collect()
 }
 
 pub fn project_name_for(dir: &Path) -> String {
@@ -2224,24 +2228,24 @@ mod tests {
              [remote \"origin\"]\n\turl = /x/lib\n",
         )
         .unwrap();
-        assert_eq!(core_worktree(common), Some(common.join("../../../sub")));
+        assert_eq!(core_worktrees(common), vec![common.join("../../../sub")]);
     }
 
     #[test]
-    fn core_worktree_is_none_without_a_core_worktree_key() {
+    fn core_worktrees_is_empty_without_a_core_worktree_key() {
         let tmp = tempfile::tempdir().unwrap();
         let common = tmp.path();
-        assert_eq!(core_worktree(common), None);
+        assert!(core_worktrees(common).is_empty());
         fs::write(
             common.join("config"),
             "[core]\n\tbare = false\n[remote \"origin\"]\n\tworktree = ../x\n",
         )
         .unwrap();
-        assert_eq!(core_worktree(common), None);
+        assert!(core_worktrees(common).is_empty());
     }
 
     #[test]
-    fn core_worktree_reads_config_worktree_after_config() {
+    fn core_worktrees_puts_config_worktree_before_config() {
         let tmp = tempfile::tempdir().unwrap();
         let common = tmp.path();
         // Where `git sparse-checkout set` moves it (extensions.worktreeConfig).
@@ -2255,32 +2259,35 @@ mod tests {
             "[core]\n\tworktree = ../../../sp\n",
         )
         .unwrap();
-        assert_eq!(core_worktree(common), Some(common.join("../../../sp")));
+        assert_eq!(core_worktrees(common), vec![common.join("../../../sp")]);
         fs::write(common.join("config"), "[core]\n\tworktree = ../old\n").unwrap();
-        assert_eq!(core_worktree(common), Some(common.join("../../../sp")));
+        assert_eq!(
+            core_worktrees(common),
+            vec![common.join("../../../sp"), common.join("../old")]
+        );
     }
 
     #[test]
-    fn core_worktree_follows_git_config_syntax() {
+    fn core_worktrees_follows_git_config_syntax() {
         let tmp = tempfile::tempdir().unwrap();
         let common = tmp.path();
         let read = |config: &str| {
             fs::write(common.join("config"), config).unwrap();
-            core_worktree(common)
+            core_worktrees(common)
         };
         assert_eq!(
             read(
                 "[Core]\n# worktree = ../hash\n; worktree = ../semi\n\tWorkTree = ../first\n\tworktree = ../last\n"
             ),
-            Some(common.join("../last"))
+            vec![common.join("../last")]
         );
         assert_eq!(
             read("[core]\n\tworktree = \"../with space\"\n"),
-            Some(common.join("../with space"))
+            vec![common.join("../with space")]
         );
         assert_eq!(
             read("[core]\n\tworktree = /abs/sub\n"),
-            Some(PathBuf::from("/abs/sub"))
+            vec![PathBuf::from("/abs/sub")]
         );
     }
 
@@ -2316,6 +2323,13 @@ mod tests {
             resolve_project(&sup.join("sub"), &home),
             Some(sup.join("sub"))
         );
+        // A stale config.worktree (extensions.worktreeConfig since unset) is skipped.
+        fs::write(
+            common.join("config.worktree"),
+            "[core]\n\tworktree = ../../../gone\n",
+        )
+        .unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(sup.join("sub")));
     }
 
     #[test]
@@ -2358,6 +2372,7 @@ mod tests {
         // A normal repo with a stray core.worktree still maps to its checkout.
         let app = home.join("app");
         fs::create_dir_all(app.join(".git")).unwrap();
+        fs::create_dir_all(app.join("elsewhere")).unwrap();
         let wt = home.join("app-feat");
         linked(&app.join(".git"), "../elsewhere", &wt);
         assert_eq!(resolve_project(&wt, &home), Some(app));
