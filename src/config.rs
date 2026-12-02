@@ -471,18 +471,29 @@ fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf>
 
 /// For a linked worktree (`.git` is a file pointing at `<main>/.git/worktrees/x`)
 /// the main checkout; otherwise `git_root` unchanged. The common dir's parent
-/// counts as the main checkout only when it has a `.git` of its own: a bare
-/// repo's (`x.git`) parent is just the folder holding it and other repos.
+/// counts as the main checkout only when its own `.git` leads to that common
+/// dir: a bare repo's (`x.git`) parent is just the folder holding it, even
+/// when that folder is a checkout of another repo.
 fn main_checkout(git_root: &Path) -> PathBuf {
     let resolve = || -> Option<PathBuf> {
-        let text = std::fs::read_to_string(git_root.join(".git")).ok()?;
-        let gitdir = git_root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim());
+        let gitdir = git_dir_of(git_root)?;
         let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
-        let main = gitdir.join(common.trim()).canonicalize().ok()?;
-        let main = main.parent()?;
-        main.join(".git").exists().then(|| main.to_path_buf())
+        let common = gitdir.join(common.trim()).canonicalize().ok()?;
+        let main = common.parent()?;
+        (git_dir_of(main)?.canonicalize().ok()? == common).then(|| main.to_path_buf())
     };
     resolve().unwrap_or_else(|| git_root.to_path_buf())
+}
+
+/// The git dir `<root>/.git` stands for: the folder itself, or the target of
+/// its `gitdir:` line when it is a file (linked worktree, `.bare` container).
+fn git_dir_of(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    Some(root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim()))
 }
 
 pub fn project_name_for(dir: &Path) -> String {
@@ -2120,6 +2131,24 @@ mod tests {
         let wt = container.join("main");
         linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
         assert_eq!(resolve_project(&wt, &home), Some(container));
+    }
+
+    #[test]
+    fn resolve_project_keeps_a_bare_repo_worktree_when_the_folder_holding_it_is_a_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        // A dotfiles checkout at home, and a checkout that also holds bare repos.
+        for holder in [home.join("code"), home.clone()] {
+            fs::create_dir_all(holder.join(".git")).unwrap();
+            let gitdir = holder.join("foo.git").join("worktrees").join("main");
+            let wt = holder.join("foo-main");
+            linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+            assert_eq!(
+                resolve_project(&wt, &home),
+                Some(wt),
+                "bare repo in {holder:?}"
+            );
+        }
     }
 
     #[test]
