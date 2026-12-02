@@ -509,30 +509,35 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     Some(root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim()))
 }
 
-/// The folder `core.worktree` in `<common>/config` names, resolved against
-/// `common` as git does. Git sets it for a submodule, whose checkout is not
-/// the common dir's parent.
+/// The folder `core.worktree` names, resolved against `common` as git does.
+/// Git sets it for a submodule, whose checkout is not the common dir's
+/// parent. `config.worktree` is read after `config`, so its value wins: that
+/// is where `git sparse-checkout` moves the key.
 // shortcut: no escapes, inline comments, [include] or "[core] key = v" on one line; upgrade if a real core.worktree uses them.
 fn core_worktree(common: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(common.join("config")).ok()?;
-    let mut section = String::new();
     let mut value = None;
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[') {
-            section = name.trim_end_matches(']').trim().to_lowercase();
-        } else if section == "core"
-            && let Some((key, v)) = line.split_once('=')
-            && key.trim().eq_ignore_ascii_case("worktree")
-        {
-            let v = v.trim();
-            value = Some(
-                v.strip_prefix('"')
-                    .and_then(|v| v.strip_suffix('"'))
-                    .unwrap_or(v),
-            );
+    for file in ["config", "config.worktree"] {
+        let Ok(text) = std::fs::read_to_string(common.join(file)) else {
+            continue;
+        };
+        let mut section = String::new();
+        for line in text.lines().map(str::trim) {
+            if let Some(name) = line.strip_prefix('[') {
+                section = name.trim_end_matches(']').trim().to_lowercase();
+            } else if section == "core"
+                && let Some((key, v)) = line.split_once('=')
+                && key.trim().eq_ignore_ascii_case("worktree")
+            {
+                let v = v.trim();
+                let v = v
+                    .strip_prefix('"')
+                    .and_then(|q| q.strip_suffix('"'))
+                    .unwrap_or(v);
+                value = Some(common.join(v));
+            }
         }
     }
-    value.map(|v| common.join(v))
+    value
 }
 
 pub fn project_name_for(dir: &Path) -> String {
@@ -2233,6 +2238,26 @@ mod tests {
         )
         .unwrap();
         assert_eq!(core_worktree(common), None);
+    }
+
+    #[test]
+    fn core_worktree_reads_config_worktree_after_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let common = tmp.path();
+        // Where `git sparse-checkout set` moves it (extensions.worktreeConfig).
+        fs::write(
+            common.join("config"),
+            "[core]\n\tbare = false\n[extensions]\n\tworktreeConfig = true\n",
+        )
+        .unwrap();
+        fs::write(
+            common.join("config.worktree"),
+            "[core]\n\tworktree = ../../../sp\n",
+        )
+        .unwrap();
+        assert_eq!(core_worktree(common), Some(common.join("../../../sp")));
+        fs::write(common.join("config"), "[core]\n\tworktree = ../old\n").unwrap();
+        assert_eq!(core_worktree(common), Some(common.join("../../../sp")));
     }
 
     #[test]
