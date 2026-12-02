@@ -436,7 +436,7 @@ pub fn home_dir() -> PathBuf {
 
 /// The project directory for `start`: the nearest ancestor with a
 /// `.mynd.toml`, else the enclosing git repo (a linked worktree maps to its
-/// main checkout), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
+/// main checkout's project), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
 /// repo, stray init) is ignored. `None` at `home` or `/`, which are never
 /// projects.
 pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
@@ -460,11 +460,17 @@ fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf>
                 .ancestors()
                 .find(|d| *d != home.as_path() && d.join(".git").exists())?;
             // A worktree of the home repo (dotfiles) keeps itself: home is never a project.
-            let main = map_worktree.then(|| main_checkout(git_root));
-            Some(
-                main.filter(|m| *m != home)
-                    .unwrap_or_else(|| git_root.to_path_buf()),
-            )
+            let main = map_worktree
+                .then(|| main_checkout(git_root))
+                .filter(|m| *m != home);
+            Some(match main {
+                // Same project as the main checkout, which may sit under a `.mynd.toml`
+                // (a submodule inside its superproject).
+                Some(main) => discover_project_root(&main)
+                    .filter(|d| *d != home)
+                    .unwrap_or(main),
+                None => git_root.to_path_buf(),
+            })
         })
         .unwrap_or(start);
     (dir != home && dir.parent().is_some()).then_some(dir)
@@ -2330,6 +2336,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(resolve_project(&wt, &home), Some(sup.join("sub")));
+        // A `.mynd.toml` in the superproject claims the checkout and its worktree.
+        fs::write(sup.join(".mynd.toml"), "").unwrap();
+        assert_eq!(resolve_project(&sup.join("sub"), &home), Some(sup.clone()));
+        assert_eq!(resolve_project(&wt, &home), Some(sup));
     }
 
     #[test]
