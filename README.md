@@ -20,7 +20,7 @@ Persistent memory for AI coding agents. Mynd is a local MCP server that gives Cl
 
 ### The session start flow in detail
 
-When you open a new Claude Code session in a project folder, the primary mechanism is the SessionStart hook that ships with the Mynd plugin. No project file is needed: the project is the repo's folder name (for a git worktree, the main checkout's name). Your home directory and `/` are never projects: there the hook loads only your always-on recalls (`[defaults] recalls`), and prints nothing when you have none.
+When you open a new Claude Code session in a project folder, the primary mechanism is the SessionStart hook that ships with the Mynd plugin. No project file is needed: the project is the repo's folder name (for a git worktree, the main checkout's name; a worktree of a bare repo keeps its own folder name, unless the bare repo sits in a folder whose `.git` file points at it). Your home directory and `/` are never projects: there the hook loads only your always-on recalls (`[defaults] recalls`), and prints nothing when you have none.
 
 1. Claude Code runs `mynd session-start --plugin` before the session begins.
 2. Mynd loads the project's root memory and your always-on recalls (`[defaults] recalls` in the global config), plus any `recalls` from an optional `.mynd.toml` (and `.mynd.local.toml` if present). It resolves each entry against the SQLite database (by exact title, then FTS), and prints the results inside a `<mynd-context>` block, staying within `max_tokens`.
@@ -319,7 +319,7 @@ mynd service status    # check if running
 mynd service uninstall # stop and remove
 ```
 
-`mynd init` needs no project file. The project is the folder name of the repo root (the main checkout for a git worktree), or of the nearest directory that has a `.mynd.toml`. It creates the project's root memory (`<name> root`) in the database. It also writes:
+`mynd init` needs no project file. The project is the folder name of the repo root (the main checkout for a git worktree, the worktree itself for a bare repo), or of the nearest directory that has a `.mynd.toml`. It creates the project's root memory (`<name> root`) in the database. It also writes:
 
 | File | Description |
 |------|-------------|
