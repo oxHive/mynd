@@ -3,6 +3,32 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AppSidebar from './AppSidebar.vue'
 import { useUiStore } from '../../stores/ui.js'
+import { useThemeStore } from '../../stores/theme.js'
+
+// jsdom has no matchMedia; the theme store reads it for the System option.
+window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
+
+describe('AppSidebar theme switcher', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('sets the shared theme mode and reflects changes made elsewhere', async () => {
+    const wrapper = mount(AppSidebar)
+    const radio = label => wrapper.find(`[role="radiogroup"][aria-label="Theme"] [aria-label="${label}"]`)
+    expect(radio('System theme').attributes('aria-checked')).toBe('true')
+
+    await radio('Dark theme').trigger('click')
+    expect(useThemeStore().mode).toBe('dark')
+    expect(radio('Dark theme').attributes('aria-checked')).toBe('true')
+    expect(radio('System theme').attributes('aria-checked')).toBe('false')
+
+    useThemeStore().setMode('light') // as Settings > Appearance does
+    await wrapper.vm.$nextTick()
+    expect(radio('Light theme').attributes('aria-checked')).toBe('true')
+  })
+})
 
 describe('AppSidebar org status row', () => {
   beforeEach(() => {

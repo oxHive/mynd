@@ -80,6 +80,7 @@
   --color-side-active: #1d2528;
   --color-side-card: #0f1517;
   --color-side-border: #1e2629;
+  --color-side-border-strong: #5a676c; /* 3.3:1 on side, for selected states */
   --color-side-fg: #e7ecee;
   --color-side-muted: #9a9d9f;
   --color-ok-dot: #5fb87a;

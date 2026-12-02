@@ -5,6 +5,7 @@ import { useFeedbackStore } from '../../stores/feedback.js'
 import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
 import { useUpdateStore } from '../../stores/update.js'
+import ThemeSwitcher from './ThemeSwitcher.vue'
 import logoUrl from '../../assets/oxhive-logo-white.png'
 import { BASE } from '../../api/client.js'
 
@@ -150,6 +151,8 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
           >{{ conflictCount }}</span>
         </div>
       </div>
+
+      <ThemeSwitcher />
     </div>
   </aside>
 </template>
