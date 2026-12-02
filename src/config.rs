@@ -2149,6 +2149,13 @@ mod tests {
                 "bare repo in {holder:?}"
             );
         }
+        // A holder whose `.git` is a file leading to another repo's git dir.
+        let holder = home.join("sub");
+        let gitdir = holder.join("foo.git").join("worktrees").join("main");
+        let wt = holder.join("foo-main");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        fs::write(holder.join(".git"), "gitdir: ../code/.git\n").unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
     }
 
     #[test]
