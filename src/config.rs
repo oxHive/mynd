@@ -492,6 +492,10 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     if dot_git.is_dir() {
         return Some(dot_git);
     }
+    // Like git, only a regular file: a FIFO or device would block or never end.
+    if !dot_git.is_file() {
+        return None;
+    }
     let text = std::fs::read_to_string(&dot_git).ok()?;
     Some(root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim()))
 }
