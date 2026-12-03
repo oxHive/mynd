@@ -26,7 +26,8 @@ describe('MarkdownContent', () => {
     expect(w.find('a.hm-mem-link').classes()).toContain('hm-mem-link--sibling')
   })
 
-  // The dashboard's CSP (style-src 'self') blocks style attributes and logs a violation.
+  // The dashboard's CSP (style-src 'self') would block them anyway. Chrome still logs
+  // one violation while DOMPurify parses them, but the style never reaches the page.
   it('strips style attributes from memory content', () => {
     const w = mount(MarkdownContent, { props: { text: '<span style="color:red">x</span>' } })
     expect(w.html()).not.toContain('style=')

@@ -11,7 +11,7 @@ use anyhow::Result;
 use axum::{
     Router,
     body::Body,
-    http::{StatusCode, header},
+    http::{HeaderValue, StatusCode, header},
     response::Response,
     routing::get,
 };
@@ -20,9 +20,11 @@ use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
 use std::sync::Arc;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 static DASHBOARD: Dir = include_dir!("$CARGO_MANIFEST_DIR/dashboard/dist");
 static PLACEHOLDER_HTML: &str = include_str!("dashboard_placeholder.html");
+static PLACEHOLDER_CSS: &str = include_str!("dashboard_placeholder.css");
 
 #[allow(clippy::too_many_arguments)]
 pub fn app_router(
@@ -167,6 +169,24 @@ async fn shutdown_signal() {
 /// that `systemctl stop` never looks hung.
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The dashboard's Content-Security-Policy: everything from its own origin,
+/// plus fetches to the API at `api_url`'s origin. It narrows where a tampered
+/// bundled npm package can send memories, but can't close every route out
+/// (top-level navigation, or rewriting `api_url` through the config API).
+fn dashboard_csp(api_url: &str) -> String {
+    let api = reqwest::Url::parse(api_url)
+        .ok()
+        .map(|u| u.origin())
+        .filter(|o| o.is_tuple())
+        .map(|o| format!(" {}", o.ascii_serialization()))
+        .unwrap_or_default();
+    format!(
+        "default-src 'self'; script-src 'self'; connect-src 'self'{api}; \
+         img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; \
+         base-uri 'none'; frame-ancestors 'none'"
+    )
+}
+
 pub fn dashboard_router(api_url: &str) -> Router {
     let config_js = format!("window.MYND_API = {};\n", serde_json::json!(api_url));
     Router::new()
@@ -187,9 +207,14 @@ pub fn dashboard_router(api_url: &str) -> Router {
         )
         .fallback(get(|req: axum::extract::Request| async move {
             if !dashboard_is_bundled() {
+                let (mime, body) = if req.uri().path() == "/placeholder.css" {
+                    ("text/css", PLACEHOLDER_CSS)
+                } else {
+                    ("text/html", PLACEHOLDER_HTML)
+                };
                 return Response::builder()
-                    .header(header::CONTENT_TYPE, "text/html")
-                    .body(Body::from(PLACEHOLDER_HTML))
+                    .header(header::CONTENT_TYPE, mime)
+                    .body(Body::from(body))
                     .unwrap();
             }
             let path = req.uri().path().trim_start_matches('/');
@@ -217,6 +242,11 @@ pub fn dashboard_router(api_url: &str) -> Router {
                 }
             }
         }))
+        // After the fallback, so it covers index.html, assets and the SPA fallback too.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_str(&dashboard_csp(api_url)).expect("the CSP is ASCII"),
+        ))
 }
 
 /// A real vite build ships an assets/ directory; a source install has an
@@ -789,7 +819,74 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = resp.into_body().collect().await.unwrap().to_bytes();
-        assert!(std::str::from_utf8(&body).unwrap().contains("not bundled"));
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("not bundled"));
+        // The CSP's style-src 'self' blocks an inline <style>.
+        assert!(html.contains(r#"href="/placeholder.css""#));
+        assert!(!html.contains("<style"));
+        let resp = dashboard_router("http://127.0.0.1:3456")
+            .oneshot(
+                Request::builder()
+                    .uri("/placeholder.css")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()["content-type"], "text/css");
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert!(std::str::from_utf8(&body).unwrap().contains("body {"));
+    }
+
+    #[test]
+    fn dashboard_csp_uses_the_api_origin() {
+        assert_eq!(
+            dashboard_csp("http://127.0.0.1:3456"),
+            "default-src 'self'; script-src 'self'; connect-src 'self' http://127.0.0.1:3456; \
+             img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; \
+             base-uri 'none'; frame-ancestors 'none'"
+        );
+        assert!(
+            dashboard_csp("http://pi.local:4000/mynd/")
+                .contains("connect-src 'self' http://pi.local:4000;")
+        );
+        for not_an_origin in ["", "localhost:3456", "/api"] {
+            assert!(
+                dashboard_csp(not_an_origin).contains("connect-src 'self';"),
+                "{not_an_origin:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_dashboard_response_carries_the_csp() {
+        let dash = dashboard_router("http://127.0.0.1:3456");
+        let asset = DASHBOARD
+            .get_dir("assets")
+            .and_then(|d| d.files().next())
+            .map(|f| format!("/{}", f.path().display()));
+        let paths = [
+            "/",
+            "/index.html",
+            "/config.js",
+            "/some/unknown/route",
+            "/placeholder.css",
+        ];
+        for path in paths.iter().map(|p| p.to_string()).chain(asset) {
+            let resp = dash
+                .clone()
+                .oneshot(Request::builder().uri(&path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let csp = resp.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap();
+            assert!(
+                csp.contains("connect-src 'self' http://127.0.0.1:3456;"),
+                "{path}: {csp}"
+            );
+        }
     }
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
