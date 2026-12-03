@@ -174,12 +174,28 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// bundled npm package can send memories, but can't close every route out
 /// (top-level navigation, or rewriting `api_url` through the config API).
 fn dashboard_csp(api_url: &str) -> String {
-    let api = reqwest::Url::parse(api_url)
+    let url = reqwest::Url::parse(api_url)
         .ok()
-        .map(|u| u.origin())
-        .filter(|o| o.is_tuple())
-        .map(|o| format!(" {}", o.ascii_serialization()))
-        .unwrap_or_default();
+        .filter(|u| u.origin().is_tuple());
+    // CSP host names allow only letters, digits, '-' and '.': no IPv6 literal, no '_'.
+    let nameable = |u: &reqwest::Url| {
+        u.host_str().is_some_and(|h| {
+            h.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        })
+    };
+    let api = match url {
+        Some(u) if nameable(&u) => format!(" {}", u.origin().ascii_serialization()),
+        Some(_) => {
+            tracing::warn!(
+                "dashboard api_url {api_url} has a host the dashboard's Content-Security-Policy \
+                 can't name (an IPv6 address, or a character other than a letter, digit, '-' or '.'), \
+                 so the dashboard can't reach the API. Use a host name such as localhost."
+            );
+            String::new()
+        }
+        None => String::new(),
+    };
     format!(
         "default-src 'self'; script-src 'self'; connect-src 'self'{api}; \
          img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; \
@@ -851,7 +867,14 @@ mod tests {
             dashboard_csp("http://pi.local:4000/mynd/")
                 .contains("connect-src 'self' http://pi.local:4000;")
         );
-        for not_an_origin in ["", "localhost:3456", "/api"] {
+        // CSP can't name an IPv6 literal or a host with `_`; browsers drop such a source.
+        for not_an_origin in [
+            "",
+            "localhost:3456",
+            "/api",
+            "http://[::1]:3456",
+            "http://my_host:3458",
+        ] {
             assert!(
                 dashboard_csp(not_an_origin).contains("connect-src 'self';"),
                 "{not_an_origin:?}"

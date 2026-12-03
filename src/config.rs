@@ -739,6 +739,7 @@ fn server_settings_from_raw(raw: RawGlobal) -> Result<ServerSettings> {
     let api_url = raw
         .dashboard
         .api_url
+        .filter(|u| !u.trim().is_empty())
         .unwrap_or_else(|| format!("http://{browser_host}:{port}"));
     let cors_origin = raw
         .dashboard
@@ -1357,6 +1358,19 @@ mod tests {
         assert_eq!(s.api_url, "http://pi.local:4000");
         // wildcard bind → CORS default falls back to loopback
         assert_eq!(s.cors_origin, "http://127.0.0.1:4001");
+    }
+
+    #[test]
+    fn empty_api_url_falls_back_to_the_default() {
+        // The dashboard's CSP is built from api_url, so "" would block every API call.
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            "config.toml",
+            "[server]\nport = 4000\n[dashboard]\napi_url = \" \"\n",
+        );
+        let s = load_server_settings(&tmp.path().join("config.toml")).unwrap();
+        assert_eq!(s.api_url, "http://127.0.0.1:4000");
     }
 
     #[test]
