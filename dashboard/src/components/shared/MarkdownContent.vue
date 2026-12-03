@@ -30,7 +30,7 @@ md.use({
 })
 
 const html = computed(() =>
-  DOMPurify.sanitize(md.parse(props.text || ''), { ADD_ATTR: ['data-mem-id'], FORBID_ATTR: ['style'] })
+  DOMPurify.sanitize(md.parse(props.text || ''), { ADD_ATTR: ['data-mem-id'], FORBID_ATTR: ['style'], FORBID_TAGS: ['style'] })
 )
 
 function onClick(e) {

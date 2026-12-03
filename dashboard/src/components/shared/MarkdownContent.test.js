@@ -33,4 +33,10 @@ describe('MarkdownContent', () => {
     expect(w.html()).not.toContain('style=')
     expect(w.text()).toContain('x')
   })
+
+  it('strips style elements from memory content', () => {
+    const w = mount(MarkdownContent, { props: { text: 'a <style>body{display:none}</style> b' } })
+    expect(w.html()).not.toContain('<style')
+    expect(w.text()).toContain('a')
+  })
 })
