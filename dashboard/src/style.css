@@ -49,6 +49,7 @@
   --color-fg-faint: var(--fg-faint);
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
+  --color-on-fill: var(--on-fill);
   --color-accent-tint: var(--accent-tint);
   --color-accent-ring: var(--accent-ring);
   --color-field: var(--field);
@@ -105,6 +106,7 @@
   --fg-faint: #5f6a70;
   --accent: #455f88;
   --accent-fg: #f6f7ff;
+  --on-fill: #ffffff;
   --field: #ffffff;
   --field-line: #717c82;
   --chip: #e8eff3;
@@ -139,6 +141,7 @@
   --fg-faint: #838e93;
   --accent: #7da0d4;
   --accent-fg: #0b0f10;
+  --on-fill: #0b0f10;
   --field: #0d1314;
   --field-line: #56646a;
   --chip: #1c262a;
@@ -388,7 +391,7 @@ body {
 
   .hm-btn-danger {
     background: var(--danger);
-    color: #ffffff;
+    color: var(--on-fill);
   }
 
   .hm-btn-ghost {

@@ -114,3 +114,28 @@ describe('input focus ring', () => {
     })
   }
 })
+
+describe('text on colored fills (MYND-004)', () => {
+  it('declares every checked token as #rrggbb', () => {
+    expect(['on-fill', 'danger', 'personal', 'personal-soft'].filter(n => odd.includes(n))).toEqual([])
+  })
+  it('uses the MYND-004 values', () => {
+    expect(light['on-fill']).toBe('#ffffff')
+    expect(dark['on-fill']).toBe('#0b0f10')
+  })
+  it('maps --on-fill in the Tailwind @theme block', () => {
+    expect(css).toMatch(/--color-on-fill:\s*var\(--on-fill\);/)
+  })
+  it('.hm-btn-danger text is --on-fill', () => {
+    expect(ruleBody(css, '.hm-btn-danger')).toMatch(/color:\s*var\(--on-fill\);/)
+  })
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: --on-fill is at least 4.5:1 on --danger`, () => {
+      expect(contrast(t['on-fill'], t.danger)).toBeGreaterThanOrEqual(4.5)
+    })
+    // Active layer chips are a soft fill with colored text, not a solid fill.
+    it(`${name}: active personal and workspace chip text is at least 4.5:1 on its soft fill`, () => {
+      expect(['personal', 'workspace'].filter(l => contrast(t[l], t[`${l}-soft`]) < 4.5)).toEqual([])
+    })
+  }
+})
