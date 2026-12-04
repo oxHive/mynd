@@ -124,7 +124,9 @@ describe('text on colored fills (MYND-004)', () => {
     expect(dark['on-fill']).toBe('#0b0f10')
   })
   it('maps --on-fill in the Tailwind @theme block', () => {
-    expect(css).toMatch(/--color-on-fill:\s*var\(--on-fill\);/)
+    // Up to the first nested block (@keyframes), which comes after the color mappings.
+    const theme = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/@theme\s*\{([^}]*)/)[1]
+    expect(theme).toMatch(/--color-on-fill:\s*var\(--on-fill\);/)
   })
   it('.hm-btn-danger text is --on-fill', () => {
     expect(ruleBody(css, '.hm-btn-danger')).toMatch(/color:\s*var\(--on-fill\);/)
