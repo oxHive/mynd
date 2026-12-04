@@ -1,0 +1,4 @@
+[install]
+# Refuse versions published less than 7 days ago (in seconds), matching the
+# Dependabot cooldown. Installs from an existing bun.lock are not affected.
+minimumReleaseAge = 604800

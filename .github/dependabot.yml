@@ -1,10 +1,14 @@
 version: 2
 
+# Cooldown delays version updates (not security updates) so a malicious
+# release is usually pulled before Dependabot proposes it.
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     commit-message:
@@ -14,6 +18,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     commit-message:
@@ -26,6 +32,8 @@ updates:
     directory: /dashboard
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     commit-message:
@@ -35,6 +43,8 @@ updates:
     directory: /plugins/opencode
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     commit-message:
