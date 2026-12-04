@@ -14,6 +14,17 @@ fn status_plain_flag_parses() {
 }
 
 #[test]
+fn parses_service_restart_subcommand() {
+    let cli = Cli::parse_from(["mynd", "service", "restart"]);
+    assert!(matches!(
+        cli.command,
+        Some(Command::Service {
+            action: ServiceAction::Restart
+        })
+    ));
+}
+
+#[test]
 fn parses_matrix_login_subcommand() {
     let cli = Cli::parse_from(["mynd", "matrix", "login"]);
     assert!(matches!(

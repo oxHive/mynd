@@ -169,6 +169,8 @@ pub enum ServiceAction {
     Uninstall,
     /// Show the status of the Mynd background service
     Status,
+    /// Reload the unit files and restart every installed Mynd service
+    Restart,
 }
 
 #[derive(Subcommand)]
