@@ -2,6 +2,7 @@ use anyhow::Result;
 use serde_json::json;
 
 use super::common::{block_on, confirm, print_json};
+use super::service::{ServiceUnit, restart_service_unit, running_service_units};
 use crate::update::{
     GitHubVersionSource, InstallMethod, ScriptOutput, is_newer_than_current, run_install_script,
 };
@@ -36,15 +37,18 @@ pub fn cmd_update(json: bool) -> Result<()> {
 }
 
 /// `mynd upgrade`: replace this binary with the latest release by re-running
-/// the install script. Only for script installs — Homebrew and cargo own
-/// their binaries, so for those this prints the right command instead.
+/// the install script, then offer to restart a running background service.
+/// Only for script installs — Homebrew and cargo own their binaries, so for
+/// those this prints the right command instead.
 pub fn cmd_upgrade(yes: bool) -> Result<()> {
-    cmd_upgrade_with(yes, confirm)
+    cmd_upgrade_with(yes, confirm, running_service_units, restart_service_unit)
 }
 
 pub(crate) fn cmd_upgrade_with(
     yes: bool,
-    confirm: impl FnOnce(&str, bool) -> Result<bool>,
+    mut confirm: impl FnMut(&str, bool) -> Result<bool>,
+    running: impl FnOnce() -> Vec<ServiceUnit>,
+    restart: impl FnMut(&ServiceUnit) -> Result<()>,
 ) -> Result<()> {
     let method = InstallMethod::detect();
     let InstallMethod::Script { install_dir } = &method else {
@@ -69,7 +73,161 @@ pub(crate) fn cmd_upgrade_with(
             return Ok(());
         }
         run_install_script(install_dir, ScriptOutput::Inherit).await?;
-        println!("upgraded. Restart `mynd up` (or the background service) to run the new version.");
+        println!("upgraded to v{}.", release.version);
+        println!(
+            "{}",
+            restart_after_upgrade(&release.version, yes, &running(), &mut confirm, restart)?
+        );
         Ok(())
     })
+}
+
+/// After a successful upgrade: asks to restart the `running` service units
+/// and returns the text to print after the prompt. A failed restart is
+/// reported in that text, not as an error: the upgrade itself is done.
+pub(crate) fn restart_after_upgrade(
+    version: &str,
+    yes: bool,
+    running: &[ServiceUnit],
+    confirm: impl FnOnce(&str, bool) -> Result<bool>,
+    mut restart: impl FnMut(&ServiceUnit) -> Result<()>,
+) -> Result<String> {
+    if running.is_empty() {
+        return Ok(
+            "Restart `mynd up` (or the background service) to run the new version.".to_string(),
+        );
+    }
+    let names: Vec<&str> = running.iter().map(|u| u.name).collect();
+    let prompt = format!(
+        "mynd is running as a background service ({}).\nRestart it now to run v{version}?",
+        names.join(", ")
+    );
+    if !confirm(&prompt, yes)? {
+        let mut lines = vec!["not restarted. Restart with:".to_string()];
+        lines.extend(running.iter().map(|u| format!("  {}", u.restart_command())));
+        return Ok(lines.join("\n"));
+    }
+    let lines: Vec<String> = running
+        .iter()
+        .map(|u| match restart(u) {
+            Ok(()) => format!("restarted {}", u.name),
+            Err(e) => format!(
+                "could not restart {}: {e:#}\nrestart it with: {}",
+                u.name,
+                u.restart_command()
+            ),
+        })
+        .collect();
+    Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit(name: &'static str) -> ServiceUnit {
+        ServiceUnit {
+            name,
+            restart_argv: ["systemctl", "--user", "restart", name]
+                .map(String::from)
+                .to_vec(),
+        }
+    }
+
+    #[test]
+    fn no_running_service_keeps_the_mynd_up_hint() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[],
+            |_, _| panic!("no prompt"),
+            |_| panic!("no restart"),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "Restart `mynd up` (or the background service) to run the new version."
+        );
+    }
+
+    #[test]
+    fn confirmed_restart_restarts_each_running_unit_in_order() {
+        let mut prompt = String::new();
+        let mut restarted = Vec::new();
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[unit("mynd"), unit("mynd-matrix")],
+            |p, _| {
+                prompt = p.to_string();
+                Ok(true)
+            },
+            |u| {
+                restarted.push(u.name);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            prompt,
+            "mynd is running as a background service (mynd, mynd-matrix).\nRestart it now to run v9.9.9?"
+        );
+        assert_eq!(restarted, ["mynd", "mynd-matrix"]);
+        assert_eq!(out, "restarted mynd\nrestarted mynd-matrix");
+    }
+
+    #[test]
+    fn yes_reaches_the_restart_confirm() {
+        let mut asked_with = None;
+        restart_after_upgrade(
+            "9.9.9",
+            true,
+            &[unit("mynd")],
+            |_, yes| {
+                asked_with = Some(yes);
+                Ok(yes)
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(asked_with, Some(true));
+    }
+
+    #[test]
+    fn declined_restart_prints_each_command_and_restarts_nothing() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[unit("mynd"), unit("mynd-matrix")],
+            |_, _| Ok(false),
+            |_| panic!("declined"),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "not restarted. Restart with:\n  systemctl --user restart mynd\n  systemctl --user restart mynd-matrix"
+        );
+    }
+
+    #[test]
+    fn failed_restart_reports_the_error_and_command_and_continues() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[unit("mynd"), unit("mynd-matrix")],
+            |_, _| Ok(true),
+            |u| {
+                if u.name == "mynd" {
+                    Err(anyhow::anyhow!("unit failed"))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "could not restart mynd: unit failed\nrestart it with: systemctl --user restart mynd\nrestarted mynd-matrix"
+        );
+    }
 }

@@ -2918,13 +2918,82 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
     // The injected confirm declines, independent of the process stdin — this
     // must short-circuit before the install script.
     // (The test binary lives under target/, so it detects as a script install.)
-    let result = self_update::cmd_upgrade_with(false, |_, _| Ok(false));
+    let result = self_update::cmd_upgrade_with(
+        false,
+        |_, _| Ok(false),
+        || panic!("cancelled: no service check"),
+        |_| panic!("cancelled: no restart"),
+    );
     // SAFETY: as above.
     unsafe {
         std::env::remove_var("MYND_UPDATE_CHECK_URL");
         std::env::remove_var("MYND_INSTALL_SCRIPT_URL");
     }
     result.unwrap();
+}
+
+#[test]
+fn upgrade_offers_to_restart_running_services_after_the_install_script() {
+    let _lock = crate::test_env_lock::lock_env();
+    let (addr_tx, addr_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async move {
+            let app = axum::Router::new()
+                .route(
+                    "/release",
+                    axum::routing::get(|| async {
+                        axum::Json(serde_json::json!({
+                            "tag_name": "v99.0.0",
+                            "body": "notes",
+                            "html_url": "https://example.com/release",
+                        }))
+                    }),
+                )
+                // A no-op install script, so the test binary is left alone.
+                .route("/install", axum::routing::get(|| async { "exit 0\n" }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            addr_tx.send(listener.local_addr().unwrap()).unwrap();
+            axum::serve(listener, app).await.unwrap();
+        });
+    });
+    let addr = addr_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
+    unsafe {
+        std::env::set_var("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
+        std::env::set_var("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/install"));
+    }
+    let mut prompts = Vec::new();
+    let mut restarted = Vec::new();
+    let result = self_update::cmd_upgrade_with(
+        false,
+        |p, _| {
+            prompts.push(p.to_string());
+            Ok(true)
+        },
+        || {
+            vec![service::ServiceUnit {
+                name: "mynd",
+                restart_argv: vec!["true".into()],
+            }]
+        },
+        |u| {
+            restarted.push(u.name);
+            Ok(())
+        },
+    );
+    // SAFETY: as above.
+    unsafe {
+        std::env::remove_var("MYND_UPDATE_CHECK_URL");
+        std::env::remove_var("MYND_INSTALL_SCRIPT_URL");
+    }
+    result.unwrap();
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert_eq!(
+        prompts[1],
+        "mynd is running as a background service (mynd).\nRestart it now to run v99.0.0?"
+    );
+    assert_eq!(restarted, ["mynd"]);
 }
 
 #[test]
