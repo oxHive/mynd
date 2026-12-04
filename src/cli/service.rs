@@ -909,7 +909,7 @@ pub(crate) fn restart_service_unit(unit: &ServiceUnit) -> Result<()> {
     run_ok(Command::new(program).args(args))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod upgrade_restart_tests {
     use super::*;
 

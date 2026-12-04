@@ -102,7 +102,8 @@ pub(crate) fn restart_after_upgrade(
         "mynd is running as a background service ({}).\nRestart it now to run v{version}?",
         names.join(", ")
     );
-    if !confirm(&prompt, yes)? {
+    // A prompt that can't be read counts as "no": the upgrade is already done.
+    if !confirm(&prompt, yes).unwrap_or(false) {
         let mut lines = vec!["not restarted. Restart with:".to_string()];
         lines.extend(running.iter().map(|u| format!("  {}", u.restart_command())));
         return Ok(lines.join("\n"));
@@ -206,6 +207,22 @@ mod tests {
         assert_eq!(
             out,
             "not restarted. Restart with:\n  systemctl --user restart mynd\n  systemctl --user restart mynd-matrix"
+        );
+    }
+
+    #[test]
+    fn unreadable_restart_prompt_counts_as_declined() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[unit("mynd")],
+            |_, _| Err(anyhow::anyhow!("stdin closed")),
+            |_| panic!("declined"),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "not restarted. Restart with:\n  systemctl --user restart mynd"
         );
     }
 
