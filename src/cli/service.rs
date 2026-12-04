@@ -85,12 +85,17 @@ pub fn cmd_service_status() -> Result<()> {
 }
 
 pub fn cmd_service_restart() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        println!("{}", service_restart_macos(run_argv)?);
+        Ok(())
+    }
     #[cfg(target_os = "linux")]
     {
         println!("{}", service_restart_linux(run_argv)?);
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     bail!("mynd service restart is only supported on Linux and macOS");
 }
 
@@ -719,6 +724,79 @@ mod service_restart_tests {
             "no mynd service is installed; run `mynd service install`"
         );
     }
+
+    /// Runs `service_restart_macos` against fake plists for `installed` under
+    /// a temp HOME, recording each argv (temp dir shown as `~`) and failing
+    /// those `fail` matches.
+    #[cfg(target_os = "macos")]
+    fn restart_macos(
+        installed: &[&str],
+        fail: impl Fn(&[&str]) -> bool,
+    ) -> (Result<String>, Vec<String>) {
+        let _lock = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_string_lossy().into_owned();
+        let old = std::env::var_os("HOME");
+        // SAFETY: test-only env mutation; serialised by the env lock.
+        unsafe { std::env::set_var("HOME", dir.path()) };
+        for label in installed {
+            let path = launch_agent_path(label);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut calls = Vec::new();
+        let result = service_restart_macos(|argv| {
+            calls.push(argv.join(" ").replace(&home, "~"));
+            if fail(argv) {
+                bail!("boom");
+            }
+            Ok(())
+        });
+        // SAFETY: as above.
+        unsafe {
+            match old {
+                Some(v) => std::env::set_var("HOME", v),
+                None => std::env::remove_var("HOME"),
+            }
+        }
+        (result, calls)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restart_unloads_and_loads_each_installed_agent() {
+        let (result, calls) =
+            restart_macos(&["dev.oxhive.mynd-discord", "dev.oxhive.mynd"], |_| false);
+        assert_eq!(
+            calls,
+            [
+                "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
+                "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
+                "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
+                "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
+            ]
+        );
+        assert_eq!(
+            result.unwrap(),
+            "Restarted dev.oxhive.mynd.\nRestarted dev.oxhive.mynd-discord."
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_agent_that_is_not_loaded_still_gets_loaded() {
+        let (result, calls) = restart_macos(&["dev.oxhive.mynd"], |argv| argv[1] == "unload");
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert_eq!(result.unwrap(), "Restarted dev.oxhive.mynd.");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nothing_installed_runs_nothing_on_macos() {
+        let (result, calls) = restart_macos(&[], |_| true);
+        assert!(calls.is_empty(), "{calls:?}");
+        assert_eq!(result.unwrap_err().to_string(), NO_SERVICE_INSTALLED);
+    }
 }
 
 // ── macOS / launchd ───────────────────────────────────────────────────────────
@@ -987,6 +1065,30 @@ fn service_uninstall_macos() -> Result<String> {
         service_uninstall_unit_macos(DISCORD_LAUNCH_AGENT_LABEL)?,
     ];
     Ok(messages.join("\n"))
+}
+
+/// `mynd service restart`: launchd has no daemon-reload and re-reads a plist
+/// only on load, so each installed agent is unloaded and loaded again, as
+/// install does on reinstall.
+#[cfg(target_os = "macos")]
+fn service_restart_macos(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<String> {
+    let installed: Vec<&'static str> = [
+        LAUNCH_AGENT_LABEL,
+        MATRIX_LAUNCH_AGENT_LABEL,
+        DISCORD_LAUNCH_AGENT_LABEL,
+    ]
+    .into_iter()
+    .filter(|label| launch_agent_path(label).exists())
+    .collect();
+    if installed.is_empty() {
+        bail!("{NO_SERVICE_INSTALLED}");
+    }
+    restart_each(&installed, Vec::new(), |label| {
+        let plist = launch_agent_path(label).to_string_lossy().into_owned();
+        // An agent that is not loaded fails to unload; load it anyway.
+        let _ = run(&["launchctl", "unload", &plist]);
+        run(&["launchctl", "load", "-w", &plist])
+    })
 }
 
 #[cfg(target_os = "macos")]
