@@ -3,7 +3,11 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [
+    // Stringified static markup goes in through innerHTML, where the CSP's style-src 'self' blocks its style attributes.
+    vue({ template: { compilerOptions: { hoistStatic: false } } }),
+    tailwindcss(),
+  ],
   server: {
     port: 5173,
     proxy: { '/api': 'http://localhost:3456' },

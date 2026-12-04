@@ -10,12 +10,6 @@ const memories = useMemoriesStore()
 
 const MEM_LINK_RE = /^(?:(parent|child|sibling):)?(mem_[0-9a-f]{32})$/
 
-const RELATIONSHIP_LINK_COLORS = {
-  parent: '#4d9bff',
-  child: '#ff7a45',
-  sibling: '#c084fc',
-}
-
 const md = new Marked({ breaks: true })
 md.use({
   renderer: {
@@ -26,8 +20,7 @@ md.use({
         const id = match[2]
         const exists = memories.all.some(m => m.id === id)
         if (exists) {
-          const color = RELATIONSHIP_LINK_COLORS[kind]
-          return `<a class="hm-mem-link" href="#" data-mem-id="${id}" style="color:${color}">${token.text}</a>`
+          return `<a class="hm-mem-link hm-mem-link--${kind}" href="#" data-mem-id="${id}">${token.text}</a>`
         }
         return `<span class="hm-mem-link hm-mem-link--dead" title="Memory not found">${token.text}</span>`
       }
@@ -37,7 +30,7 @@ md.use({
 })
 
 const html = computed(() =>
-  DOMPurify.sanitize(md.parse(props.text || ''), { ADD_ATTR: ['data-mem-id'] })
+  DOMPurify.sanitize(md.parse(props.text || ''), { ADD_ATTR: ['data-mem-id'], FORBID_ATTR: ['style'], FORBID_TAGS: ['style'] })
 )
 
 function onClick(e) {
@@ -114,6 +107,9 @@ function onClick(e) {
   border-bottom: 1px dotted currentColor;
   cursor: pointer;
 }
+.hm-markdown :deep(a.hm-mem-link--parent) { color: #4d9bff; }
+.hm-markdown :deep(a.hm-mem-link--child) { color: #ff7a45; }
+.hm-markdown :deep(a.hm-mem-link--sibling) { color: #c084fc; }
 .hm-markdown :deep(.hm-mem-link--dead) {
   color: var(--hm-text-tertiary);
   border-bottom: 1px dotted var(--hm-text-tertiary);
