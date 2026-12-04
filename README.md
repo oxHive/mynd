@@ -411,7 +411,7 @@ mynd data wipe [--yes]                        Permanently delete all memories, e
 mynd audit start / status / proposals / apply / reject / revise / end   Run a background memory audit and review its fixes
 
 mynd update [--json]                          Check GitHub releases for a newer version
-mynd upgrade [--yes]                          Upgrade in place (install-script installs; Homebrew/cargo get their command)
+mynd upgrade [--yes]                          Upgrade in place (install-script installs; Homebrew/cargo get their command), then offer to restart a running `mynd service`
 
 mynd analytics [--days N] [--limit N]         Tag/type/project counts, activity by day, recall sessions
 ```

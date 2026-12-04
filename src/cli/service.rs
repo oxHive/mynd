@@ -816,3 +816,146 @@ fn service_status_macos() -> Result<String> {
     ];
     Ok(messages.join("\n"))
 }
+
+// ── restart after `mynd upgrade` ──────────────────────────────────────────────
+
+/// A service unit `mynd service install` writes, with the command that
+/// restarts it, so `mynd upgrade` can offer to restart what is running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ServiceUnit {
+    pub name: &'static str,
+    pub restart_argv: Vec<String>,
+}
+
+impl ServiceUnit {
+    /// The restart command as one line, for the user to run by hand.
+    pub fn restart_command(&self) -> String {
+        self.restart_argv.join(" ")
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn service_unit(name: &'static str) -> ServiceUnit {
+    ServiceUnit {
+        name,
+        restart_argv: ["systemctl", "--user", "restart", name]
+            .map(String::from)
+            .to_vec(),
+    }
+}
+
+// `launchctl stop` acts in the caller's launchd session, the same one the
+// `launchctl list` check and install's `launchctl load` use, and the plist's
+// KeepAlive relaunches the agent on the new binary. `kickstart gui/<uid>/...`
+// would miss an agent loaded over SSH, which lands outside the gui domain.
+#[cfg(target_os = "macos")]
+fn service_unit(name: &'static str) -> ServiceUnit {
+    ServiceUnit {
+        name,
+        restart_argv: ["launchctl", "stop", name].map(String::from).to_vec(),
+    }
+}
+
+/// The service units that are installed and running, for `mynd upgrade` to
+/// offer a restart. The unit file is checked first, so systemctl/launchctl
+/// only run for units that are installed.
+pub(crate) fn running_service_units() -> Vec<ServiceUnit> {
+    #[cfg(target_os = "linux")]
+    {
+        [CURRENT_UNIT, CURRENT_MATRIX_UNIT, CURRENT_DISCORD_UNIT]
+            .into_iter()
+            .filter(|&unit| {
+                systemd_unit_path(unit).exists()
+                    && command_stdout(Command::new("systemctl").args(["--user", "is-active", unit]))
+                        .as_deref()
+                        == Some("active")
+            })
+            .map(service_unit)
+            .collect()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        [
+            LAUNCH_AGENT_LABEL,
+            MATRIX_LAUNCH_AGENT_LABEL,
+            DISCORD_LAUNCH_AGENT_LABEL,
+        ]
+        .into_iter()
+        .filter(|&label| {
+            launch_agent_path(label).exists()
+                && Command::new("launchctl")
+                    .args(["list", label])
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+        })
+        .map(service_unit)
+        .collect()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+/// Restarts one unit from `running_service_units` (`mynd upgrade`).
+pub(crate) fn restart_service_unit(unit: &ServiceUnit) -> Result<()> {
+    let (program, args) = unit
+        .restart_argv
+        .split_first()
+        .context("empty restart command")?;
+    run_ok(Command::new(program).args(args))
+}
+
+#[cfg(all(test, unix))]
+mod upgrade_restart_tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_unit_restarts_with_systemctl_user() {
+        let unit = service_unit("mynd");
+        assert_eq!(unit.name, "mynd");
+        assert_eq!(
+            unit.restart_argv,
+            ["systemctl", "--user", "restart", "mynd"]
+        );
+        assert_eq!(unit.restart_command(), "systemctl --user restart mynd");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn launch_agent_restarts_with_launchctl_stop() {
+        assert_eq!(
+            service_unit("dev.oxhive.mynd").restart_argv,
+            ["launchctl", "stop", "dev.oxhive.mynd"]
+        );
+    }
+
+    // On a machine with a real, active `mynd` user unit this fails if the
+    // unit-file check is skipped; on CI there is no user bus either way.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_unit_files_means_no_running_units() {
+        let _lock = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: test-only env mutation; serialised by the env lock.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
+        let running = running_service_units();
+        // SAFETY: as above.
+        unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
+        assert!(running.is_empty(), "{running:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restart_service_unit_runs_the_argv_and_reports_failure() {
+        let unit = |argv: &[&str]| ServiceUnit {
+            name: "mynd",
+            restart_argv: argv.iter().map(|s| s.to_string()).collect(),
+        };
+        restart_service_unit(&unit(&["true"])).unwrap();
+        let err = restart_service_unit(&unit(&["sh", "-c", "echo boom >&2; exit 1"])).unwrap_err();
+        assert!(format!("{err:#}").contains("boom"), "{err:#}");
+        assert!(restart_service_unit(&unit(&[])).is_err());
+    }
+}
