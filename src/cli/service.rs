@@ -844,18 +844,15 @@ fn service_unit(name: &'static str) -> ServiceUnit {
     }
 }
 
+// `launchctl stop` acts in the caller's launchd session, the same one the
+// `launchctl list` check and install's `launchctl load` use, and the plist's
+// KeepAlive relaunches the agent on the new binary. `kickstart gui/<uid>/...`
+// would miss an agent loaded over SSH, which lands outside the gui domain.
 #[cfg(target_os = "macos")]
 fn service_unit(name: &'static str) -> ServiceUnit {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    let uid = unsafe { libc::getuid() };
     ServiceUnit {
         name,
-        restart_argv: vec![
-            "launchctl".into(),
-            "kickstart".into(),
-            "-k".into(),
-            format!("gui/{uid}/{name}"),
-        ],
+        restart_argv: ["launchctl", "stop", name].map(String::from).to_vec(),
     }
 }
 
@@ -927,17 +924,10 @@ mod upgrade_restart_tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn launch_agent_restarts_with_kickstart() {
-        // SAFETY: getuid has no preconditions and cannot fail.
-        let uid = unsafe { libc::getuid() };
+    fn launch_agent_restarts_with_launchctl_stop() {
         assert_eq!(
             service_unit("dev.oxhive.mynd").restart_argv,
-            [
-                "launchctl",
-                "kickstart",
-                "-k",
-                format!("gui/{uid}/dev.oxhive.mynd").as_str()
-            ]
+            ["launchctl", "stop", "dev.oxhive.mynd"]
         );
     }
 
