@@ -317,6 +317,7 @@ On macOS, logs are written to `~/Library/Logs/mynd.log`.
 ```sh
 mynd service status    # check if running
 mynd service uninstall # stop and remove
+mynd service restart   # reload unit files and restart
 ```
 
 `mynd init` needs no project file. The project is the folder name of the repo root (the main checkout for a git worktree, the worktree itself for a bare repo), or of the nearest directory that has a `.mynd.toml`. It creates the project's root memory (`<name> root`) in the database. It also writes:
@@ -365,6 +366,7 @@ mynd mcp install windsurf    Register with Windsurf
 mynd service install         Install and enable as a background service
 mynd service uninstall       Stop and remove the background service
 mynd service status          Show background service status
+mynd service restart         Reload the unit files and restart the background service
 mynd matrix login            Log into a Matrix account (once); session saved to OS keyring
 mynd matrix run               Run the Matrix bot daemon
 mynd matrix status            Show Matrix bot login/sync/session state

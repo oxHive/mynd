@@ -31,6 +31,7 @@ fn main() -> Result<()> {
             } => cli::cmd_service_install(dashboard, matrix, hive, discord, no_linger),
             ServiceAction::Uninstall => cli::cmd_service_uninstall(),
             ServiceAction::Status => cli::cmd_service_status(),
+            ServiceAction::Restart => cli::cmd_service_restart(),
         },
         Some(Command::Matrix { action }) => match action {
             cli::MatrixAction::Login => cli::cmd_matrix_login(),
