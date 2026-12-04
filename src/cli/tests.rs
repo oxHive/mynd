@@ -2965,11 +2965,12 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
     }
     let mut prompts = Vec::new();
     let mut restarted = Vec::new();
+    // `--yes`: both prompts must receive it; the fake confirm answers with it.
     let result = self_update::cmd_upgrade_with(
-        false,
-        |p, _| {
-            prompts.push(p.to_string());
-            Ok(true)
+        true,
+        |p, yes| {
+            prompts.push((p.to_string(), yes));
+            Ok(yes)
         },
         || {
             vec![service::ServiceUnit {
@@ -2989,8 +2990,9 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
     }
     result.unwrap();
     assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert!(prompts.iter().all(|(_, yes)| *yes), "{prompts:?}");
     assert_eq!(
-        prompts[1],
+        prompts[1].0,
         "mynd is running as a background service (mynd).\nRestart it now to run v99.0.0?"
     );
     assert_eq!(restarted, ["mynd"]);

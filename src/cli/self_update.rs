@@ -38,7 +38,7 @@ pub fn cmd_update(json: bool) -> Result<()> {
 
 /// `mynd upgrade`: replace this binary with the latest release by re-running
 /// the install script, then offer to restart a running background service.
-/// Only for script installs — Homebrew and cargo own their binaries, so for
+/// Only for script installs: Homebrew and cargo own their binaries, so for
 /// those this prints the right command instead.
 pub fn cmd_upgrade(yes: bool) -> Result<()> {
     cmd_upgrade_with(yes, confirm, running_service_units, restart_service_unit)
