@@ -436,7 +436,7 @@ pub fn home_dir() -> PathBuf {
 
 /// The project directory for `start`: the nearest ancestor with a
 /// `.mynd.toml`, else the enclosing git repo (a linked worktree maps to its
-/// main checkout), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
+/// main checkout's project), else `start`. A `.git` or `.mynd.toml` in `home` (dotfiles
 /// repo, stray init) is ignored. `None` at `home` or `/`, which are never
 /// projects.
 pub fn resolve_project(start: &Path, home: &Path) -> Option<PathBuf> {
@@ -460,28 +460,42 @@ fn resolve_dir(start: &Path, home: &Path, map_worktree: bool) -> Option<PathBuf>
                 .ancestors()
                 .find(|d| *d != home.as_path() && d.join(".git").exists())?;
             // A worktree of the home repo (dotfiles) keeps itself: home is never a project.
-            let main = map_worktree.then(|| main_checkout(git_root));
-            Some(
-                main.filter(|m| *m != home)
-                    .unwrap_or_else(|| git_root.to_path_buf()),
-            )
+            let main = map_worktree
+                .then(|| main_checkout(git_root))
+                .filter(|m| *m != home);
+            Some(match main {
+                // Same project as the main checkout, which may sit under a `.mynd.toml`
+                // (a submodule inside its superproject).
+                Some(main) => discover_project_root(&main)
+                    .filter(|d| *d != home)
+                    .unwrap_or(main),
+                None => git_root.to_path_buf(),
+            })
         })
         .unwrap_or(start);
     (dir != home && dir.parent().is_some()).then_some(dir)
 }
 
 /// For a linked worktree (`.git` is a file pointing at `<main>/.git/worktrees/x`)
-/// the main checkout; otherwise `git_root` unchanged. The common dir's parent
-/// counts as the main checkout only when its own `.git` leads to that common
-/// dir: a bare repo's (`x.git`) parent is just the folder holding it, even
-/// when that folder is a checkout of another repo.
+/// the main checkout; otherwise `git_root` unchanged. The candidates are the
+/// folder the common dir's `core.worktree` names (a submodule's checkout),
+/// then the common dir's parent. One counts only when its own `.git` leads to
+/// that common dir: a bare repo's (`x.git`) parent is just the folder holding
+/// it, even when that folder is a checkout of another repo.
 fn main_checkout(git_root: &Path) -> PathBuf {
     let resolve = || -> Option<PathBuf> {
         let gitdir = git_dir_of(git_root)?;
         let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
         let common = gitdir.join(common.trim()).canonicalize().ok()?;
-        let main = common.parent()?;
-        (git_dir_of(main)?.canonicalize().ok()? == common).then(|| main.to_path_buf())
+        core_worktrees(&common)
+            .into_iter()
+            .filter_map(|p| p.canonicalize().ok())
+            .chain(common.parent().map(Path::to_path_buf))
+            .find(|main| {
+                git_dir_of(main)
+                    .and_then(|g| g.canonicalize().ok())
+                    .is_some_and(|g| g == common)
+            })
     };
     resolve().unwrap_or_else(|| git_root.to_path_buf())
 }
@@ -499,6 +513,41 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     }
     let text = std::fs::read_to_string(&dot_git).ok()?;
     Some(root.join(text.lines().next()?.strip_prefix("gitdir:")?.trim()))
+}
+
+/// The folders `core.worktree` names, resolved against `common` as git does.
+/// Git sets it for a submodule, whose checkout is not the common dir's
+/// parent. `config.worktree`'s value comes first: with
+/// `extensions.worktreeConfig` (which `git sparse-checkout` turns on) git reads
+/// it after `config`, so it wins; without, git ignores it, so `config`'s value
+/// stays a candidate.
+// shortcut: no escapes, inline comments, [include] or "[core] key = v" on one line; upgrade if a real core.worktree uses them.
+fn core_worktrees(common: &Path) -> Vec<PathBuf> {
+    let read = |file: &str| {
+        let text = std::fs::read_to_string(common.join(file)).ok()?;
+        let mut value = None;
+        let mut section = String::new();
+        for line in text.lines().map(str::trim) {
+            if let Some(name) = line.strip_prefix('[') {
+                section = name.trim_end_matches(']').trim().to_lowercase();
+            } else if section == "core"
+                && let Some((key, v)) = line.split_once('=')
+                && key.trim().eq_ignore_ascii_case("worktree")
+            {
+                let v = v.trim();
+                let v = v
+                    .strip_prefix('"')
+                    .and_then(|q| q.strip_suffix('"'))
+                    .unwrap_or(v);
+                value = Some(common.join(v));
+            }
+        }
+        value
+    };
+    ["config.worktree", "config"]
+        .into_iter()
+        .filter_map(read)
+        .collect()
 }
 
 pub fn project_name_for(dir: &Path) -> String {
@@ -2171,6 +2220,172 @@ mod tests {
         linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
         fs::write(holder.join(".git"), "gitdir: ../code/.git\n").unwrap();
         assert_eq!(resolve_project(&wt, &home), Some(wt));
+    }
+
+    #[test]
+    fn core_worktree_reads_the_value_git_writes_for_a_submodule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let common = tmp.path();
+        // Verbatim from `git submodule add` (git 2.56.1).
+        fs::write(
+            common.join("config"),
+            "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\
+             \tlogallrefupdates = true\n\tworktree = ../../../sub\n\
+             [remote \"origin\"]\n\turl = /x/lib\n",
+        )
+        .unwrap();
+        assert_eq!(core_worktrees(common), vec![common.join("../../../sub")]);
+    }
+
+    #[test]
+    fn core_worktrees_is_empty_without_a_core_worktree_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let common = tmp.path();
+        assert!(core_worktrees(common).is_empty());
+        fs::write(
+            common.join("config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\tworktree = ../x\n",
+        )
+        .unwrap();
+        assert!(core_worktrees(common).is_empty());
+    }
+
+    #[test]
+    fn core_worktrees_puts_config_worktree_before_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let common = tmp.path();
+        // Where `git sparse-checkout set` moves it (extensions.worktreeConfig).
+        fs::write(
+            common.join("config"),
+            "[core]\n\tbare = false\n[extensions]\n\tworktreeConfig = true\n",
+        )
+        .unwrap();
+        fs::write(
+            common.join("config.worktree"),
+            "[core]\n\tworktree = ../../../sp\n",
+        )
+        .unwrap();
+        assert_eq!(core_worktrees(common), vec![common.join("../../../sp")]);
+        fs::write(common.join("config"), "[core]\n\tworktree = ../old\n").unwrap();
+        assert_eq!(
+            core_worktrees(common),
+            vec![common.join("../../../sp"), common.join("../old")]
+        );
+    }
+
+    #[test]
+    fn core_worktrees_follows_git_config_syntax() {
+        let tmp = tempfile::tempdir().unwrap();
+        let common = tmp.path();
+        let read = |config: &str| {
+            fs::write(common.join("config"), config).unwrap();
+            core_worktrees(common)
+        };
+        assert_eq!(
+            read(
+                "[Core]\n# worktree = ../hash\n; worktree = ../semi\n\tWorkTree = ../first\n\tworktree = ../last\n"
+            ),
+            vec![common.join("../last")]
+        );
+        assert_eq!(
+            read("[core]\n\tworktree = \"../with space\"\n"),
+            vec![common.join("../with space")]
+        );
+        assert_eq!(
+            read("[core]\n\tworktree = /abs/sub\n"),
+            vec![PathBuf::from("/abs/sub")]
+        );
+    }
+
+    /// A submodule: `common` holds a config with `core.worktree`, and
+    /// `checkout`'s `.git` file points at `common`.
+    fn submodule(checkout: &Path, common: &Path, core_worktree: &str) {
+        fs::create_dir_all(common).unwrap();
+        fs::write(
+            common.join("config"),
+            format!("[core]\n\tbare = false\n\tworktree = {core_worktree}\n"),
+        )
+        .unwrap();
+        fs::create_dir_all(checkout).unwrap();
+        fs::write(
+            checkout.join(".git"),
+            format!("gitdir: {}\n", common.display()),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn resolve_project_maps_a_submodule_worktree_to_the_submodule_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let sup = home.join("super");
+        let common = sup.join(".git").join("modules").join("sub");
+        submodule(&sup.join("sub"), &common, "../../../sub");
+        let gitdir = common.join("worktrees").join("sub-wt");
+        let wt = home.join("sub-wt");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        assert_eq!(resolve_project(&wt, &home), Some(sup.join("sub")));
+        assert_eq!(
+            resolve_project(&sup.join("sub"), &home),
+            Some(sup.join("sub"))
+        );
+        // A stale config.worktree (extensions.worktreeConfig since unset) is skipped.
+        fs::write(
+            common.join("config.worktree"),
+            "[core]\n\tworktree = ../../../gone\n",
+        )
+        .unwrap();
+        assert_eq!(resolve_project(&wt, &home), Some(sup.join("sub")));
+        // A `.mynd.toml` in the superproject claims the checkout and its worktree.
+        fs::write(sup.join(".mynd.toml"), "").unwrap();
+        assert_eq!(resolve_project(&sup.join("sub"), &home), Some(sup.clone()));
+        assert_eq!(resolve_project(&wt, &home), Some(sup));
+    }
+
+    #[test]
+    fn resolve_project_maps_a_nested_submodule_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let top = home.join("top");
+        let common = top.join(".git/modules/lib/modules/inner");
+        submodule(&top.join("lib/inner"), &common, "../../../../../lib/inner");
+        let gitdir = common.join("worktrees").join("inner-wt");
+        let wt = home.join("inner-wt");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        assert_eq!(resolve_project(&wt, &home), Some(top.join("lib/inner")));
+    }
+
+    #[test]
+    fn resolve_project_falls_back_when_core_worktree_does_not_lead_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let linked = |common: &Path, worktree: &str, wt: &Path| {
+            fs::write(
+                common.join("config"),
+                format!("[core]\n\tworktree = {worktree}\n"),
+            )
+            .unwrap();
+            let gitdir = common.join("worktrees").join("w");
+            linked_worktree(wt, &gitdir.display().to_string(), &gitdir, "../..");
+        };
+        // A bare repo whose core.worktree names another repo's checkout.
+        fs::create_dir_all(home.join("other").join(".git")).unwrap();
+        fs::create_dir_all(home.join("x.git")).unwrap();
+        let wt = home.join("x-main");
+        linked(&home.join("x.git"), "../other", &wt);
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
+        // A bare repo whose core.worktree folder is gone.
+        fs::create_dir_all(home.join("y.git")).unwrap();
+        let wt = home.join("y-main");
+        linked(&home.join("y.git"), "../gone", &wt);
+        assert_eq!(resolve_project(&wt, &home), Some(wt));
+        // A normal repo with a stray core.worktree still maps to its checkout.
+        let app = home.join("app");
+        fs::create_dir_all(app.join(".git")).unwrap();
+        fs::create_dir_all(app.join("elsewhere")).unwrap();
+        let wt = home.join("app-feat");
+        linked(&app.join(".git"), "../elsewhere", &wt);
+        assert_eq!(resolve_project(&wt, &home), Some(app));
     }
 
     #[test]
