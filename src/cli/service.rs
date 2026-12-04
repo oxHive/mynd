@@ -728,7 +728,6 @@ mod service_restart_tests {
     /// Runs `service_restart_macos` against fake plists for `installed` under
     /// a temp HOME, recording each argv (temp dir shown as `~`) and failing
     /// those `fail` matches.
-    #[cfg(target_os = "macos")]
     fn restart_macos(
         installed: &[&str],
         fail: impl Fn(&[&str]) -> bool,
@@ -762,7 +761,6 @@ mod service_restart_tests {
         (result, calls)
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn restart_unloads_and_loads_each_installed_agent() {
         let (result, calls) =
@@ -772,8 +770,10 @@ mod service_restart_tests {
             [
                 "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
                 "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
+                "launchctl list dev.oxhive.mynd",
                 "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
                 "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
+                "launchctl list dev.oxhive.mynd-discord",
             ]
         );
         assert_eq!(
@@ -782,15 +782,35 @@ mod service_restart_tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn an_agent_that_is_not_loaded_still_gets_loaded() {
         let (result, calls) = restart_macos(&["dev.oxhive.mynd"], |argv| argv[1] == "unload");
-        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert_eq!(calls.len(), 3, "{calls:?}");
         assert_eq!(result.unwrap(), "Restarted dev.oxhive.mynd.");
     }
 
-    #[cfg(target_os = "macos")]
+    // Legacy `launchctl load` exits 0 even when it refuses the plist, so only
+    // `launchctl list` failing afterwards shows the agent did not load.
+    #[test]
+    fn a_plist_that_does_not_load_is_reported() {
+        let (result, calls) =
+            restart_macos(&["dev.oxhive.mynd", "dev.oxhive.mynd-matrix"], |argv| {
+                argv == ["launchctl", "list", "dev.oxhive.mynd"]
+            });
+        assert_eq!(calls.len(), 6, "{calls:?}");
+        let err = format!("{:#}", result.unwrap_err());
+        assert!(
+            err.starts_with("could not restart dev.oxhive.mynd\n"),
+            "{err}"
+        );
+        assert!(
+            err.contains("Could not restart dev.oxhive.mynd: the plist did not load; check it with `plutil -lint "),
+            "{err}"
+        );
+        assert!(err.contains("dev.oxhive.mynd.plist`: boom"), "{err}");
+        assert!(err.ends_with("Restarted dev.oxhive.mynd-matrix."), "{err}");
+    }
+
     #[test]
     fn nothing_installed_runs_nothing_on_macos() {
         let (result, calls) = restart_macos(&[], |_| true);
@@ -802,10 +822,10 @@ mod service_restart_tests {
 // ── macOS / launchd ───────────────────────────────────────────────────────────
 
 // Reverse-DNS of the domain oxHive controls (oxhive.dev).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const MATRIX_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-matrix";
 
 /// Labels written by older builds, torn down on install/uninstall so an
@@ -819,10 +839,10 @@ const LEGACY_LAUNCH_AGENT_LABELS: [&str; 4] = [
     "com.oxhive.mynd-matrix",
 ];
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const DISCORD_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-discord";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn launch_agent_path(label: &str) -> PathBuf {
     home_dir()
         .join("Library")
@@ -1070,7 +1090,7 @@ fn service_uninstall_macos() -> Result<String> {
 /// `mynd service restart`: launchd has no daemon-reload and re-reads a plist
 /// only on load, so each installed agent is unloaded and loaded again, as
 /// install does on reinstall.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn service_restart_macos(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<String> {
     let installed: Vec<&'static str> = [
         LAUNCH_AGENT_LABEL,
@@ -1085,9 +1105,13 @@ fn service_restart_macos(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<S
     }
     restart_each(&installed, Vec::new(), |label| {
         let plist = launch_agent_path(label).to_string_lossy().into_owned();
-        // An agent that is not loaded fails to unload; load it anyway.
+        // Legacy load/unload exit 0 even when they fail (launchctl(1)), so the
+        // unload result means nothing and `list` checks that the load took.
         let _ = run(&["launchctl", "unload", &plist]);
-        run(&["launchctl", "load", "-w", &plist])
+        run(&["launchctl", "load", "-w", &plist])?;
+        run(&["launchctl", "list", label]).with_context(|| {
+            format!("the plist did not load; check it with `plutil -lint {plist}`")
+        })
     })
 }
 
