@@ -12,18 +12,22 @@ test.describe('type scale (MYND-009)', () => {
     expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('14px')
   })
 
-  test('no view overflows horizontally at 1280px', async ({ page, api }) => {
+  test('no view content runs past the window at 1024px', async ({ page, api }) => {
+    await page.setViewportSize({ width: 1024, height: 800 })
     // Real content, so lists, cards and tag pills render at their new sizes.
     await createMemory(api, { title: 'Type scale check', tags: ['project:mynd', 'kind:decision'] })
     await page.goto('/#/memories')
-    await expect(page.getByText('Type scale check').first()).toBeVisible()
+    // Open it, so the detail pane renders too.
+    await page.getByRole('button', { name: /Type scale check/ }).first().click()
     for (const view of VIEWS) {
       await page.goto('/#/' + view)
-      const fits = await page.evaluate(() => {
-        const shell = document.querySelector('.hm-shell')
-        return shell.scrollWidth <= shell.clientWidth
-      })
-      expect(fits, `${view} fits 1280px`).toBe(true)
+      // `main` clips overflow, so measure each element against the window instead.
+      const past = await page.evaluate(() =>
+        [...document.querySelectorAll('main *')]
+          .map(el => ({ el, r: el.getBoundingClientRect() }))
+          .filter(({ el, r }) => r.width > 0 && r.right > window.innerWidth + 1 && !el.closest('canvas'))
+          .map(({ el, r }) => `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 3).join('.')} right=${Math.round(r.right)}`))
+      expect(past, `${view} at 1024px`).toEqual([])
     }
   })
 })

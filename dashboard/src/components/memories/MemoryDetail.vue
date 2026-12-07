@@ -237,7 +237,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <div class="flex flex-col h-full flex-1" style="background:var(--hm-bg-base)">
+  <!-- min-w-0: a long nowrap title must not push the pane past the window. -->
+  <div class="flex flex-col h-full min-w-0 flex-1" style="background:var(--hm-bg-base)">
 
     <!-- Empty state -->
     <EmptyState v-if="!memories.selected && !memories.creatingNew"
@@ -248,11 +249,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <!-- Toolbar -->
       <div class="flex items-center justify-between px-5 py-2.5"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <span class="flex items-center gap-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          {{ memories.creatingNew ? 'New memory (unsaved)' : memories.selected.id }}
+        <span class="flex min-w-0 items-center gap-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
+          <span class="truncate">{{ memories.creatingNew ? 'New memory (unsaved)' : memories.selected.id }}</span>
           <CopyIdButton v-if="!memories.creatingNew" :id="memories.selected.id" />
         </span>
-        <div v-if="memories.selected" class="flex gap-1">
+        <div v-if="memories.selected" class="flex shrink-0 gap-1">
           <button v-if="!memories.creatingNew" class="hm-btn hm-btn-ghost hm-btn-sm" title="View in graph" @click="openInGraph">
             <PhShareNetwork :size="14" /> Go to graph
           </button>
