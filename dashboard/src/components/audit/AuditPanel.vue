@@ -77,14 +77,14 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
 
     <div class="flex items-center justify-between px-4"
       style="height:52px; border-bottom:0.5px solid var(--hm-border-subtle)">
-      <span style="font-size:13px; font-weight:500; color:var(--hm-text-primary)">Audit</span>
+      <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Audit</span>
       <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close" @click="audit.closePanel()">
         <PhX :size="14" weight="bold" />
       </button>
     </div>
 
     <div class="px-4 py-2 flex items-center gap-1.5" style="border-bottom:0.5px solid var(--hm-border-subtle)">
-      <select v-model="audit.project" class="hm-input" style="height:26px; font-size:12px">
+      <select v-model="audit.project" class="hm-input" style="height:26px; font-size:var(--fs-caption)">
         <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
       </select>
       <button v-if="!audit.active" class="hm-btn hm-btn-primary hm-btn-sm" :disabled="!audit.project"
@@ -93,34 +93,34 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
     </div>
 
     <div v-if="audit.error" class="px-4 py-2"
-      style="font-size:11px; color:var(--hm-warning); background:var(--hm-warning-bg)">
+      style="font-size:var(--fs-micro); color:var(--hm-warning); background:var(--hm-warning-bg)">
       {{ audit.error }}
     </div>
 
     <div v-if="audit.phase === 'auditing'" class="px-4 py-3 flex items-center gap-2"
-      style="font-size:13px; font-weight:600; color:var(--hm-text-primary)">
+      style="font-size:var(--fs-ui); font-weight:600; color:var(--hm-text-primary)">
       <span class="hm-skeleton" style="display:inline-block; width:10px; height:10px; border-radius:50%"></span>
       Agent is auditing {{ audit.project }}…
-      <span class="font-mono" style="margin-left:auto; font-weight:500; font-size:11px; color:var(--hm-text-tertiary)">
+      <span class="font-mono" style="margin-left:auto; font-weight:500; font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
         {{ elapsedSeconds }}s
       </span>
     </div>
 
     <div class="flex-1 overflow-y-auto">
       <p v-if="!visible.length && audit.phase !== 'auditing'" class="px-4 py-3"
-        style="font-size:12px; color:var(--hm-text-tertiary)">
+        style="font-size:var(--fs-caption); color:var(--hm-text-tertiary)">
         No pending fixes for {{ audit.project || 'this project' }}.
       </p>
 
       <div v-for="p in visible" :key="p.id" class="px-4 py-3"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <p class="flex items-center gap-1.5" style="font-size:12px; color:var(--hm-text-primary)">
-          <span class="font-mono rounded-sm px-1" style="font-size:9px; background:var(--hm-bg-elevated); color:var(--hm-text-secondary)">{{ p.kind }}</span>
+        <p class="flex items-center gap-1.5" style="font-size:var(--fs-caption); color:var(--hm-text-primary)">
+          <span class="font-mono rounded-sm px-1" style="font-size:var(--fs-micro); background:var(--hm-bg-elevated); color:var(--hm-text-secondary)">{{ p.kind }}</span>
           {{ p.summary }}
         </p>
-        <p class="mt-1" style="font-size:11px; color:var(--hm-text-secondary)">{{ p.reason }}</p>
+        <p class="mt-1" style="font-size:var(--fs-micro); color:var(--hm-text-secondary)">{{ p.reason }}</p>
 
-        <div v-if="expanded === p.id" class="mt-2 flex flex-col gap-2" style="font-size:11px">
+        <div v-if="expanded === p.id" class="mt-2 flex flex-col gap-2" style="font-size:var(--fs-micro)">
           <div v-for="(op, i) in p.ops" :key="i" class="rounded-sm p-2" style="background:var(--hm-bg-base)">
             <template v-if="op.op === 'create'">
               <p style="color:var(--hm-success)">New: {{ op.title }}</p>
@@ -141,11 +141,11 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
         </div>
 
         <div v-if="rowState(p) === 'revising'" class="mt-2 flex items-center gap-1.5"
-          style="font-size:11px; color:var(--hm-warning)">
+          style="font-size:var(--fs-micro); color:var(--hm-warning)">
           <span class="hm-skeleton" style="display:inline-block; width:8px; height:8px; border-radius:50%"></span>
           revising…
         </div>
-        <div v-else-if="rowState(p) === 'queued'" class="mt-2" style="font-size:11px; color:var(--hm-text-tertiary)">
+        <div v-else-if="rowState(p) === 'queued'" class="mt-2" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
           queued
         </div>
         <div v-else class="mt-2 flex gap-1.5">
@@ -162,17 +162,17 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
       </div>
 
       <template v-if="legacyRows.length">
-        <p class="px-4 pt-4 pb-1 font-mono" style="font-size:10px; color:var(--hm-text-tertiary)">
+        <p class="px-4 pt-4 pb-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
           Earlier connection suggestions
         </p>
         <div v-for="edge in legacyRows" :key="edge.id" class="px-4 py-3"
           style="border-bottom:0.5px solid var(--hm-border-subtle)">
-          <p style="font-size:12px; color:var(--hm-text-primary)">
+          <p style="font-size:var(--fs-caption); color:var(--hm-text-primary)">
             {{ edge.sourceTitle }}
-            <span class="font-mono" style="font-size:10px; color:var(--hm-warning)">--[{{ edge.relationship }}]--></span>
+            <span class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-warning)">--[{{ edge.relationship }}]--></span>
             {{ edge.targetTitle }}
           </p>
-          <p v-if="edge.reason" class="mt-1" style="font-size:11px; color:var(--hm-text-secondary)">{{ edge.reason }}</p>
+          <p v-if="edge.reason" class="mt-1" style="font-size:var(--fs-micro); color:var(--hm-text-secondary)">{{ edge.reason }}</p>
           <div class="mt-2 flex gap-1.5">
             <button class="hm-btn hm-btn-primary hm-btn-sm" @click="graph.resolveEdge(edge.id, 'active')">Approve</button>
             <button class="hm-btn hm-btn-default hm-btn-sm" @click="graph.resolveEdge(edge.id, 'rejected')">Reject</button>

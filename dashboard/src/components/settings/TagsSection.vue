@@ -61,7 +61,7 @@ const groupHead = 'flex items-baseline gap-2.5 px-0.5'
 </script>
 
 <template>
-  <p v-if="!tagSettings.loaded" class="text-[13px] text-fg-faint">Loading…</p>
+  <p v-if="!tagSettings.loaded" class="text-ui text-fg-faint">Loading…</p>
   <template v-else>
     <div v-if="pre.length" class="flex flex-col gap-2">
       <div :class="groupHead">
@@ -85,7 +85,7 @@ const groupHead = 'flex items-baseline gap-2.5 px-0.5'
             class="inline-flex items-center gap-0.5 rounded-lg border bg-field px-2.5 transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-ring)]"
             :class="taken ? 'border-danger' : 'border-field-line'"
           >
-            <input v-model="newName" placeholder="new-namespace" aria-label="New namespace name" class="w-[150px] border-0 bg-transparent py-[7px] font-headline text-[13px] text-fg outline-none" @keydown.enter="add" />
+            <input v-model="newName" placeholder="new-namespace" aria-label="New namespace name" class="w-[150px] border-0 bg-transparent py-[7px] font-headline text-ui text-fg outline-none" @keydown.enter="add" />
             <span class="font-headline text-fg-faint">:*</span>
           </div>
           <button type="button" class="hm-btn hm-btn-default hm-btn-sm" :disabled="!slug || taken" @click="add">
@@ -97,8 +97,8 @@ const groupHead = 'flex items-baseline gap-2.5 px-0.5'
     </div>
 
     <div class="sticky bottom-0 flex items-center justify-end gap-2.5 bg-bg py-3">
-      <span v-if="error" class="mr-auto text-[12.5px] text-danger">{{ error }}</span>
-      <span v-else class="mr-auto text-[12.5px]" :class="tagSettings.isDirty ? 'font-bold text-gold' : 'text-fg-faint'">{{ tagSettings.isDirty ? 'Unsaved changes' : 'All changes saved' }}</span>
+      <span v-if="error" class="mr-auto text-caption text-danger">{{ error }}</span>
+      <span v-else class="mr-auto text-caption" :class="tagSettings.isDirty ? 'font-bold text-gold' : 'text-fg-faint'">{{ tagSettings.isDirty ? 'Unsaved changes' : 'All changes saved' }}</span>
       <button v-if="tagSettings.isDirty" type="button" class="hm-btn hm-btn-ghost" @click="discard">Discard</button>
       <button type="button" class="hm-btn hm-btn-primary" :disabled="saving || !tagSettings.isDirty" @click="save">
         {{ saving ? 'Saving…' : 'Save namespaces' }}

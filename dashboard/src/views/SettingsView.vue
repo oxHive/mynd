@@ -84,7 +84,7 @@ async function restart() {
   }
 }
 
-const navItem = 'flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left font-headline text-[13.5px] font-semibold transition-colors duration-150 [&_.material-symbols-outlined]:text-[19px]'
+const navItem = 'flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left font-headline text-ui font-semibold transition-colors duration-150 [&_.material-symbols-outlined]:text-[19px]'
 function itemCls(id) {
   const on = activeTab.value === id
   if (id === 'danger') return on ? 'border-line bg-card text-danger shadow-sm' : 'border-transparent text-danger hover:bg-danger-soft'
@@ -98,14 +98,14 @@ function itemCls(id) {
   <div class="flex min-w-0 flex-1 flex-col bg-bg">
     <header class="flex h-[60px] shrink-0 items-center gap-4 border-b border-line bg-panel px-6">
       <h1 class="m-0 font-headline text-xl font-bold tracking-[-0.03em] text-fg-strong">Settings</h1>
-      <span class="truncate text-[13px] text-fg-faint">Server, sync, and data management</span>
+      <span class="truncate text-ui text-fg-faint">Server, sync, and data management</span>
     </header>
 
     <div class="@container min-h-0 flex-1 overflow-y-auto">
       <div class="flex max-w-[1440px] flex-col gap-7 px-8 pb-[60px] pt-6">
         <ServerSection />
 
-        <div v-if="config.restartRequired || config.restarting" class="flex flex-wrap items-center gap-3 rounded-xl border border-gold-line bg-gold-soft px-[18px] py-3 text-[13px] text-fg">
+        <div v-if="config.restartRequired || config.restarting" class="flex flex-wrap items-center gap-3 rounded-xl border border-gold-line bg-gold-soft px-[18px] py-3 text-ui text-fg">
           <span class="material-symbols-outlined text-[19px]! text-gold" aria-hidden="true">restart_alt</span>
           <span class="mr-auto">{{ config.restarting ? 'Restarting Mynd…' : 'config.toml changed. Restart Mynd to apply it.' }}</span>
           <button type="button" class="hm-btn hm-btn-primary hm-btn-sm" :disabled="config.restarting" @click="restart">Restart now</button>
@@ -129,7 +129,7 @@ function itemCls(id) {
           <section :key="activeTab" class="flex min-w-0 animate-fade flex-col gap-3.5">
             <div>
               <h2 class="m-0 font-headline text-xl font-bold leading-[1.2] tracking-[-0.03em]" :class="activeTab === 'danger' ? 'text-danger' : 'text-fg-strong'">{{ pane[0] }}</h2>
-              <p class="mb-0 mt-1 text-[13px] text-fg-muted">{{ pane[1] }}</p>
+              <p class="mb-0 mt-1 text-ui text-fg-muted">{{ pane[1] }}</p>
             </div>
             <component :is="pane[2]" />
           </section>

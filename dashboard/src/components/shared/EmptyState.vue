@@ -10,7 +10,7 @@ defineProps({ message: String, hint: { type: String, default: '' } })
         fill="none" stroke="var(--hm-border-strong)" stroke-width="1" />
       <circle cx="8" cy="8" r="1.5" fill="var(--hm-border-strong)" />
     </svg>
-    <p style="font-size:13px; color:var(--hm-text-secondary)">{{ message }}</p>
-    <p v-if="hint" style="font-size:12px">{{ hint }}</p>
+    <p style="font-size:var(--fs-ui); color:var(--hm-text-secondary)">{{ message }}</p>
+    <p v-if="hint" style="font-size:var(--fs-caption)">{{ hint }}</p>
   </div>
 </template>

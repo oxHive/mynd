@@ -4,7 +4,7 @@ import { PhArrowRight } from '@phosphor-icons/vue'
 
 <template>
   <div class="flex items-center gap-5 px-4 shrink-0 font-mono"
-    style="height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:10px; color:var(--hm-text-tertiary)">
+    style="height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
     <span class="flex items-center gap-1.5">
       <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-personal)"></span>personal
     </span>

@@ -82,10 +82,10 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
     <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
       <div class="min-w-0">
-        <div class="font-headline text-[9.5px] font-semibold uppercase leading-none tracking-[0.2em] text-primary-dark">OxHive</div>
+        <div class="font-headline text-micro font-semibold uppercase leading-none tracking-[0.2em] text-primary-dark">OxHive</div>
         <div class="mt-1 font-headline text-xl font-extrabold leading-none tracking-[-0.035em] text-white">Mynd</div>
       </div>
-      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-[11px] font-medium leading-none tabular-nums text-side-muted">v{{ ui.serverInfo?.version || '—' }}</span>
+      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted">v{{ ui.serverInfo?.version || '—' }}</span>
     </div>
 
     <!-- Nav -->
@@ -105,7 +105,7 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
         <span>{{ it.label }}</span>
         <span
           v-if="navBadgeCount(it.id) > 0"
-          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-[11px] font-semibold tabular-nums text-side dark:bg-gold-dark"
+          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark"
         >{{ navBadgeCount(it.id) }}</span>
       </button>
     </nav>
@@ -119,7 +119,7 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
       @click="update.changelogOpen = true"
     >
       <span class="truncate">Update available</span>
-      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-[11px] font-semibold leading-none tabular-nums text-side dark:bg-gold-dark">v{{ update.latestVersion }}</span>
+      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark">v{{ update.latestVersion }}</span>
     </button>
 
     <!-- Status footer -->
@@ -129,11 +129,11 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
           class="h-[7px] w-[7px] shrink-0 rounded-full"
           :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
         ></span>
-        <span class="font-headline text-[13px] font-semibold text-side-fg">{{ connected ? 'Connected' : 'Disconnected' }}</span>
-        <span v-if="connected && syncStatusText" class="ml-auto text-[11px]" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
+        <span class="font-headline text-ui font-semibold text-side-fg">{{ connected ? 'Connected' : 'Disconnected' }}</span>
+        <span v-if="connected && syncStatusText" class="ml-auto text-micro" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
       </div>
-      <div class="ml-[15px] mt-1 font-headline text-[11.5px] tabular-nums text-side-muted">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-[11.5px]" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
+      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted">{{ serverAddress }}</div>
+      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
 
       <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border">
         <button
@@ -141,11 +141,11 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
           class="flex flex-col gap-1 bg-side px-2.5 py-[9px] text-left transition-colors duration-150 hover:bg-side-hover"
           @click="ui.requestActiveView('memories')"
         >
-          <span class="font-headline text-[9.5px] font-semibold uppercase leading-none tracking-[0.18em] text-side-muted">Memories</span>
+          <span class="font-headline text-micro font-semibold uppercase leading-none tracking-[0.18em] text-side-muted">Memories</span>
           <span class="font-headline text-lg font-bold leading-none tracking-[-0.02em] tabular-nums text-white">{{ memoryCount }}</span>
         </button>
         <div class="flex flex-col gap-1 bg-side px-2.5 py-[9px]">
-          <span class="font-headline text-[9.5px] font-semibold uppercase leading-none tracking-[0.18em] text-side-muted">Conflicts</span>
+          <span class="font-headline text-micro font-semibold uppercase leading-none tracking-[0.18em] text-side-muted">Conflicts</span>
           <span
             class="font-headline text-lg font-bold leading-none tracking-[-0.02em] tabular-nums"
             :class="conflictCount > 0 ? 'text-gold-dark' : 'text-white'"

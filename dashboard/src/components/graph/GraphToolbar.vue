@@ -106,7 +106,7 @@ function resetZoom() {
   border: none;
   background: transparent;
   outline: none;
-  font-size: var(--hm-text-base);
+  font-size: var(--fs-caption);
   font-family: var(--hm-font-sans);
   color: var(--hm-text-primary);
 }
@@ -130,7 +130,7 @@ function resetZoom() {
   background: transparent;
   padding: 5px 11px;
   border-radius: 5px;
-  font-size: var(--hm-text-sm);
+  font-size: var(--fs-micro);
   color: var(--hm-text-tertiary);
   cursor: pointer;
   transition: background 0.1s, color 0.1s;
@@ -176,7 +176,7 @@ function resetZoom() {
 }
 
 .zoom-group__label {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   color: var(--hm-text-tertiary);
   padding: 0 4px;
   min-width: 22px;

@@ -299,7 +299,8 @@ function drawClusterBox(ctx, name, members, hue, scale) {
   // Counter-scale the font against the camera zoom so the label stays a
   // roughly constant, readable size on screen as the user scrolls in/out,
   // instead of shrinking or growing along with everything else in world space.
-  const screenPx = 12
+  // Canvas can't read CSS variables: 11 is --fs-micro, written literally.
+  const screenPx = 11
   const worldPx = Math.min(32, screenPx / Math.max(scale, 0.05))
   ctx.font = `bold ${worldPx}px "Hanken Grotesk", sans-serif`
   ctx.textAlign = 'left'
@@ -469,7 +470,8 @@ function draw() {
       const label = nodeLabel(node)
       const text = truncateLabel(label.text, 20)
       const draftPrefix = label.isDraft ? '[DRAFT] ' : ''
-      ctx.font = '10px "Hanken Grotesk", sans-serif'
+      // Canvas can't read CSS variables: 11px is --fs-micro, written literally.
+      ctx.font = '11px "Hanken Grotesk", sans-serif'
       ctx.textAlign = 'left'
       const prefixWidth = draftPrefix ? ctx.measureText(draftPrefix).width : 0
       const textWidth = ctx.measureText(text).width

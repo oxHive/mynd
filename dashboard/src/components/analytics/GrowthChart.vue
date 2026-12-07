@@ -65,7 +65,7 @@ const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(ho
     <svg :width="w" :height="H" style="display:block; overflow:visible" @mousemove="onMove" @mouseleave="hover = null">
       <g v-for="f in gridFractions" :key="f">
         <line :x1="padL" :x2="padL + iw" :y1="yCum(maxCum * (1 - f))" :y2="yCum(maxCum * (1 - f))" stroke="var(--hm-border-default)" stroke-width="1" />
-        <text :x="padL - 8" :y="yCum(maxCum * (1 - f)) + 3.5" class="font-mono" style="font-size:9.5px" fill="var(--hm-text-tertiary)" text-anchor="end">{{ Math.round(maxCum * (1 - f)) }}</text>
+        <text :x="padL - 8" :y="yCum(maxCum * (1 - f)) + 3.5" class="font-mono" style="font-size:var(--fs-micro)" fill="var(--hm-text-tertiary)" text-anchor="end">{{ Math.round(maxCum * (1 - f)) }}</text>
       </g>
       <path v-if="areaPath" :d="areaPath" fill="color-mix(in srgb, var(--accent) 12%, transparent)" />
       <rect v-for="(b, i) in buckets" :key="'b' + i"
@@ -78,11 +78,11 @@ const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(ho
         <circle :cx="cx(hover)" :cy="yCum(hb.cum)" r="3.5" fill="var(--accent)" stroke="var(--hm-bg-elevated)" stroke-width="2" />
       </template>
       <template v-for="(b, i) in buckets" :key="'t' + i">
-        <text v-if="i % tickEvery === 0" :x="cx(i)" :y="H - 9" class="font-mono" style="font-size:9.5px" fill="var(--hm-text-tertiary)" text-anchor="middle">{{ tick(b) }}</text>
+        <text v-if="i % tickEvery === 0" :x="cx(i)" :y="H - 9" class="font-mono" style="font-size:var(--fs-micro)" fill="var(--hm-text-tertiary)" text-anchor="middle">{{ tick(b) }}</text>
       </template>
     </svg>
     <div v-if="hb" class="growth-tip" :style="{ left: tipLeft + 'px' }">
-      <div class="font-mono" style="font-size:10px; color:#7e8a8e; margin-bottom:4px; white-space:nowrap">{{ tipDate }}</div>
+      <div class="font-mono" style="font-size:var(--fs-micro); color:#7e8a8e; margin-bottom:4px; white-space:nowrap">{{ tipDate }}</div>
       <div class="growth-tip-row"><span class="sw" style="background:var(--accent)"></span>{{ hb.cum }} total</div>
       <div class="growth-tip-row"><span class="sw" style="background:var(--gold)"></span>{{ hb.count }} added</div>
     </div>
@@ -97,6 +97,6 @@ const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(ho
   padding: 7px 10px; pointer-events: none; z-index: 3;
   box-shadow: 0 10px 15px -3px rgba(11,15,16,.10), 0 4px 6px -2px rgba(11,15,16,.05);
 }
-.growth-tip-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #fff; white-space: nowrap; }
+.growth-tip-row { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: #fff; white-space: nowrap; }
 .sw { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; display: inline-block; }
 </style>

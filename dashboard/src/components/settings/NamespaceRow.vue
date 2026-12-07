@@ -62,7 +62,7 @@ const hint = computed(() => {
       <span class="ml-auto inline-flex items-center gap-2 whitespace-nowrap text-xs text-fg-muted">
         <template v-if="n">
           <span
-            class="hidden rounded border px-[7px] py-0.5 font-headline text-[10px] font-semibold uppercase tracking-[0.12em] @min-[520px]:inline"
+            class="hidden rounded border px-[7px] py-0.5 font-headline text-micro font-semibold uppercase tracking-[0.12em] @min-[520px]:inline"
             :class="mode === 'fixed' ? 'border-fg-strong bg-fg-strong text-card' : 'border-line-strong text-fg-muted'"
           >{{ mode === 'fixed' ? 'Fixed' : 'Suggested' }}</span>
           <span>{{ n + ' value' + (n === 1 ? '' : 's') }}</span>
@@ -75,12 +75,12 @@ const hint = computed(() => {
     <div v-if="open" class="flex animate-fade flex-col gap-[18px] px-[18px] pb-4 pt-1 @min-[520px]:pl-[38px]">
       <div class="flex flex-col gap-2">
         <div class="hm-label mb-0">Description</div>
-        <p v-if="ro" class="m-0 max-w-[62ch] text-pretty text-[13.5px] leading-[1.6] text-fg">{{ ns.description || 'No description.' }}</p>
+        <p v-if="ro" class="m-0 max-w-[62ch] text-pretty text-ui leading-[1.6] text-fg">{{ ns.description || 'No description.' }}</p>
         <textarea
           v-else
           v-model="ns.description"
           rows="2"
-          class="hm-input h-auto! min-h-[60px] resize-y py-[9px] text-[13.5px] leading-normal"
+          class="hm-input h-auto! min-h-[60px] resize-y py-[9px] text-ui leading-normal"
           placeholder="What does this namespace mean? Shown to AI agents and in this UI."
           aria-label="Description"
         ></textarea>
@@ -88,7 +88,7 @@ const hint = computed(() => {
 
       <div class="flex flex-col gap-2">
         <div class="hm-label mb-0">Color</div>
-        <div v-if="ro" class="flex items-center gap-2 text-[12.5px] text-fg-muted">
+        <div v-if="ro" class="flex items-center gap-2 text-caption text-fg-muted">
           <span class="h-2.5 w-2.5 rounded-circle" :style="{ background: ns.color }"></span><span class="font-headline">{{ ns.color }}</span>
         </div>
         <div v-else class="flex flex-wrap items-center gap-2">
@@ -108,13 +108,13 @@ const hint = computed(() => {
             v-model="ns.color"
             maxlength="9"
             aria-label="Hex color"
-            class="hm-input ml-1 h-auto! w-24 px-[9px] py-1.5 font-headline text-[12.5px]"
+            class="hm-input ml-1 h-auto! w-24 px-[9px] py-1.5 font-headline text-caption"
             :class="HEX_RE.test(ns.color) ? '' : 'border-danger!'"
           />
         </div>
       </div>
 
-      <label class="flex items-center gap-2.5 text-[13.5px] text-fg" :class="ro ? 'cursor-not-allowed' : 'cursor-pointer'">
+      <label class="flex items-center gap-2.5 text-ui text-fg" :class="ro ? 'cursor-not-allowed' : 'cursor-pointer'">
         <Switch v-model="ns.single_value" :disabled="ro" :label="`Only one ${name}:* tag per memory`" />
         <span>Only one <span class="font-headline">{{ name }}:*</span> tag per memory</span>
       </label>
@@ -148,7 +148,7 @@ const hint = computed(() => {
               @blur="addValue"
             />
           </div>
-          <span v-if="ro && !n" class="text-[12.5px] text-fg-faint">No predefined values</span>
+          <span v-if="ro && !n" class="text-caption text-fg-faint">No predefined values</span>
         </div>
         <div class="text-xs" :class="warn ? 'text-gold' : 'text-fg-faint'">{{ hint }}</div>
       </div>

@@ -132,7 +132,7 @@ function handleBlur() {
   <div class="relative">
     <div class="flex flex-wrap gap-1.5 p-2.5 rounded-md" style="border:0.5px solid var(--hm-border-subtle); min-height:40px">
       <TagChip v-for="tag in displayTags" :key="tag" :tag="tag" removable editable @remove="removeTag(tag)" @edit="handleEdit" />
-      <input class="hm-input" style="width:120px; height:22px; font-size:10px; padding:0 6px"
+      <input class="hm-input" style="width:120px; height:22px; font-size:var(--fs-micro); padding:0 6px"
         v-model="inputValue"
         placeholder="add tag…"
         @focus="showSuggestions = true"
@@ -141,13 +141,13 @@ function handleBlur() {
         @keydown.esc="showSuggestions = false"
         @blur="handleBlur" />
     </div>
-    <p v-if="rejectionError" class="mt-1" style="font-size:10px; color:var(--hm-danger)">{{ rejectionError }}</p>
+    <p v-if="rejectionError" class="mt-1" style="font-size:var(--fs-micro); color:var(--hm-danger)">{{ rejectionError }}</p>
     <div v-if="showSuggestions && suggestions.length"
       class="absolute left-0 mt-1 rounded-md py-1"
       style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); z-index:10; min-width:140px">
       <button v-for="s in suggestions" :key="s"
         class="block w-full text-left px-3 py-1.5 font-mono"
-        style="font-size:11px; color:var(--hm-text-secondary)"
+        style="font-size:var(--fs-micro); color:var(--hm-text-secondary)"
         @mousedown.prevent="selectSuggestion(s)">{{ s }}</button>
     </div>
     <ConfirmModal v-if="pendingReplace"

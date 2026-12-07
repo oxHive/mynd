@@ -14,9 +14,9 @@ const emit = defineEmits(['open'])
       <button class="text-left" :style="props.selectedId === props.node.id ? 'color:var(--hm-accent)' : 'color:var(--hm-text-primary)'"
         @click.prevent="emit('open', props.node.id)">
         {{ props.node.title }}
-        <span v-if="props.node.role" class="font-mono" style="font-size:10px; color:var(--hm-text-tertiary)">{{ props.node.role }}</span>
+        <span v-if="props.node.role" class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">{{ props.node.role }}</span>
       </button>
-      <span v-if="props.pointer" style="font-size:11px; color:var(--hm-text-secondary)">{{ props.pointer }}</span>
+      <span v-if="props.pointer" style="font-size:var(--fs-micro); color:var(--hm-text-secondary)">{{ props.pointer }}</span>
     </summary>
     <div class="pl-3" style="border-left:0.5px solid var(--hm-border-subtle)">
       <TreeBranch
@@ -31,6 +31,6 @@ const emit = defineEmits(['open'])
       @click="emit('open', props.node.id)">
       {{ props.node.title }}
     </button>
-    <span v-if="props.pointer" style="font-size:11px; color:var(--hm-text-secondary)">{{ props.pointer }}</span>
+    <span v-if="props.pointer" style="font-size:var(--fs-micro); color:var(--hm-text-secondary)">{{ props.pointer }}</span>
   </div>
 </template>

@@ -42,17 +42,17 @@ const pos = computed(() => {
     style="width:220px; background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); box-shadow:0 8px 24px rgba(0,0,0,0.3); z-index:10"
     :style="{ left: pos.left + 'px', top: pos.top + 'px' }">
     <div class="flex items-start justify-between gap-2 mb-1">
-      <span style="font-size:12px; font-weight:500; color:var(--hm-text-primary)">{{ node.title }}</span>
+      <span style="font-size:var(--fs-caption); font-weight:500; color:var(--hm-text-primary)">{{ node.title }}</span>
       <LayerBadge :layer="node.layer" />
     </div>
-    <div v-if="snippet" style="font-size:11px; line-height:1.5; color:var(--hm-text-secondary)">{{ snippet }}</div>
+    <div v-if="snippet" style="font-size:var(--fs-micro); line-height:1.5; color:var(--hm-text-secondary)">{{ snippet }}</div>
     <div class="flex items-center justify-between mt-2">
       <div class="flex flex-wrap gap-1">
         <span v-for="tag in (node.tags||[]).slice(0,3)" :key="tag"
           class="font-mono rounded-sm px-1 py-0.5"
-          style="font-size:9px; background:var(--hm-bg-elevated); color:var(--hm-text-tertiary)">{{ tag }}</span>
+          style="font-size:var(--fs-micro); background:var(--hm-bg-elevated); color:var(--hm-text-tertiary)">{{ tag }}</span>
       </div>
-      <span class="font-mono shrink-0" style="font-size:10px; color:var(--hm-text-tertiary)">
+      <span class="font-mono shrink-0" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
         {{ connectionCount }} connection{{ connectionCount === 1 ? '' : 's' }}
       </span>
     </div>

@@ -15,7 +15,7 @@ const styleFor = {
 
 <template>
   <span
-    class="inline-block rounded-sm px-2 py-0.5 text-[10px] font-mono"
+    class="inline-block rounded-sm px-2 py-0.5 text-micro font-mono"
     :style="styleFor[resolved]"
   >{{ resolved }}</span>
 </template>

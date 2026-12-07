@@ -52,7 +52,7 @@ async function flag(signal) {
 
       <div class="flex items-center justify-between px-5 py-2.5"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <span style="font-size:13px; font-weight:500; color:var(--hm-text-primary)">Memory</span>
+        <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Memory</span>
         <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close" @click="graph.selectedNodeId = null">
           <PhX :size="14" weight="bold" />
         </button>
@@ -64,16 +64,16 @@ async function flag(signal) {
           <TagChip v-if="node.tags?.[0]" :tag="node.tags[0]" />
         </div>
 
-        <div style="font-size:15px; font-weight:600; color:var(--hm-text-primary); line-height:1.3" class="mb-1.5">
+        <div style="font-size:var(--fs-lead); font-weight:600; color:var(--hm-text-primary); line-height:1.3" class="mb-1.5">
           {{ node.title }}
         </div>
 
         <div class="flex items-center gap-1 mb-3">
-          <span class="font-mono" style="font-size:10px; color:var(--hm-text-tertiary)">{{ node.id }}</span>
+          <span class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">{{ node.id }}</span>
           <CopyIdButton :id="node.id" />
         </div>
 
-        <p style="font-size:12px; color:var(--hm-text-secondary); line-height:1.55" class="mb-5">
+        <p style="font-size:var(--fs-caption); color:var(--hm-text-secondary); line-height:1.55" class="mb-5">
           {{ node.content?.slice(0, 260) }}{{ (node.content?.length || 0) > 260 ? '…' : '' }}
         </p>
 
@@ -129,7 +129,7 @@ async function flag(signal) {
   padding: 8px 10px;
   border-radius: 6px;
   border: 0.5px solid var(--hm-border-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
 }
@@ -141,7 +141,7 @@ async function flag(signal) {
 
 .conn-row__rel {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--fs-micro);
   color: var(--hm-text-tertiary);
   background: var(--hm-bg-elevated);
   border: 0.5px solid var(--hm-border-subtle);
@@ -176,7 +176,7 @@ async function flag(signal) {
   display: block;
   width: 100%;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--hm-text-secondary);
   background: none;
   border: none;

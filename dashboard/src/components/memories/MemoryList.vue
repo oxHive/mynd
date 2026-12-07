@@ -71,7 +71,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
           <PhPlus :size="13" weight="bold" />
           New
           <span v-if="memories.hasNewDraft" class="font-mono rounded-sm px-1"
-            style="font-size:9px; background:var(--hm-warning-bg); color:var(--hm-warning)">DRAFT</span>
+            style="font-size:var(--fs-micro); background:var(--hm-warning-bg); color:var(--hm-warning)">DRAFT</span>
         </button>
       </div>
       <div class="flex items-center flex-wrap gap-y-2 gap-x-2">
@@ -90,7 +90,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
         <FilterChip label="list" value="list" :active="view === 'list'" @select="view = $event" />
         <FilterChip label="tree" value="tree" :active="view === 'tree'" @select="view = $event" />
         <select v-if="view === 'tree' && projects.length" v-model="treeProject" class="hm-input"
-          style="height:24px; font-size:11px; width:auto">
+          style="height:24px; font-size:var(--fs-micro); width:auto">
           <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
         </select>
       </div>
@@ -99,7 +99,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
     <!-- List -->
     <div v-if="view === 'tree'" class="flex-1 overflow-y-auto">
       <MemoryTree v-if="treeProject" :project="treeProject" :layer="treeLayer" />
-      <div v-else class="p-6 text-center" style="font-size:12px; color:var(--hm-text-secondary)">
+      <div v-else class="p-6 text-center" style="font-size:var(--fs-caption); color:var(--hm-text-secondary)">
         No memory has a project tag yet.
       </div>
     </div>
@@ -116,7 +116,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
           @select="memories.select($event)"
         />
         <div v-if="!memories.filtered.length" class="p-6 text-center"
-          style="font-size:12px; color:var(--hm-text-secondary)">
+          style="font-size:var(--fs-caption); color:var(--hm-text-secondary)">
           No memories match your filter.
         </div>
       </template>
@@ -124,7 +124,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
 
     <!-- Footer -->
     <div class="px-4 flex items-center" style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
-      <span class="font-mono" style="font-size:11px; color:var(--hm-text-tertiary)">
+      <span class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
         <template v-if="memories.searchQuery || memories.layerFilter !== 'all' || memories.tagFilter">
           {{ memories.filtered.length }} of {{ memories.all.length }} memories
         </template>

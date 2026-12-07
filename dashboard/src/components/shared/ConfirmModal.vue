@@ -7,7 +7,7 @@ const emit = defineEmits(['confirm', 'cancel'])
 
 <template>
   <Modal :label="title" @close="emit('cancel')">
-    <h3 class="mb-2 font-headline text-[19px] font-bold tracking-[-0.025em] text-fg-strong">{{ title }}</h3>
+    <h3 class="mb-2 font-headline text-title font-bold tracking-[-0.025em] text-fg-strong">{{ title }}</h3>
     <p class="mb-5 mt-0 text-sm leading-[1.6] text-fg-muted">{{ body }}</p>
     <div class="flex justify-end gap-2.5">
       <button type="button" class="hm-btn hm-btn-default" @click="emit('cancel')">Cancel</button>

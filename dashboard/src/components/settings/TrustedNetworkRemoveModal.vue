@@ -35,19 +35,19 @@ async function handleRemove() {
 
 <template>
   <Modal label="Remove trusted network" :persistent="working" @close="emit('close')">
-    <h3 class="mb-2 font-headline text-[19px] font-bold tracking-[-0.025em] text-fg-strong">Remove trusted network</h3>
+    <h3 class="mb-2 font-headline text-title font-bold tracking-[-0.025em] text-fg-strong">Remove trusted network</h3>
     <p class="mb-5 mt-0 text-sm leading-[1.6] text-fg-muted">
       Hive sync will auto-pause whenever this device is on <strong>{{ network.label || expected }}</strong>.
     </p>
     <div class="flex flex-col gap-[7px] py-3">
-      <label for="confirm-network" class="font-headline text-[12.5px] font-semibold text-fg">
+      <label for="confirm-network" class="font-headline text-caption font-semibold text-fg">
         Type <span class="text-danger">{{ expected }}</span> to confirm:
       </label>
       <!-- Typed, not pasted: the point is to read the name. -->
       <input id="confirm-network" v-model="confirmText" class="hm-input font-headline" autocomplete="off" spellcheck="false" autofocus
         @paste.prevent @drop.prevent @keydown.enter="canConfirm && !working && handleRemove()" />
     </div>
-    <p v-if="error" class="mb-0 mt-2 text-[12.5px] text-danger">{{ error }}</p>
+    <p v-if="error" class="mb-0 mt-2 text-caption text-danger">{{ error }}</p>
     <div class="mt-5 flex justify-end gap-2.5">
       <button type="button" class="hm-btn hm-btn-default" :disabled="working" @click="emit('close')">Cancel</button>
       <button type="button" class="hm-btn hm-btn-danger" :disabled="!canConfirm || working" @click="handleRemove">
