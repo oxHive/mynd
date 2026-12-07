@@ -81,6 +81,7 @@
   --color-side-active: #1d2528;
   --color-side-card: #0f1517;
   --color-side-border: #1e2629;
+  --color-side-border-raised: #20292c; /* dark tooltips (MYND-008) */
   --color-side-border-strong: #5a676c; /* 3.3:1 on side, for selected states */
   --color-side-fg: #e7ecee;
   --color-side-muted: #9a9d9f;
@@ -264,15 +265,6 @@
 }
 
 .font-mono { font-variant-numeric: tabular-nums; }
-
-/* Range slider (Settings > Appearance). Fill width comes from --pct. */
-.range {
-  -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; margin: 0; outline: none; cursor: pointer;
-  background: linear-gradient(to right, var(--accent) var(--pct), var(--line-strong) var(--pct));
-}
-.range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--card); border: 2px solid var(--accent); box-shadow: 0 1px 2px rgba(11,15,16,.05); }
-.range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--card); border: 2px solid var(--accent); }
-.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-ring); }
 
 html, body, #app {
   height: 100%;
