@@ -3,8 +3,9 @@
 // Reads the source files directly, like theme.contrast.test.js.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const SRC = new URL('./', import.meta.url).pathname
+const SRC = fileURLToPath(new URL('./', import.meta.url))
 const STEPS = {
   micro: '0.6875rem',
   caption: '0.75rem',
@@ -45,7 +46,8 @@ function offScale(area) {
     for (const m of src.matchAll(/text-\[[0-9.]+px\](?!!)/g)) {
       if (!src.slice(Math.max(0, m.index - 30), m.index).endsWith('material-symbols-outlined]:')) report(m.index, m[0])
     }
-    for (const m of src.matchAll(/font-size:\s*[0-9.]+px/g)) {
+    // Up to the declaration's end, so `font-size:${a ? '12px' : '10px'}` counts too.
+    for (const m of src.matchAll(/font-size:[^;"\n]*?[0-9.]+px/g)) {
       const brace = src.lastIndexOf('{', m.index)
       const ruleLine = src.slice(src.lastIndexOf('\n', brace) + 1, brace)
       // A `{{` mustache is template, not a CSS rule, so it never exempts a size.

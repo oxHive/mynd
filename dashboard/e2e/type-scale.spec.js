@@ -21,6 +21,8 @@ test.describe('type scale (MYND-009)', () => {
     await page.getByRole('button', { name: /Type scale check/ }).first().click()
     for (const view of VIEWS) {
       await page.goto('/#/' + view)
+      // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
+      await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
       // `main` clips overflow, so measure each element against the window instead.
       const past = await page.evaluate(() =>
         [...document.querySelectorAll('main *')]

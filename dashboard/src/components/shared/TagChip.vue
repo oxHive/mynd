@@ -7,7 +7,7 @@ const props = defineProps({
   tag: String,
   removable: Boolean,
   editable: Boolean,
-  // 'sm' (default, 10px) for dense lists/filters; 'md' (12px) for standalone
+  // 'sm' (default, --fs-micro) for dense lists/filters; 'md' (--fs-caption) for standalone
   // previews like the namespace example chip in Settings > Tags.
   size: { type: String, default: 'sm' },
 })
@@ -52,7 +52,7 @@ function cancelEdit() {
       @blur="commitEdit" />
   </span>
   <span v-else class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 font-mono"
-    :style="`font-size:${size === 'md' ? '12px' : '10px'}; ${color
+    :style="`font-size:${size === 'md' ? 'var(--fs-caption)' : 'var(--fs-micro)'}; ${color
       ? `background:${color}22; color:${color}; border:0.5px solid ${color}55`
       : 'background:var(--hm-bg-elevated); color:var(--hm-text-tertiary); border:0.5px solid var(--hm-border-subtle)'}`"
     @dblclick="startEdit">
