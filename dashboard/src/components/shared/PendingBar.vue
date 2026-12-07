@@ -37,7 +37,7 @@ const edges = computed(() => graph.pendingEdges.length)
   background: none;
   border: none;
   padding: 0;
-  font-size: var(--hm-text-sm);
+  font-size: var(--fs-micro);
   color: var(--hm-text-secondary);
   cursor: pointer;
 }
