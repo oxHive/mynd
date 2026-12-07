@@ -84,6 +84,21 @@ pub fn cmd_service_status() -> Result<()> {
     bail!("mynd service status is only supported on Linux and macOS");
 }
 
+pub fn cmd_service_restart() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        println!("{}", service_restart_macos(run_argv)?);
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        println!("{}", service_restart_linux(run_argv)?);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    bail!("mynd service restart is only supported on Linux and macOS");
+}
+
 // ── shared helpers ──────────────────────────────────────────────────────────
 
 /// Runs `cmd`, hard-failing with its stderr on a non-zero exit — ported from
@@ -109,6 +124,44 @@ fn command_stdout(cmd: &mut Command) -> Option<String> {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())?;
     (!text.is_empty()).then_some(text)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const NO_SERVICE_INSTALLED: &str = "no mynd service is installed; run `mynd service install`";
+
+/// The real command runner for `mynd service restart`; tests pass a fake.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn run_argv(argv: &[&str]) -> Result<()> {
+    run_ok(Command::new(argv[0]).args(&argv[1..]))
+}
+
+/// Restarts each unit with `restart`, carrying on past a failure. `report`
+/// holds the lines so far; any failure turns the whole report into an error
+/// so the command exits non-zero.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn restart_each(
+    units: &[&'static str],
+    mut report: Vec<String>,
+    mut restart: impl FnMut(&str) -> Result<()>,
+) -> Result<String> {
+    let mut failed = Vec::new();
+    for &unit in units {
+        match restart(unit) {
+            Ok(()) => report.push(format!("Restarted {unit}.")),
+            Err(e) => {
+                report.push(format!("Could not restart {unit}: {e:#}"));
+                failed.push(unit);
+            }
+        }
+    }
+    if !failed.is_empty() {
+        bail!(
+            "could not restart {}\n{}",
+            failed.join(", "),
+            report.join("\n")
+        );
+    }
+    Ok(report.join("\n"))
 }
 
 // ── Linux / systemd user unit ─────────────────────────────────────────────────
@@ -422,6 +475,25 @@ fn service_uninstall_linux() -> Result<String> {
     Ok(messages.join("\n"))
 }
 
+/// `mynd service restart`: reload the unit files once, then restart every
+/// installed unit, stopped ones included.
+#[cfg(target_os = "linux")]
+fn service_restart_linux(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<String> {
+    let installed: Vec<&'static str> = [CURRENT_UNIT, CURRENT_MATRIX_UNIT, CURRENT_DISCORD_UNIT]
+        .into_iter()
+        .filter(|unit| systemd_unit_path(unit).exists())
+        .collect();
+    if installed.is_empty() {
+        bail!("{NO_SERVICE_INSTALLED}");
+    }
+    run(&["systemctl", "--user", "daemon-reload"]).context("reloading systemd user units")?;
+    restart_each(
+        &installed,
+        vec!["Reloaded systemd user units.".to_string()],
+        |unit| run(&["systemctl", "--user", "restart", unit]),
+    )
+}
+
 #[cfg(target_os = "linux")]
 fn service_status_linux() -> Result<String> {
     let mut messages = vec![
@@ -498,6 +570,7 @@ mod matrix_service_tests {
 
     #[test]
     fn service_uninstall_unit_linux_reports_when_nothing_is_installed() {
+        let _lock = crate::test_env_lock::lock_env();
         // systemd_unit_path resolves under XDG_CONFIG_HOME/systemd/user, so
         // pointing it at an empty temp dir guarantees "not installed" without
         // touching the real machine's systemd user config.
@@ -514,6 +587,7 @@ mod matrix_service_tests {
 
     #[test]
     fn service_status_unit_linux_reports_when_nothing_is_installed() {
+        let _lock = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", dir.path());
@@ -539,13 +613,219 @@ mod matrix_service_tests {
     }
 }
 
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod service_restart_tests {
+    use super::*;
+
+    /// Runs `service_restart_linux` against fake unit files for `installed`
+    /// under a temp XDG_CONFIG_HOME, recording each argv and failing those
+    /// `fail` matches.
+    #[cfg(target_os = "linux")]
+    fn restart_linux(
+        installed: &[&str],
+        fail: impl Fn(&[&str]) -> bool,
+    ) -> (Result<String>, Vec<String>) {
+        let _lock = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        let old = std::env::var_os("XDG_CONFIG_HOME");
+        // SAFETY: test-only env mutation; serialised by the env lock.
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
+        for unit in installed {
+            let path = systemd_unit_path(unit);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut calls = Vec::new();
+        let result = service_restart_linux(|argv| {
+            calls.push(argv.join(" "));
+            if fail(argv) {
+                bail!("boom");
+            }
+            Ok(())
+        });
+        // SAFETY: as above.
+        unsafe {
+            match old {
+                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+                None => std::env::remove_var("XDG_CONFIG_HOME"),
+            }
+        }
+        (result, calls)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn restart_reloads_once_then_restarts_each_installed_unit() {
+        let (result, calls) = restart_linux(&["mynd-discord", "mynd", "mynd-matrix"], |_| false);
+        assert_eq!(
+            calls,
+            [
+                "systemctl --user daemon-reload",
+                "systemctl --user restart mynd",
+                "systemctl --user restart mynd-matrix",
+                "systemctl --user restart mynd-discord",
+            ]
+        );
+        assert_eq!(
+            result.unwrap(),
+            "Reloaded systemd user units.\nRestarted mynd.\nRestarted mynd-matrix.\nRestarted mynd-discord."
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn restart_skips_units_that_are_not_installed() {
+        let (result, calls) = restart_linux(&["mynd-discord"], |_| false);
+        assert_eq!(
+            calls,
+            [
+                "systemctl --user daemon-reload",
+                "systemctl --user restart mynd-discord"
+            ]
+        );
+        assert_eq!(
+            result.unwrap(),
+            "Reloaded systemd user units.\nRestarted mynd-discord."
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_reload_restarts_nothing() {
+        let (result, calls) = restart_linux(&["mynd"], |argv| argv.contains(&"daemon-reload"));
+        assert_eq!(calls, ["systemctl --user daemon-reload"]);
+        assert_eq!(
+            format!("{:#}", result.unwrap_err()),
+            "reloading systemd user units: boom"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_restart_is_reported_and_the_rest_still_restart() {
+        let (result, calls) = restart_linux(&["mynd", "mynd-matrix", "mynd-discord"], |argv| {
+            argv.last() == Some(&"mynd-matrix")
+        });
+        assert_eq!(calls.len(), 4, "{calls:?}");
+        assert_eq!(
+            format!("{:#}", result.unwrap_err()),
+            "could not restart mynd-matrix\nReloaded systemd user units.\nRestarted mynd.\nCould not restart mynd-matrix: boom\nRestarted mynd-discord."
+        );
+    }
+
+    // A legacy unit from an old build is not a mynd unit; `mynd service install` removes it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nothing_installed_runs_nothing() {
+        let (result, calls) = restart_linux(&["hivemind"], |_| true);
+        assert!(calls.is_empty(), "{calls:?}");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "no mynd service is installed; run `mynd service install`"
+        );
+    }
+
+    /// Runs `service_restart_macos` against fake plists for `installed` under
+    /// a temp HOME, recording each argv (temp dir shown as `~`) and failing
+    /// those `fail` matches.
+    fn restart_macos(
+        installed: &[&str],
+        fail: impl Fn(&[&str]) -> bool,
+    ) -> (Result<String>, Vec<String>) {
+        let _lock = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_string_lossy().into_owned();
+        let old = std::env::var_os("HOME");
+        // SAFETY: test-only env mutation; serialised by the env lock.
+        unsafe { std::env::set_var("HOME", dir.path()) };
+        for label in installed {
+            let path = launch_agent_path(label);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut calls = Vec::new();
+        let result = service_restart_macos(|argv| {
+            calls.push(argv.join(" ").replace(&home, "~"));
+            if fail(argv) {
+                bail!("boom");
+            }
+            Ok(())
+        });
+        // SAFETY: as above.
+        unsafe {
+            match old {
+                Some(v) => std::env::set_var("HOME", v),
+                None => std::env::remove_var("HOME"),
+            }
+        }
+        (result, calls)
+    }
+
+    #[test]
+    fn restart_unloads_and_loads_each_installed_agent() {
+        let (result, calls) =
+            restart_macos(&["dev.oxhive.mynd-discord", "dev.oxhive.mynd"], |_| false);
+        assert_eq!(
+            calls,
+            [
+                "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
+                "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd.plist",
+                "launchctl list dev.oxhive.mynd",
+                "launchctl unload ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
+                "launchctl load -w ~/Library/LaunchAgents/dev.oxhive.mynd-discord.plist",
+                "launchctl list dev.oxhive.mynd-discord",
+            ]
+        );
+        assert_eq!(
+            result.unwrap(),
+            "Restarted dev.oxhive.mynd.\nRestarted dev.oxhive.mynd-discord."
+        );
+    }
+
+    #[test]
+    fn an_agent_that_is_not_loaded_still_gets_loaded() {
+        let (result, calls) = restart_macos(&["dev.oxhive.mynd"], |argv| argv[1] == "unload");
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert_eq!(result.unwrap(), "Restarted dev.oxhive.mynd.");
+    }
+
+    // Legacy `launchctl load` exits 0 even when it refuses the plist, so only
+    // `launchctl list` failing afterwards shows the agent did not load.
+    #[test]
+    fn a_plist_that_does_not_load_is_reported() {
+        let (result, calls) =
+            restart_macos(&["dev.oxhive.mynd", "dev.oxhive.mynd-matrix"], |argv| {
+                argv == ["launchctl", "list", "dev.oxhive.mynd"]
+            });
+        assert_eq!(calls.len(), 6, "{calls:?}");
+        let err = format!("{:#}", result.unwrap_err());
+        assert!(
+            err.starts_with("could not restart dev.oxhive.mynd\n"),
+            "{err}"
+        );
+        assert!(
+            err.contains("Could not restart dev.oxhive.mynd: the plist did not load; check it with `plutil -lint "),
+            "{err}"
+        );
+        assert!(err.contains("dev.oxhive.mynd.plist`: boom"), "{err}");
+        assert!(err.ends_with("Restarted dev.oxhive.mynd-matrix."), "{err}");
+    }
+
+    #[test]
+    fn nothing_installed_runs_nothing_on_macos() {
+        let (result, calls) = restart_macos(&[], |_| true);
+        assert!(calls.is_empty(), "{calls:?}");
+        assert_eq!(result.unwrap_err().to_string(), NO_SERVICE_INSTALLED);
+    }
+}
+
 // ── macOS / launchd ───────────────────────────────────────────────────────────
 
 // Reverse-DNS of the domain oxHive controls (oxhive.dev).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const MATRIX_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-matrix";
 
 /// Labels written by older builds, torn down on install/uninstall so an
@@ -559,10 +839,10 @@ const LEGACY_LAUNCH_AGENT_LABELS: [&str; 4] = [
     "com.oxhive.mynd-matrix",
 ];
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 const DISCORD_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-discord";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn launch_agent_path(label: &str) -> PathBuf {
     home_dir()
         .join("Library")
@@ -805,6 +1085,34 @@ fn service_uninstall_macos() -> Result<String> {
         service_uninstall_unit_macos(DISCORD_LAUNCH_AGENT_LABEL)?,
     ];
     Ok(messages.join("\n"))
+}
+
+/// `mynd service restart`: launchd has no daemon-reload and re-reads a plist
+/// only on load, so each installed agent is unloaded and loaded again, as
+/// install does on reinstall.
+#[cfg(any(target_os = "macos", test))]
+fn service_restart_macos(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<String> {
+    let installed: Vec<&'static str> = [
+        LAUNCH_AGENT_LABEL,
+        MATRIX_LAUNCH_AGENT_LABEL,
+        DISCORD_LAUNCH_AGENT_LABEL,
+    ]
+    .into_iter()
+    .filter(|label| launch_agent_path(label).exists())
+    .collect();
+    if installed.is_empty() {
+        bail!("{NO_SERVICE_INSTALLED}");
+    }
+    restart_each(&installed, Vec::new(), |label| {
+        let plist = launch_agent_path(label).to_string_lossy().into_owned();
+        // Legacy load/unload exit 0 even when they fail (launchctl(1)), so the
+        // unload result means nothing and `list` checks that the load took.
+        let _ = run(&["launchctl", "unload", &plist]);
+        run(&["launchctl", "load", "-w", &plist])?;
+        run(&["launchctl", "list", label]).with_context(|| {
+            format!("the plist did not load; check it with `plutil -lint {plist}`")
+        })
+    })
 }
 
 #[cfg(target_os = "macos")]
