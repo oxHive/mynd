@@ -18,7 +18,7 @@ const model = defineModel({ type: String, required: true })
       :title="o.title"
       class="inline-flex items-center gap-1.5 rounded-[6px] font-headline font-semibold transition-colors duration-150"
       :class="[
-        size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-[12.5px]',
+        size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-caption',
         model === o.value ? 'bg-card text-fg-strong shadow-sm' : 'text-fg-muted hover:text-fg',
       ]"
       @click="model = o.value"

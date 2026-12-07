@@ -100,17 +100,17 @@ function toggle() {
     </button>
 
     <div v-if="open" class="tag-filter-menu">
-      <input class="hm-input mb-2" style="font-size:12px" v-model="query" placeholder="Search tags…" autofocus />
+      <input class="hm-input mb-2" style="font-size:var(--fs-caption)" v-model="query" placeholder="Search tags…" autofocus />
 
       <div v-if="!filteredGroups.namespaces.length && !filteredGroups.bare.length"
-        style="font-size:11px; color:var(--hm-text-tertiary); padding:6px 2px">
+        style="font-size:var(--fs-micro); color:var(--hm-text-tertiary); padding:6px 2px">
         No tags match.
       </div>
 
       <div v-for="g in filteredGroups.namespaces" :key="g.ns" class="mb-2">
         <button class="tag-filter-row" @click="select(`${g.ns}:*`)">
           <TagChip :tag="`${g.ns}:*`" />
-          <span style="font-size:10px; color:var(--hm-text-tertiary)">any value</span>
+          <span style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">any value</span>
         </button>
         <button v-for="v in g.values" :key="v" class="tag-filter-row" @click="select(`${g.ns}:${v}`)">
           <TagChip :tag="`${g.ns}:${v}`" />

@@ -48,7 +48,7 @@ function onClick(e) {
 
 <style scoped>
 .hm-markdown {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.6;
   color: var(--fg);
 }
@@ -78,7 +78,7 @@ function onClick(e) {
 }
 .hm-markdown :deep(code) {
   font-family: var(--hm-font-code);
-  font-size: 11px;
+  font-size: var(--fs-micro);
   background: var(--hm-mono-bg);
   border: 0.5px solid var(--hm-mono-border);
   border-radius: 3px;
@@ -86,7 +86,7 @@ function onClick(e) {
 }
 .hm-markdown :deep(pre) {
   font-family: var(--hm-font-code);
-  font-size: 11px;
+  font-size: var(--fs-micro);
   background: var(--hm-mono-bg);
   border: 0.5px solid var(--hm-mono-border);
   border-radius: 6px;
@@ -124,7 +124,7 @@ function onClick(e) {
 .hm-markdown :deep(table) {
   border-collapse: collapse;
   margin: 0 0 10px;
-  font-size: 11px;
+  font-size: var(--fs-micro);
 }
 .hm-markdown :deep(th),
 .hm-markdown :deep(td) {

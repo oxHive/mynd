@@ -13,7 +13,7 @@ const edges = computed(() => graph.pendingEdges.length)
   <div v-if="(fixes || edges) && !audit.panelOpen"
     class="flex items-center justify-between px-4 py-2 shrink-0"
     style="background:var(--hm-warning-bg); border-bottom:0.5px solid var(--hm-warning-border)">
-    <span class="flex items-center gap-1.5" style="font-size:12px; color:var(--hm-warning)">
+    <span class="flex items-center gap-1.5" style="font-size:var(--fs-caption); color:var(--hm-warning)">
       <PhSparkle :size="13" weight="fill" />
       <template v-if="fixes">{{ fixes }} audit {{ fixes === 1 ? 'fix' : 'fixes' }}</template>
       <template v-if="fixes && edges"> and </template>
