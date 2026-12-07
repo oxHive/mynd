@@ -825,6 +825,9 @@ fn service_status_macos() -> Result<String> {
 pub(crate) struct ServiceUnit {
     pub name: &'static str,
     pub restart_argv: Vec<String>,
+    /// Set when the unit runs another mynd binary than the upgraded one: the
+    /// note to print instead of restarting it.
+    pub other_binary_note: Option<String>,
 }
 
 impl ServiceUnit {
@@ -841,6 +844,7 @@ fn service_unit(name: &'static str) -> ServiceUnit {
         restart_argv: ["systemctl", "--user", "restart", name]
             .map(String::from)
             .to_vec(),
+        other_binary_note: None,
     }
 }
 
@@ -853,6 +857,7 @@ fn service_unit(name: &'static str) -> ServiceUnit {
     ServiceUnit {
         name,
         restart_argv: ["launchctl", "stop", name].map(String::from).to_vec(),
+        other_binary_note: None,
     }
 }
 
@@ -952,6 +957,7 @@ mod upgrade_restart_tests {
         let unit = |argv: &[&str]| ServiceUnit {
             name: "mynd",
             restart_argv: argv.iter().map(|s| s.to_string()).collect(),
+            other_binary_note: None,
         };
         restart_service_unit(&unit(&["true"])).unwrap();
         let err = restart_service_unit(&unit(&["sh", "-c", "echo boom >&2; exit 1"])).unwrap_err();

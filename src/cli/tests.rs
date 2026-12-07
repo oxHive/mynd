@@ -2976,6 +2976,7 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
             vec![service::ServiceUnit {
                 name: "mynd",
                 restart_argv: vec!["true".into()],
+                other_binary_note: None,
             }]
         },
         |u| {

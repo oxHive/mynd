@@ -83,8 +83,9 @@ pub(crate) fn cmd_upgrade_with(
 }
 
 /// After a successful upgrade: asks to restart the `running` service units
-/// and returns the text to print after the prompt. A failed restart is
-/// reported in that text, not as an error: the upgrade itself is done.
+/// and returns the text to print after the prompt. A unit that runs another
+/// binary is not offered: its note leads the text instead. A failed restart
+/// is reported in that text, not as an error: the upgrade itself is done.
 pub(crate) fn restart_after_upgrade(
     version: &str,
     yes: bool,
@@ -97,28 +98,40 @@ pub(crate) fn restart_after_upgrade(
             "Restart `mynd up` (or the background service) to run the new version.".to_string(),
         );
     }
-    let names: Vec<&str> = running.iter().map(|u| u.name).collect();
+    let mut lines: Vec<String> = running
+        .iter()
+        .filter_map(|u| u.other_binary_note.clone())
+        .collect();
+    let restartable: Vec<&ServiceUnit> = running
+        .iter()
+        .filter(|u| u.other_binary_note.is_none())
+        .collect();
+    if restartable.is_empty() {
+        return Ok(lines.join("\n"));
+    }
+    let names: Vec<&str> = restartable.iter().map(|u| u.name).collect();
     let prompt = format!(
         "mynd is running as a background service ({}).\nRestart it now to run v{version}?",
         names.join(", ")
     );
     // A prompt that can't be read counts as "no": the upgrade is already done.
     if !confirm(&prompt, yes).unwrap_or(false) {
-        let mut lines = vec!["not restarted. Restart with:".to_string()];
-        lines.extend(running.iter().map(|u| format!("  {}", u.restart_command())));
+        lines.push("not restarted. Restart with:".to_string());
+        lines.extend(
+            restartable
+                .iter()
+                .map(|u| format!("  {}", u.restart_command())),
+        );
         return Ok(lines.join("\n"));
     }
-    let lines: Vec<String> = running
-        .iter()
-        .map(|u| match restart(u) {
-            Ok(()) => format!("restarted {}", u.name),
-            Err(e) => format!(
-                "could not restart {}: {e:#}\nrestart it with: {}",
-                u.name,
-                u.restart_command()
-            ),
-        })
-        .collect();
+    lines.extend(restartable.iter().map(|u| match restart(u) {
+        Ok(()) => format!("restarted {}", u.name),
+        Err(e) => format!(
+            "could not restart {}: {e:#}\nrestart it with: {}",
+            u.name,
+            u.restart_command()
+        ),
+    }));
     Ok(lines.join("\n"))
 }
 
@@ -132,7 +145,70 @@ mod tests {
             restart_argv: ["systemctl", "--user", "restart", name]
                 .map(String::from)
                 .to_vec(),
+            other_binary_note: None,
         }
+    }
+
+    fn foreign(name: &'static str) -> ServiceUnit {
+        ServiceUnit {
+            other_binary_note: Some(format!("NOTE {name}")),
+            ..unit(name)
+        }
+    }
+
+    #[test]
+    fn units_running_another_binary_get_notes_and_no_prompt() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[foreign("mynd"), foreign("mynd-matrix")],
+            |_, _| panic!("no prompt"),
+            |_| panic!("no restart"),
+        )
+        .unwrap();
+        assert_eq!(out, "NOTE mynd\nNOTE mynd-matrix");
+    }
+
+    #[test]
+    fn mixed_units_offer_only_the_upgraded_ones_and_note_the_rest() {
+        let mut prompt = String::new();
+        let mut restarted = Vec::new();
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[foreign("mynd"), unit("mynd-matrix")],
+            |p, _| {
+                prompt = p.to_string();
+                Ok(true)
+            },
+            |u| {
+                restarted.push(u.name);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            prompt,
+            "mynd is running as a background service (mynd-matrix).\nRestart it now to run v9.9.9?"
+        );
+        assert_eq!(restarted, ["mynd-matrix"]);
+        assert_eq!(out, "NOTE mynd\nrestarted mynd-matrix");
+    }
+
+    #[test]
+    fn declined_mixed_restart_lists_only_the_upgraded_units() {
+        let out = restart_after_upgrade(
+            "9.9.9",
+            false,
+            &[foreign("mynd"), unit("mynd-matrix")],
+            |_, _| Ok(false),
+            |_| panic!("declined"),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "NOTE mynd\nnot restarted. Restart with:\n  systemctl --user restart mynd-matrix"
+        );
     }
 
     #[test]
