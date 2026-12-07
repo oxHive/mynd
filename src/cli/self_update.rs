@@ -51,14 +51,15 @@ pub(crate) fn cmd_upgrade_with(
     running: impl FnOnce(&Path) -> Vec<ServiceUnit>,
     restart: impl FnMut(&ServiceUnit) -> Result<()>,
 ) -> Result<()> {
-    let method = InstallMethod::detect();
+    // Read before the install script: once it replaces this binary, Linux
+    // reports it as "<path> (deleted)" (see `do_update`). One read serves
+    // both the install dir and the service check, so they agree.
+    let exe = std::env::current_exe().context("locating the mynd binary")?;
+    let method = InstallMethod::detect_from(&exe);
     let InstallMethod::Script { install_dir } = &method else {
         println!("{}", method.refusal_message());
         return Ok(());
     };
-    // Read before the install script: once it replaces this binary, Linux
-    // reports it as "<path> (deleted)" (see `do_update`).
-    let exe = std::env::current_exe().context("locating the mynd binary")?;
 
     block_on(async {
         let current = env!("CARGO_PKG_VERSION");
