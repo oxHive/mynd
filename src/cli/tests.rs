@@ -2921,7 +2921,7 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
     let result = self_update::cmd_upgrade_with(
         false,
         |_, _| Ok(false),
-        || panic!("cancelled: no service check"),
+        |_| panic!("cancelled: no service check"),
         |_| panic!("cancelled: no restart"),
     );
     // SAFETY: as above.
@@ -2965,6 +2965,7 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
     }
     let mut prompts = Vec::new();
     let mut restarted = Vec::new();
+    let mut seen = None;
     // `--yes`: both prompts must receive it; the fake confirm answers with it.
     let result = self_update::cmd_upgrade_with(
         true,
@@ -2972,7 +2973,8 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
             prompts.push((p.to_string(), yes));
             Ok(yes)
         },
-        || {
+        |exe| {
+            seen = Some(exe.to_path_buf());
             vec![service::ServiceUnit {
                 name: "mynd",
                 restart_argv: vec!["true".into()],
@@ -2990,6 +2992,7 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
         std::env::remove_var("MYND_INSTALL_SCRIPT_URL");
     }
     result.unwrap();
+    assert_eq!(seen, Some(std::env::current_exe().unwrap()));
     assert_eq!(prompts.len(), 2, "{prompts:?}");
     assert!(prompts.iter().all(|(_, yes)| *yes), "{prompts:?}");
     assert_eq!(

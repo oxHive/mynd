@@ -1,5 +1,6 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::json;
+use std::path::Path;
 
 use super::common::{block_on, confirm, print_json};
 use super::service::{ServiceUnit, restart_service_unit, running_service_units};
@@ -47,7 +48,7 @@ pub fn cmd_upgrade(yes: bool) -> Result<()> {
 pub(crate) fn cmd_upgrade_with(
     yes: bool,
     mut confirm: impl FnMut(&str, bool) -> Result<bool>,
-    running: impl FnOnce() -> Vec<ServiceUnit>,
+    running: impl FnOnce(&Path) -> Vec<ServiceUnit>,
     restart: impl FnMut(&ServiceUnit) -> Result<()>,
 ) -> Result<()> {
     let method = InstallMethod::detect();
@@ -55,6 +56,9 @@ pub(crate) fn cmd_upgrade_with(
         println!("{}", method.refusal_message());
         return Ok(());
     };
+    // Read before the install script: once it replaces this binary, Linux
+    // reports it as "<path> (deleted)" (see `do_update`).
+    let exe = std::env::current_exe().context("locating the mynd binary")?;
 
     block_on(async {
         let current = env!("CARGO_PKG_VERSION");
@@ -76,7 +80,7 @@ pub(crate) fn cmd_upgrade_with(
         println!("upgraded to v{}.", release.version);
         println!(
             "{}",
-            restart_after_upgrade(&release.version, yes, &running(), &mut confirm, restart)?
+            restart_after_upgrade(&release.version, yes, &running(&exe), &mut confirm, restart)?
         );
         Ok(())
     })

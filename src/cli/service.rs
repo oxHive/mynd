@@ -156,6 +156,22 @@ fn systemd_unit_content(description: &str, exe: &Path, exec_args: &[&str]) -> St
     )
 }
 
+/// The binary on a unit file's `ExecStart=` line. `systemd_unit_content`
+/// writes the path unquoted before the args, and no arg contains `/`, so the
+/// path ends at the first space after its last `/`.
+#[cfg(target_os = "linux")]
+fn systemd_unit_exe(unit: &str) -> Option<PathBuf> {
+    let exec = unit.lines().find_map(|l| l.strip_prefix("ExecStart="))?;
+    if !exec.starts_with('/') {
+        return None;
+    }
+    let name_start = exec.rfind('/')?;
+    let end = exec[name_start..]
+        .find(' ')
+        .map_or(exec.len(), |i| name_start + i);
+    Some(PathBuf::from(&exec[..end]))
+}
+
 #[cfg(target_os = "linux")]
 fn service_install_unit_linux(
     unit_name: &str,
@@ -570,7 +586,7 @@ fn launch_agent_path(label: &str) -> PathBuf {
         .join(format!("{label}.plist"))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn launch_agent_plist_content(
     label: &str,
     exe: &Path,
@@ -613,6 +629,16 @@ fn launch_agent_plist_content(
          </plist>\n",
         log_dir = log_dir.display(),
     )
+}
+
+/// The binary a LaunchAgent plist runs: its first `ProgramArguments` string.
+/// `launch_agent_plist_content` writes it unescaped, so it is read as is.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn launch_agent_exe(plist: &str) -> Option<PathBuf> {
+    let (_, args) = plist.split_once("<key>ProgramArguments</key>")?;
+    let (_, first) = args.split_once("<string>")?;
+    let (exe, _) = first.split_once("</string>")?;
+    (!exe.is_empty()).then(|| PathBuf::from(exe))
 }
 
 /// Unlike a systemd --user unit, a LaunchAgent has no lingering equivalent:
@@ -861,10 +887,48 @@ fn service_unit(name: &'static str) -> ServiceUnit {
     }
 }
 
+/// What `mynd upgrade` prints instead of restarting `name` when its
+/// `unit_file` (parsed with `exe_in`) does not run `upgraded`; `None` when it
+/// does. An unreadable or unparsable file counts as another binary.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn other_binary_note(
+    name: &str,
+    unit_file: &Path,
+    exe_in: fn(&str) -> Option<PathBuf>,
+    upgraded: &Path,
+) -> Option<String> {
+    let reinstall = "Reinstall it with `mynd service install` to run the new version.";
+    let Some(runs) = std::fs::read_to_string(unit_file)
+        .ok()
+        .and_then(|content| exe_in(&content))
+    else {
+        return Some(format!(
+            "{name} runs an unknown binary (could not read {}), not the upgraded {}.\n{reinstall}",
+            unit_file.display(),
+            upgraded.display()
+        ));
+    };
+    let same = match (
+        std::fs::canonicalize(&runs),
+        std::fs::canonicalize(upgraded),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => runs == upgraded,
+    };
+    (!same).then(|| {
+        format!(
+            "{name} runs {}, not the upgraded {}.\n{reinstall}",
+            runs.display(),
+            upgraded.display()
+        )
+    })
+}
+
 /// The service units that are installed and running, for `mynd upgrade` to
 /// offer a restart. The unit file is checked first, so systemctl/launchctl
-/// only run for units that are installed.
-pub(crate) fn running_service_units() -> Vec<ServiceUnit> {
+/// only run for units that are installed. A unit whose file runs another
+/// binary than `upgraded` carries the note to print instead.
+pub(crate) fn running_service_units(upgraded: &Path) -> Vec<ServiceUnit> {
     #[cfg(target_os = "linux")]
     {
         [CURRENT_UNIT, CURRENT_MATRIX_UNIT, CURRENT_DISCORD_UNIT]
@@ -875,7 +939,15 @@ pub(crate) fn running_service_units() -> Vec<ServiceUnit> {
                         .as_deref()
                         == Some("active")
             })
-            .map(service_unit)
+            .map(|unit| ServiceUnit {
+                other_binary_note: other_binary_note(
+                    unit,
+                    &systemd_unit_path(unit),
+                    systemd_unit_exe,
+                    upgraded,
+                ),
+                ..service_unit(unit)
+            })
             .collect()
     }
     #[cfg(target_os = "macos")]
@@ -893,11 +965,20 @@ pub(crate) fn running_service_units() -> Vec<ServiceUnit> {
                     .output()
                     .is_ok_and(|o| o.status.success())
         })
-        .map(service_unit)
+        .map(|label| ServiceUnit {
+            other_binary_note: other_binary_note(
+                label,
+                &launch_agent_path(label),
+                launch_agent_exe,
+                upgraded,
+            ),
+            ..service_unit(label)
+        })
         .collect()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
+        let _ = upgraded;
         Vec::new()
     }
 }
@@ -914,6 +995,136 @@ pub(crate) fn restart_service_unit(unit: &ServiceUnit) -> Result<()> {
 #[cfg(all(test, unix))]
 mod upgrade_restart_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_unit_exe_reads_the_path_with_and_without_args() {
+        let exe = Path::new("/usr/local/bin/mynd");
+        assert_eq!(
+            systemd_unit_exe(&systemd_unit_content("d", exe, &[])).as_deref(),
+            Some(exe)
+        );
+        assert_eq!(
+            systemd_unit_exe(&systemd_unit_content("d", exe, &["up", "--headless"])).as_deref(),
+            Some(exe)
+        );
+        assert_eq!(systemd_unit_exe("[Unit]\nDescription=d\n"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_unit_exe_keeps_a_space_in_the_path() {
+        let exe = Path::new("/home/me/my apps/mynd");
+        assert_eq!(
+            systemd_unit_exe(&systemd_unit_content("d", exe, &["matrix", "run"])).as_deref(),
+            Some(exe)
+        );
+    }
+
+    #[test]
+    fn launch_agent_exe_reads_the_first_program_argument() {
+        let exe = Path::new("/Users/me/my apps/mynd");
+        let plist = launch_agent_plist_content("dev.oxhive.mynd", exe, &["up"], "/usr/bin");
+        assert_eq!(launch_agent_exe(&plist).as_deref(), Some(exe));
+        assert_eq!(launch_agent_exe("<plist></plist>"), None);
+    }
+
+    /// Creates an empty file at `path`, parents included.
+    #[cfg(target_os = "linux")]
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+
+    /// The note `other_binary_note` gives for `unit_file` running `runs`.
+    #[cfg(target_os = "linux")]
+    fn note_for(unit_file: &Path, runs: &Path, upgraded: &Path) -> Option<String> {
+        std::fs::write(unit_file, systemd_unit_content("d", runs, &["up"])).unwrap();
+        other_binary_note("mynd", unit_file, systemd_unit_exe, upgraded)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn other_note(runs: &Path, upgraded: &Path) -> String {
+        format!(
+            "mynd runs {}, not the upgraded {}.\nReinstall it with `mynd service install` to run the new version.",
+            runs.display(),
+            upgraded.display()
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unit_running_the_upgraded_binary_gets_no_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let upgraded = dir.path().join("my apps").join("mynd");
+        touch(&upgraded);
+        assert_eq!(
+            note_for(&dir.path().join("mynd.service"), &upgraded, &upgraded),
+            None
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unit_running_the_binary_through_a_symlink_gets_no_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let upgraded = dir.path().join("real").join("mynd");
+        touch(&upgraded);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&upgraded, &link).unwrap();
+        assert_eq!(
+            note_for(&dir.path().join("mynd.service"), &link, &upgraded),
+            None
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unit_running_another_binary_gets_the_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a/mynd"), dir.path().join("b/mynd"));
+        touch(&a);
+        touch(&b);
+        assert_eq!(
+            note_for(&dir.path().join("mynd.service"), &a, &b),
+            Some(other_note(&a, &b))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unit_running_a_deleted_binary_gets_the_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gone, b) = (dir.path().join("gone/mynd"), dir.path().join("b/mynd"));
+        touch(&b);
+        assert_eq!(
+            note_for(&dir.path().join("mynd.service"), &gone, &b),
+            Some(other_note(&gone, &b))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unreadable_or_unparsable_unit_gets_the_unknown_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = dir.path().join("b/mynd");
+        touch(&b);
+        let unit_file = dir.path().join("mynd.service");
+        let unknown = Some(format!(
+            "mynd runs an unknown binary (could not read {}), not the upgraded {}.\nReinstall it with `mynd service install` to run the new version.",
+            unit_file.display(),
+            b.display()
+        ));
+        assert_eq!(
+            other_binary_note("mynd", &unit_file, systemd_unit_exe, &b),
+            unknown
+        );
+        std::fs::write(&unit_file, "[Unit]\n").unwrap();
+        assert_eq!(
+            other_binary_note("mynd", &unit_file, systemd_unit_exe, &b),
+            unknown
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -945,7 +1156,7 @@ mod upgrade_restart_tests {
         let dir = tempfile::tempdir().unwrap();
         // SAFETY: test-only env mutation; serialised by the env lock.
         unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
-        let running = running_service_units();
+        let running = running_service_units(Path::new("/usr/local/bin/mynd"));
         // SAFETY: as above.
         unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
         assert!(running.is_empty(), "{running:?}");
