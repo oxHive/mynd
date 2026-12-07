@@ -92,4 +92,15 @@ describe('fontScale store', () => {
       removeItem.mockRestore()
     }
   })
+
+  it('keeps the old percent when the px value cannot be saved', () => {
+    localStorage.setItem('mynd.fontScale', '115')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    try {
+      expect(freshStore().px).toBe(16)
+    } finally {
+      setItem.mockRestore()
+    }
+    expect(localStorage.getItem('mynd.fontScale')).toBe('115')
+  })
 })

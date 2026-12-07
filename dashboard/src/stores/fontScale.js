@@ -30,13 +30,15 @@ export const useFontScaleStore = defineStore('fontScale', () => {
         : DEFAULT_PX
   )
 
-  // Storage can be blocked (private windows, blocked site data); the size
-  // still applies for this session.
-  try { localStorage.removeItem(LEGACY_PERCENT_KEY) } catch { /* blocked */ }
-
+  // Storage can be blocked (private windows, blocked site data) or full; the
+  // size still applies for this session. The old percent goes only after the
+  // px value is saved, so a failed write doesn't lose the migrated setting.
   watch(px, (v) => {
     document.documentElement.style.zoom = String(v / DEFAULT_PX)
-    try { localStorage.setItem(STORAGE_KEY, String(v)) } catch { /* blocked */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, String(v))
+      localStorage.removeItem(LEGACY_PERCENT_KEY)
+    } catch { /* blocked */ }
   }, { immediate: true })
 
   function setPx(next) {
