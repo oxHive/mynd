@@ -26,7 +26,7 @@ function update(i, field, value) {
 const add = () => config.set(props.section, props.k, [...rows.value, { [props.idKey]: '' }])
 const remove = i => config.set(props.section, props.k, rows.value.filter((_, j) => j !== i))
 
-const cell = 'hm-input h-auto! px-[9px] py-1.5 text-[12.5px]'
+const cell = 'hm-input h-auto! px-[9px] py-1.5 text-caption'
 </script>
 
 <template>

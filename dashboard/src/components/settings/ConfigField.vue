@@ -48,7 +48,7 @@ const model = computed({
       <input v-else-if="type === 'number'" :id="id" v-model.number="model" type="number" min="0" :aria-label="label" :placeholder="String(placeholder ?? '')" :disabled="!!reason"
         class="hm-input w-[130px] font-headline tabular-nums" />
       <input v-else :id="id" v-model.lazy="model" :aria-label="label" :placeholder="String(placeholder ?? '')" :disabled="!!reason" class="hm-input flex-1" />
-      <span v-if="unit" class="whitespace-nowrap text-[13px] text-fg-faint">{{ unit }}</span>
+      <span v-if="unit" class="whitespace-nowrap text-ui text-fg-faint">{{ unit }}</span>
       <span v-if="readonly" class="material-symbols-outlined text-[17px]! text-fg-faint" aria-hidden="true">lock</span>
     </div>
   </SettingRow>

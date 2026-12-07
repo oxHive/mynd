@@ -28,18 +28,18 @@ async function save() {
 </script>
 
 <template>
-  <p v-if="!contentLimits.loaded" class="text-[13px] text-fg-faint">Loading…</p>
+  <p v-if="!contentLimits.loaded" class="text-ui text-fg-faint">Loading…</p>
   <template v-else>
     <div class="rounded-xl border border-line bg-card px-[18px] py-1">
       <SettingRow label="Max content tokens" hint="Per memory, title plus content.">
         <div class="flex items-center gap-[9px]">
           <input v-model.number="contentLimits.maxContentTokens" type="number" min="1" aria-label="Max content tokens"
             class="hm-input w-[110px] font-headline tabular-nums" />
-          <span class="whitespace-nowrap text-[13px] text-fg-faint">tokens</span>
+          <span class="whitespace-nowrap text-ui text-fg-faint">tokens</span>
         </div>
       </SettingRow>
       <hr class="m-0 h-px border-0 bg-line" />
-      <p class="m-0 py-3.5 text-[12.5px] leading-[1.6] text-fg-muted">
+      <p class="m-0 py-3.5 text-caption leading-[1.6] text-fg-muted">
         Enforced for <span class="font-headline">memory_store</span> and <span class="font-headline">memory_update</span>,
         for AI agents too. Content over the limit is rejected with an error explaining how to split it into an index
         memory plus child memories, so no single memory can dominate a session-start recall.

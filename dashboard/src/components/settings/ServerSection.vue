@@ -19,8 +19,8 @@ const storageFile = computed(() => storagePath.value.split(/[\\/]/).pop() || 'â€
 
 const cell = 'flex min-w-0 flex-col gap-[7px] border-l border-line px-[18px] py-3.5 -ml-px'
 const label = 'hm-label mb-0'
-const val = 'font-headline text-[17px] font-bold leading-[1.2] tracking-[-0.02em] tabular-nums text-fg-strong [overflow-wrap:anywhere]'
-const note = 'mt-1 flex items-center gap-0.5 whitespace-nowrap text-[11px] font-semibold tracking-normal'
+const val = 'font-headline text-lead font-bold leading-[1.2] tracking-[-0.02em] tabular-nums text-fg-strong [overflow-wrap:anywhere]'
+const note = 'mt-1 flex items-center gap-0.5 whitespace-nowrap text-micro font-semibold tracking-normal'
 </script>
 
 <template>

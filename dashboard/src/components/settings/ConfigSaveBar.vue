@@ -32,13 +32,13 @@ function discard() {
 
 <template>
   <div class="flex items-center gap-2.5" :class="stacked ? 'flex-wrap justify-between' : 'justify-end'">
-    <span v-if="config.locked" class="mr-auto inline-flex items-center gap-1.5 text-[12.5px] text-fg-muted">
+    <span v-if="config.locked" class="mr-auto inline-flex items-center gap-1.5 text-caption text-fg-muted">
       <span class="material-symbols-outlined text-[17px]!" aria-hidden="true">lock</span>
       Read-only
     </span>
     <template v-else>
-      <span v-if="error" class="mr-auto text-[12.5px] text-danger" :class="stacked ? 'basis-full' : ''">{{ error }}</span>
-      <span v-else class="mr-auto text-[12.5px]" :class="config.isDirty ? 'font-bold text-gold' : 'text-fg-faint'">
+      <span v-if="error" class="mr-auto text-caption text-danger" :class="stacked ? 'basis-full' : ''">{{ error }}</span>
+      <span v-else class="mr-auto text-caption" :class="config.isDirty ? 'font-bold text-gold' : 'text-fg-faint'">
         {{ config.isDirty ? 'Unsaved changes' : 'All changes saved' }}
       </span>
       <span class="inline-flex gap-2.5" :class="stacked && error ? 'ml-auto' : ''">

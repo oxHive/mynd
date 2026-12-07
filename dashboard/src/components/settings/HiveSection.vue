@@ -163,10 +163,10 @@ async function addAndRefresh(id, label) {
 </script>
 
 <template>
-  <p v-if="loading" class="text-[13px] text-fg-faint">Loading…</p>
+  <p v-if="loading" class="text-ui text-fg-faint">Loading…</p>
 
   <template v-else>
-    <p v-if="hive.loadError === 'forbidden'" class="text-[13px] text-fg-faint">
+    <p v-if="hive.loadError === 'forbidden'" class="text-ui text-fg-faint">
       Hive controls are only available from the machine running Mynd.
     </p>
     <template v-else>
@@ -216,7 +216,7 @@ async function addAndRefresh(id, label) {
             <div v-for="peer in hive.roster" :key="peer.device_id" class="flex items-center gap-3 py-2.5 pl-[18px] pr-3.5">
               <span class="h-[7px] w-[7px] shrink-0 rounded-circle" :class="peer.online ? 'bg-ok-dot' : 'bg-line-strong'"
                 :title="peer.online ? 'Online' : 'Offline'"></span>
-              <span class="min-w-0 flex-1 truncate font-headline text-[13.5px] font-semibold text-fg">
+              <span class="min-w-0 flex-1 truncate font-headline text-ui font-semibold text-fg">
                 {{ peer.name }}
                 <span v-if="peer.is_self" class="font-body text-xs font-normal text-fg-faint">(this device)</span>
               </span>
@@ -227,7 +227,7 @@ async function addAndRefresh(id, label) {
                 class="hm-btn hm-btn-ghost hm-btn-sm text-danger hover:bg-danger-soft" @click="askRevoke(peer)">Revoke</button>
               <span v-else-if="peer.status === 'revoked'" class="text-xs text-fg-faint">Revoked</span>
             </div>
-            <p v-if="!hive.roster.length" class="m-0 py-3.5 pl-[18px] text-[13px] text-fg-faint">No other devices in this hive yet.</p>
+            <p v-if="!hive.roster.length" class="m-0 py-3.5 pl-[18px] text-ui text-fg-faint">No other devices in this hive yet.</p>
           </div>
         </div>
 
@@ -238,12 +238,12 @@ async function addAndRefresh(id, label) {
           </div>
           <div class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
             <div v-for="net in hive.trustedNetworks" :key="net.id" class="flex items-center gap-3 py-2 pl-[18px] pr-3.5">
-              <span class="min-w-0 flex-1 truncate font-headline text-[13px] text-fg">{{ net.label || net.id }}</span>
+              <span class="min-w-0 flex-1 truncate font-headline text-ui text-fg">{{ net.label || net.id }}</span>
               <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="removeTarget = net">Remove</button>
             </div>
             <div v-if="hive.currentNetwork && !hive.trustedNetworks.some(n => n.id === hive.currentNetwork)"
               class="flex items-center gap-2.5 bg-gold-soft py-2.5 pl-[18px] pr-3.5">
-              <span class="mr-auto text-[12.5px] text-fg-muted">Current network not trusted.</span>
+              <span class="mr-auto text-caption text-fg-muted">Current network not trusted.</span>
               <button type="button" class="hm-btn hm-btn-default hm-btn-sm" @click="trustCurrentNetwork">Trust current network</button>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 py-3 pl-[18px] pr-3.5">
