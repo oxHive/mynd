@@ -17,10 +17,11 @@ const id = useId()
     >
       <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">info</span>
     </button>
+    <!-- Visibility flips only after the fade, so the pointer can cross the gap onto the bubble. -->
     <span
       :id="id"
       role="tooltip"
-      class="invisible absolute -left-1.5 top-[calc(100%+6px)] z-30 w-60 rounded-md border border-side-border bg-side px-2.5 py-2 font-body text-xs font-normal leading-normal text-side-fg opacity-0 shadow-lg transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+      class="invisible absolute -left-1.5 top-[calc(100%+6px)] z-30 w-60 rounded-md border border-side-border bg-side px-2.5 py-2 font-body text-xs font-normal leading-normal text-side-fg opacity-0 shadow-lg [transition:opacity_150ms,visibility_0s_150ms] group-hover:[transition-delay:0s] group-focus-within:[transition-delay:0s] group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
     >{{ text }}</span>
   </span>
 </template>

@@ -41,7 +41,7 @@ function commit() {
         <div class="inline-flex h-[34px] items-stretch overflow-hidden rounded-md border border-field-line bg-field" role="group" aria-label="Base font size">
           <button
             type="button"
-            class="inline-flex w-[34px] items-center justify-center text-fg-muted enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
+            class="inline-flex w-[34px] items-center justify-center text-fg-muted focus-visible:-outline-offset-2 enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
             aria-label="Smaller, 1 px"
             :disabled="fontScale.px <= MIN_PX"
             @click="fontScale.setPx(fontScale.px - 1)"
@@ -66,7 +66,7 @@ function commit() {
           </label>
           <button
             type="button"
-            class="inline-flex w-[34px] items-center justify-center text-fg-muted enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
+            class="inline-flex w-[34px] items-center justify-center text-fg-muted focus-visible:-outline-offset-2 enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
             aria-label="Larger, 1 px"
             :disabled="fontScale.px >= MAX_PX"
             @click="fontScale.setPx(fontScale.px + 1)"
