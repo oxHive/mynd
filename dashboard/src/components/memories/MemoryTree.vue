@@ -35,7 +35,7 @@ function open(id) {
 </script>
 
 <template>
-  <div class="flex flex-col p-2" style="font-size:12px">
+  <div class="flex flex-col p-2" style="font-size:var(--fs-caption)">
     <div v-if="error" class="p-4" style="color:var(--hm-danger)">{{ error }}</div>
     <template v-else-if="outline">
       <div v-if="!outline.root" class="p-4 text-center" style="color:var(--hm-text-secondary)">
@@ -44,11 +44,11 @@ function open(id) {
       <TreeBranch v-else :node="outline.root" :children="outline.children"
         :selected-id="memories.selected?.id ?? null" @open="open" />
       <div v-if="outline.unhomed.length" class="mt-3 pt-2" style="border-top:0.5px solid var(--hm-border-subtle)">
-        <div class="font-mono pb-1" style="font-size:10px; color:var(--hm-text-tertiary)">Unhomed</div>
+        <div class="font-mono pb-1" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">Unhomed</div>
         <button v-for="n in outline.unhomed" :key="n.id" class="flex justify-between w-full text-left py-1"
           @click="open(n.id)">
           <span style="color:var(--hm-text-primary)">{{ n.title }}</span>
-          <span style="font-size:11px; color:var(--hm-warning)">
+          <span style="font-size:var(--fs-micro); color:var(--hm-warning)">
             {{ n.reachable ? `filed under ${n.homes.length} indexes` : 'no home' }}
           </span>
         </button>

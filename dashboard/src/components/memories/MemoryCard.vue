@@ -49,7 +49,7 @@ const displayTags = computed(() => {
     <!-- Row 1: title + layer badge -->
     <div class="flex items-start justify-between gap-2 mb-1.5">
       <span class="font-medium leading-snug"
-        style="font-size:13px; color:var(--hm-text-primary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical"
+        style="font-size:var(--fs-ui); color:var(--hm-text-primary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical"
         @mouseenter="onTitleEnter"
         @mouseleave="onTitleLeave">
         <span v-if="memories.isDraft(mem.id)" class="draft-label">DRAFT</span>
@@ -59,7 +59,7 @@ const displayTags = computed(() => {
     </div>
     <!-- Row 2: snippet -->
     <p class="mb-2"
-      style="font-size:12px; line-height:1.5; color:var(--hm-text-secondary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical">
+      style="font-size:var(--fs-caption); line-height:1.5; color:var(--hm-text-secondary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical">
       {{ mem.content }}
     </p>
     <!-- Row 3: tags + date -->
@@ -67,7 +67,7 @@ const displayTags = computed(() => {
       <div class="flex items-center gap-1 overflow-hidden">
         <TagChip v-for="tag in displayTags" :key="tag" :tag="tag" />
       </div>
-      <span class="font-mono shrink-0" style="font-size:11px; color:var(--hm-text-tertiary)">
+      <span class="font-mono shrink-0" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
         {{ fmtDate(mem.updated_at || mem.created_at) }}
       </span>
     </div>
@@ -135,7 +135,7 @@ const displayTags = computed(() => {
 
 .draft-label {
   font-family: var(--hm-font-mono);
-  font-size: 9px;
+  font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--hm-warning);

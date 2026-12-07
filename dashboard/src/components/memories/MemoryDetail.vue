@@ -248,7 +248,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <!-- Toolbar -->
       <div class="flex items-center justify-between px-5 py-2.5"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <span class="flex items-center gap-1 font-mono" style="font-size:10px; color:var(--hm-text-tertiary)">
+        <span class="flex items-center gap-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
           {{ memories.creatingNew ? 'New memory (unsaved)' : memories.selected.id }}
           <CopyIdButton v-if="!memories.creatingNew" :id="memories.selected.id" />
         </span>
@@ -313,7 +313,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           <div class="flex items-center gap-3">
             <span v-if="maxContentTokens != null" class="font-mono"
               :title="tokenOverLimit ? 'Exceeds max_content_tokens — split into an index memory plus fragments before saving' : 'Title + content token count'"
-              :style="`font-size:10px; color:${tokenOverLimit ? 'var(--hm-danger)' : 'var(--hm-text-tertiary)'}`">
+              :style="`font-size:var(--fs-micro); color:${tokenOverLimit ? 'var(--hm-danger)' : 'var(--hm-text-tertiary)'}`">
               {{ tokenCount }}/{{ maxContentTokens }}
             </span>
             <div class="content-toggle" role="tablist" aria-label="Content view">
@@ -327,7 +327,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           </div>
         </div>
         <div v-if="pendingDiff" class="mb-6 rounded"
-          style="font-family:var(--hm-font-code); font-size:12px; line-height:1.6; padding:12px 14px;
+          style="font-family:var(--hm-font-code); font-size:var(--fs-caption); line-height:1.6; padding:12px 14px;
                  background:var(--hm-mono-bg); border:0.5px solid var(--hm-border-subtle)">
           <div style="color:var(--hm-text-secondary); white-space:pre-wrap; word-break:break-word">{{ pendingDiff.context }}</div>
           <div v-if="pendingDiff.removed" style="color:var(--hm-danger); text-decoration:line-through; white-space:pre-wrap; word-break:break-word">- {{ pendingDiff.removed }}</div>
@@ -339,7 +339,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             id="mem-content"
             ref="contentEl"
             class="hm-input resize-none w-full"
-            style="height:40vh; min-height:160px; padding:10px 12px; font-family:var(--hm-font-code); font-size:12px; line-height:1.6; background:var(--hm-mono-bg)"
+            style="height:40vh; min-height:160px; padding:10px 12px; font-family:var(--hm-font-code); font-size:var(--fs-caption); line-height:1.6; background:var(--hm-mono-bg)"
             :value="memories.draft?.content"
             @input="onContentInput"
             @keydown="onContentKeydown"
@@ -416,11 +416,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <div class="flex items-center justify-between px-5"
         style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
         <span v-if="memories.selected" class="flex items-center gap-2 font-mono"
-          style="font-size:11px; color:var(--hm-text-tertiary)">
+          style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
           updated {{ fmtDate(memories.selected.updated_at) }}
           <LayerBadge :layer="memories.selected.layer" />
         </span>
-        <span v-else class="font-mono" style="font-size:11px; color:var(--hm-text-tertiary)">
+        <span v-else class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
           not saved yet
         </span>
         <div class="flex items-center gap-2">
@@ -468,7 +468,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   display: block;
   width: 100%;
   font-family: var(--hm-font-sans);
-  font-size: 20px;
+  font-size: var(--fs-heading);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.3;
@@ -503,7 +503,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   padding: 9px 12px;
   border-radius: 6px;
   border: 0.5px solid var(--hm-border-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
 }
@@ -515,7 +515,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 
 .conn-row__rel {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--fs-micro);
   color: var(--hm-text-tertiary);
   background: var(--hm-bg-elevated);
   border: 0.5px solid var(--hm-border-subtle);
@@ -538,7 +538,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 }
 
 .flag-option {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--hm-text-secondary);
   background: none;
   border: none;
@@ -561,7 +561,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 }
 
 .content-toggle__btn {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 500;
   padding: 3px 8px;
   border-radius: 4px;
@@ -602,7 +602,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   width: 100%;
   text-align: left;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--hm-text-secondary);
   background: none;
   border: none;
@@ -626,14 +626,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 }
 
 .conflict-banner__title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--hm-warning);
   margin-bottom: 4px;
 }
 
 .conflict-banner__body {
-  font-size: 11px;
+  font-size: var(--fs-micro);
   color: var(--hm-text-secondary);
 }
 </style>
