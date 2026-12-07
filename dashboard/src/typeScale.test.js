@@ -16,8 +16,8 @@ const STEPS = {
   display: '1.5rem',
   stat: '2.25rem',
 }
-// Areas already on the scale. Each task adds its own; the last one replaces them with '.'.
-const AREAS = ['style.css', 'App.vue', 'components/shared', 'components/sidebar', 'components/settings', 'views/SettingsView.vue', 'components/memories', 'components/feedback', 'components/audit', 'views/FeedbackView.vue']
+// The whole source tree is on the scale.
+const AREAS = ['.']
 
 function files(area) {
   const p = SRC + area

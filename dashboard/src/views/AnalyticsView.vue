@@ -40,8 +40,8 @@ function openMemory(id) {
 
 <template>
   <div class="flex-1 overflow-y-auto px-8 py-8">
-    <h2 class="mb-1 font-medium" style="font-size:16px; color:var(--hm-text-primary)">Analytics</h2>
-    <p class="mb-6" style="font-size:12px; color:var(--hm-text-tertiary)">How your memory store is growing and holding together</p>
+    <h2 class="mb-1 font-medium" style="font-size:var(--fs-lead); color:var(--hm-text-primary)">Analytics</h2>
+    <p class="mb-6" style="font-size:var(--fs-caption); color:var(--hm-text-tertiary)">How your memory store is growing and holding together</p>
 
     <div class="analytics-inner">
       <div class="statgrid span-all">
@@ -174,12 +174,12 @@ function openMemory(id) {
 .statgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 
 .anrange { display: flex; gap: 2px; background: var(--hm-bg-overlay); border-radius: 4px; padding: 2px; flex-shrink: 0; }
-.anrange__btn { font-family: var(--hm-font-mono); font-size: 11px; padding: 4px 10px; border: none; background: none; color: var(--hm-text-secondary); border-radius: 3px; cursor: pointer; transition: background .15s, color .15s; }
+.anrange__btn { font-family: var(--hm-font-mono); font-size: var(--fs-micro); padding: 4px 10px; border: none; background: none; color: var(--hm-text-secondary); border-radius: 3px; cursor: pointer; transition: background .15s, color .15s; }
 .anrange__btn:hover { color: var(--hm-text-primary); }
 .anrange__btn.active { background: var(--hm-bg-elevated); color: var(--hm-text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 
 .anlegend { display: flex; gap: 14px; flex-shrink: 0; flex-wrap: wrap; }
-.anlegend__item { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--hm-text-secondary); white-space: nowrap; margin-top: 10px; }
+.anlegend__item { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--hm-text-secondary); white-space: nowrap; margin-top: 10px; }
 .sw { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; display: inline-block; }
 .sw--preference { background: var(--hm-personal); }
 .sw--project { background: var(--hm-workspace); }
@@ -192,26 +192,26 @@ function openMemory(id) {
 .compbar__seg--project { background: var(--hm-workspace); }
 .compbar__seg--history { background: var(--hm-accent); }
 .complist { display: flex; flex-direction: column; gap: 6px; margin: 13px 0 16px; }
-.comprow { display: grid; grid-template-columns: 9px 1fr auto 30px; align-items: center; gap: 9px; font-size: 12px; }
+.comprow { display: grid; grid-template-columns: 9px 1fr auto 30px; align-items: center; gap: 9px; font-size: var(--fs-caption); }
 .comprow__k { color: var(--hm-text-secondary); }
-.comprow__pct { color: var(--hm-text-tertiary); font-size: 11.5px; }
+.comprow__pct { color: var(--hm-text-tertiary); font-size: var(--fs-caption); }
 .comprow__n { color: var(--hm-text-primary); text-align: right; font-variant-numeric: tabular-nums; }
 .divider { border: none; border-top: 0.5px solid var(--hm-border-default); margin: 0 0 16px; }
 
 .minigrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .mini { background: var(--hm-bg-surface); border: 0.5px solid var(--hm-border-default); border-radius: 4px; padding: 9px 10px; }
-.mini__n { font-weight: 700; font-size: 19px; color: var(--hm-text-primary); line-height: 1.1; letter-spacing: -0.03em; }
+.mini__n { font-weight: 700; font-size: var(--fs-title); color: var(--hm-text-primary); line-height: 1.1; letter-spacing: -0.03em; }
 .mini__n.is-warn { color: var(--hm-accent); }
-.mini__k { font-size: 10px; color: var(--hm-text-tertiary); margin-top: 2px; }
+.mini__k { font-size: var(--fs-micro); color: var(--hm-text-tertiary); margin-top: 2px; }
 
 .hubrow { display: grid; grid-template-columns: auto minmax(0, 1fr) 180px 26px 18px; align-items: center; gap: 12px; padding: 6px 8px; margin: 0 -8px; border-radius: 4px; cursor: pointer; transition: background .14s; }
 .hubrow:hover { background: var(--hm-bg-overlay); }
-.hubrow__title { font-size: 13px; color: var(--hm-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hubrow__title { font-size: var(--fs-ui); color: var(--hm-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hubrow__track { height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--hm-border-default) 45%, transparent); overflow: hidden; }
 .hubrow__fill { height: 100%; border-radius: 2px; }
-.hubrow__n { font-size: 11.5px; color: var(--hm-text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+.hubrow__n { font-size: var(--fs-caption); color: var(--hm-text-primary); text-align: right; font-variant-numeric: tabular-nums; }
 .hubrow__go { color: var(--hm-text-tertiary); flex-shrink: 0; }
-.anfoot { margin-top: 16px; padding-top: 13px; border-top: 0.5px solid var(--hm-border-default); font-size: 11.5px; color: var(--hm-text-tertiary); }
+.anfoot { margin-top: 16px; padding-top: 13px; border-top: 0.5px solid var(--hm-border-default); font-size: var(--fs-caption); color: var(--hm-text-tertiary); }
 
 @media (max-width: 1080px) {
   .statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

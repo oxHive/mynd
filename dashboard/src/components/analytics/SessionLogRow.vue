@@ -24,18 +24,18 @@ const relativeTime = computed(() => {
       <svg class="session-row__chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
         <path d="M1 1l3 3-3 3" fill="none" stroke="var(--hm-text-tertiary)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
-      <span style="font-size:12px; color:var(--hm-text-primary); width:140px">{{ log.project_name }}</span>
-      <span style="font-size:11px; color:var(--hm-text-tertiary); width:70px">{{ relativeTime }}</span>
+      <span style="font-size:var(--fs-caption); color:var(--hm-text-primary); width:140px">{{ log.project_name }}</span>
+      <span style="font-size:var(--fs-micro); color:var(--hm-text-tertiary); width:70px">{{ relativeTime }}</span>
       <div class="flex-1" style="height:6px; background:var(--hm-bg-overlay); border-radius:3px; overflow:hidden">
         <div :style="{ width: pct + '%', height: '100%', background: barColor }"></div>
       </div>
-      <span style="font-size:11px; color:var(--hm-text-secondary); width:110px; text-align:right; font-variant-numeric:tabular-nums">
+      <span style="font-size:var(--fs-micro); color:var(--hm-text-secondary); width:110px; text-align:right; font-variant-numeric:tabular-nums">
         {{ log.used_tokens }} / {{ log.max_tokens }} tok
       </span>
-      <span v-if="log.truncated" style="font-size:10px; color:var(--hm-warning); width:60px; text-align:right">truncated</span>
+      <span v-if="log.truncated" style="font-size:var(--fs-micro); color:var(--hm-warning); width:60px; text-align:right">truncated</span>
     </div>
 
-    <div v-if="expanded" class="session-row__detail" style="font-size:11px">
+    <div v-if="expanded" class="session-row__detail" style="font-size:var(--fs-micro)">
       <div v-for="l in log.loaded" :key="l.id" class="flex justify-between py-1" style="color:var(--hm-text-secondary)">
         <span>{{ l.title }}</span>
         <span style="color:var(--hm-text-tertiary)">{{ l.tokens }} tok</span>

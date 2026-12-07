@@ -10,11 +10,11 @@ defineProps({
 <template>
   <div class="rounded-lg p-4 flex flex-col gap-1"
     style="background:var(--hm-bg-elevated); border:0.5px solid var(--hm-border-default)">
-    <div class="font-mono uppercase" style="font-size:10px; letter-spacing:0.14em; color:var(--hm-text-tertiary)">{{ label }}</div>
-    <div class="font-semibold" style="font-size:34px; line-height:1.05; letter-spacing:-0.04em; color:var(--hm-text-primary); font-variant-numeric:tabular-nums">{{ value }}</div>
-    <div class="flex items-center gap-2" style="font-size:11.5px; color:var(--hm-text-tertiary)">
+    <div class="font-mono uppercase" style="font-size:var(--fs-micro); letter-spacing:0.14em; color:var(--hm-text-tertiary)">{{ label }}</div>
+    <div class="font-semibold" style="font-size:var(--fs-stat); line-height:1.05; letter-spacing:-0.04em; color:var(--hm-text-primary); font-variant-numeric:tabular-nums">{{ value }}</div>
+    <div class="flex items-center gap-2" style="font-size:var(--fs-caption); color:var(--hm-text-tertiary)">
       <span v-if="trend != null" class="inline-flex items-center gap-1 rounded-sm font-mono"
-        style="font-size:11px; font-weight:500; padding:1px 5px 1px 3px"
+        style="font-size:var(--fs-micro); font-weight:500; padding:1px 5px 1px 3px"
         :style="trend >= 0
           ? 'background:var(--hm-workspace-bg); color:var(--hm-workspace)'
           : 'background:var(--hm-danger-bg); color:var(--hm-danger)'">

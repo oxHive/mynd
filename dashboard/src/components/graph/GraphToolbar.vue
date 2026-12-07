@@ -176,7 +176,7 @@ function resetZoom() {
 }
 
 .zoom-group__label {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   color: var(--hm-text-tertiary);
   padding: 0 4px;
   min-width: 22px;
