@@ -12,6 +12,13 @@ test.describe('type scale (MYND-009)', () => {
     expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('14px')
   })
 
+  test("text ignores the browser's root font size", async ({ page }) => {
+    await page.goto('/#/memories')
+    // A browser set to a larger default font raises the root size; px steps don't follow it.
+    await page.evaluate(() => { document.documentElement.style.fontSize = '20px' })
+    expect(await page.evaluate(() => getComputedStyle(document.body).fontSize)).toBe('14px')
+  })
+
   test('no view content runs past the window at 1024px', async ({ page, api }) => {
     await page.setViewportSize({ width: 1024, height: 800 })
     // Real content, so lists, cards and tag pills render at their new sizes.

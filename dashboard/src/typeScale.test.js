@@ -6,16 +6,18 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const SRC = fileURLToPath(new URL('./', import.meta.url))
+// In px, not rem: the layout, the canvas labels and the Base font size zoom
+// (MYND-017) are all px, so text must not follow the browser's font setting.
 const STEPS = {
-  micro: '0.6875rem',
-  caption: '0.75rem',
-  ui: '0.8125rem',
-  body: '0.875rem',
-  lead: '1rem',
-  title: '1.125rem',
-  heading: '1.25rem',
-  display: '1.5rem',
-  stat: '2.25rem',
+  micro: '11px',
+  caption: '12px',
+  ui: '13px',
+  body: '14px',
+  lead: '16px',
+  title: '18px',
+  heading: '20px',
+  display: '24px',
+  stat: '36px',
 }
 // The whole source tree is on the scale.
 const AREAS = ['.']

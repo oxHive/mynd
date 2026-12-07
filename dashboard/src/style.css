@@ -237,16 +237,18 @@
   --hm-font-mono: "Hanken Grotesk", sans-serif;
   --hm-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* Type scale (MYND-009): every text size is one of these nine steps. */
-  --fs-micro: 0.6875rem;
-  --fs-caption: 0.75rem;
-  --fs-ui: 0.8125rem;
-  --fs-body: 0.875rem;
-  --fs-lead: 1rem;
-  --fs-title: 1.125rem;
-  --fs-heading: 1.25rem;
-  --fs-display: 1.5rem;
-  --fs-stat: 2.25rem;
+  /* Type scale (MYND-009): every text size is one of these nine steps. In px,
+     not the design's rem: layout, canvas labels and the Base font size zoom are
+     px, so text must not follow the browser's own font-size setting. */
+  --fs-micro: 11px;
+  --fs-caption: 12px;
+  --fs-ui: 13px;
+  --fs-body: 14px;
+  --fs-lead: 16px;
+  --fs-title: 18px;
+  --fs-heading: 20px;
+  --fs-display: 24px;
+  --fs-stat: 36px;
 }
 
 /* Self-hosted fonts (see assets/fonts/LICENSES.md); no network needed. */
