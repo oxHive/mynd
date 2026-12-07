@@ -1,46 +1,88 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useThemeStore } from '../../stores/theme.js'
-import { useFontScaleStore, MIN_PERCENT, MAX_PERCENT, DEFAULT_PERCENT } from '../../stores/fontScale.js'
+import { useFontScaleStore, MIN_PX, MAX_PX, DEFAULT_PX } from '../../stores/fontScale.js'
 import SegmentedControl from '../shared/SegmentedControl.vue'
+import FilterChip from '../shared/FilterChip.vue'
 import SettingRow from './SettingRow.vue'
 
 const theme = useThemeStore()
 const fontScale = useFontScaleStore()
 
 const mode = computed({ get: () => theme.mode, set: v => theme.setMode(v) })
-const pct = computed(() => ((fontScale.percent - MIN_PERCENT) / (MAX_PERCENT - MIN_PERCENT)) * 100 + '%')
 
 const THEME_OPTIONS = [
   { value: 'system', label: 'System', icon: 'computer' },
   { value: 'light', label: 'Light', icon: 'light_mode' },
   { value: 'dark', label: 'Dark', icon: 'dark_mode' },
 ]
+
+const PRESETS = [[13, 'Small'], [14, 'Default'], [16, 'Large'], [18, 'Larger']]
+const INFO = 'The size of body text. Everything else scales with it. Set the same number on another device to get the same size.'
+
+// What the field shows while typing; the store only changes on commit.
+const draft = ref(String(fontScale.px))
+watch(() => fontScale.px, v => { draft.value = String(v) })
+
+function commit() {
+  const n = parseFloat(draft.value)
+  if (Number.isFinite(n)) fontScale.setPx(n)
+  // Always resync: a clamped value equal to the current one doesn't fire the watcher.
+  draft.value = String(fontScale.px)
+}
 </script>
 
 <template>
   <div class="rounded-xl border border-line bg-card px-[18px] py-1">
     <SettingRow label="Theme"><SegmentedControl v-model="mode" :options="THEME_OPTIONS" label="Theme" /></SettingRow>
     <hr class="m-0 h-px border-0 bg-line" />
-    <SettingRow label="Text size" hint="Scales text, spacing and layout.">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <div class="flex min-w-0 max-w-[240px] flex-[1_1_140px] items-center gap-2.5">
-          <span class="font-headline text-[11px] font-bold leading-none text-fg-faint">A</span>
-          <input
-            :value="fontScale.percent"
-            type="range"
-            class="range min-w-[60px] flex-1"
-            :min="MIN_PERCENT"
-            :max="MAX_PERCENT"
-            step="5"
-            aria-label="Text size"
-            :style="{ '--pct': pct }"
-            @input="fontScale.setPercent(+$event.target.value)"
-          />
-          <span class="font-headline text-[17px] font-bold leading-none text-fg-faint">A</span>
+    <SettingRow label="Base font size" :hint="'Default ' + DEFAULT_PX + ' px'" :info="INFO">
+      <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+        <div class="inline-flex h-[34px] items-stretch overflow-hidden rounded-md border border-field-line bg-field" role="group" aria-label="Base font size">
+          <button
+            type="button"
+            class="inline-flex w-[34px] items-center justify-center text-fg-muted enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
+            aria-label="Smaller, 1 px"
+            :disabled="fontScale.px <= MIN_PX"
+            @click="fontScale.setPx(fontScale.px - 1)"
+          >
+            <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">remove</span>
+          </button>
+          <label class="inline-flex cursor-text items-center gap-[3px] border-x border-line px-2.5 focus-within:shadow-[inset_0_0_0_2px_var(--accent)]">
+            <input
+              :value="draft"
+              type="number"
+              inputmode="numeric"
+              :min="MIN_PX"
+              :max="MAX_PX"
+              step="1"
+              :aria-label="`Base font size in pixels, ${MIN_PX} to ${MAX_PX}`"
+              class="w-[2.4em] bg-transparent p-0 text-right font-mono text-sm font-semibold text-fg-strong outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              @input="draft = $event.target.value"
+              @keydown.enter.prevent="commit"
+              @blur="commit"
+            />
+            <span class="text-xs text-fg-muted" aria-hidden="true">px</span>
+          </label>
+          <button
+            type="button"
+            class="inline-flex w-[34px] items-center justify-center text-fg-muted enabled:hover:bg-chip enabled:hover:text-fg-strong disabled:opacity-50"
+            aria-label="Larger, 1 px"
+            :disabled="fontScale.px >= MAX_PX"
+            @click="fontScale.setPx(fontScale.px + 1)"
+          >
+            <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">add</span>
+          </button>
         </div>
-        <span class="w-10 text-right font-headline text-[13px] tabular-nums text-fg-strong">{{ fontScale.percent }}%</span>
-        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" :disabled="fontScale.percent === DEFAULT_PERCENT" @click="fontScale.reset">Reset</button>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Presets">
+          <FilterChip
+            v-for="[n, name] in PRESETS"
+            :key="n"
+            :label="`${name} ${n}`"
+            :active="fontScale.px === n"
+            @select="fontScale.setPx(n)"
+          />
+        </div>
       </div>
     </SettingRow>
   </div>

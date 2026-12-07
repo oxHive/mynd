@@ -2,10 +2,17 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { readStored } from '../lib/localStore'
 
-const STORAGE_KEY = 'mynd.fontScale'
-export const MIN_PERCENT = 80
-export const MAX_PERCENT = 130
-export const DEFAULT_PERCENT = 100
+const STORAGE_KEY = 'mynd.baseFontPx'
+const LEGACY_PERCENT_KEY = 'mynd.fontScale' // the old 80-130% slider, migrated once
+export const MIN_PX = 12
+export const MAX_PX = 20
+export const DEFAULT_PX = 14
+
+const clampPx = v => Math.min(MAX_PX, Math.max(MIN_PX, Math.round(v)))
+const positive = raw => {
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
 
 // Almost every component here sets font-size in hardcoded px, not rem, so a
 // CSS variable scale wouldn't reach most of the app. `zoom` scales the whole
@@ -13,24 +20,28 @@ export const DEFAULT_PERCENT = 100
 // (unlike `transform: scale`, which just visually stretches without
 // adjusting layout), so it's the only lever that touches "anything else"
 // as the user asked, without rewriting every inline font-size in the app.
+// The setting is a base font size in px; the body size (14 px) is zoom 1.
 export const useFontScaleStore = defineStore('fontScale', () => {
-  const stored = parseInt(readStored(STORAGE_KEY), 10)
-  const percent = ref(
-    Number.isFinite(stored) && stored >= MIN_PERCENT && stored <= MAX_PERCENT ? stored : DEFAULT_PERCENT
+  const storedPx = positive(readStored(STORAGE_KEY))
+  const legacyPercent = positive(readStored(LEGACY_PERCENT_KEY))
+  const px = ref(
+    storedPx !== null ? clampPx(storedPx)
+      : legacyPercent !== null ? clampPx((DEFAULT_PX * legacyPercent) / 100)
+        : DEFAULT_PX
   )
 
-  watch(percent, (v) => {
-    document.documentElement.style.zoom = `${v}%`
-    localStorage.setItem(STORAGE_KEY, String(v))
+  // Storage can be blocked (private windows, blocked site data); the size
+  // still applies for this session.
+  try { localStorage.removeItem(LEGACY_PERCENT_KEY) } catch { /* blocked */ }
+
+  watch(px, (v) => {
+    document.documentElement.style.zoom = String(v / DEFAULT_PX)
+    try { localStorage.setItem(STORAGE_KEY, String(v)) } catch { /* blocked */ }
   }, { immediate: true })
 
-  function setPercent(next) {
-    percent.value = Math.min(MAX_PERCENT, Math.max(MIN_PERCENT, Math.round(next)))
+  function setPx(next) {
+    if (Number.isFinite(next)) px.value = clampPx(next)
   }
 
-  function reset() {
-    setPercent(DEFAULT_PERCENT)
-  }
-
-  return { percent, setPercent, reset }
+  return { px, setPx }
 })
