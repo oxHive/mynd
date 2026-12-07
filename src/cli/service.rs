@@ -897,7 +897,7 @@ fn other_binary_note(
     exe_in: fn(&str) -> Option<PathBuf>,
     upgraded: &Path,
 ) -> Option<String> {
-    let reinstall = "Reinstall it with `mynd service install` to run the new version.";
+    let reinstall = "Reinstall it with `mynd service install` and the flags you installed it with (such as --dashboard or --matrix) to run the new version.";
     let Some(runs) = std::fs::read_to_string(unit_file)
         .ok()
         .and_then(|content| exe_in(&content))
@@ -1046,7 +1046,7 @@ mod upgrade_restart_tests {
     #[cfg(target_os = "linux")]
     fn other_note(runs: &Path, upgraded: &Path) -> String {
         format!(
-            "mynd runs {}, not the upgraded {}.\nReinstall it with `mynd service install` to run the new version.",
+            "mynd runs {}, not the upgraded {}.\nReinstall it with `mynd service install` and the flags you installed it with (such as --dashboard or --matrix) to run the new version.",
             runs.display(),
             upgraded.display()
         )
@@ -1111,7 +1111,7 @@ mod upgrade_restart_tests {
         touch(&b);
         let unit_file = dir.path().join("mynd.service");
         let unknown = Some(format!(
-            "mynd runs an unknown binary (could not read {}), not the upgraded {}.\nReinstall it with `mynd service install` to run the new version.",
+            "mynd runs an unknown binary (could not read {}), not the upgraded {}.\nReinstall it with `mynd service install` and the flags you installed it with (such as --dashboard or --matrix) to run the new version.",
             unit_file.display(),
             b.display()
         ));
