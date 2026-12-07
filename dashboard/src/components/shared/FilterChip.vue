@@ -13,7 +13,7 @@ const chipStyle = computed(() => {
 </script>
 
 <template>
-  <button @click="$emit('select', value)" class="hm-btn hm-btn-sm" :style="chipStyle">
+  <button @click="$emit('select', value)" class="hm-btn hm-btn-sm" :style="chipStyle" :aria-pressed="active">
     {{ label }}
   </button>
 </template>
