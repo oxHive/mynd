@@ -40,4 +40,11 @@ describe('MemoryDetail org layer picker gating', () => {
     const orgBtn = wrapper.findAll('button').find(b => b.text() === 'org')
     expect(orgBtn.attributes('disabled')).toBeUndefined()
   })
+
+  it('names Delete after what it deletes (MYND-006)', () => {
+    useMemoriesStore().select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'workspace' })
+    const wrapper = mountDetail()
+    const del = wrapper.findAll('button').find(b => b.text() === 'Delete')
+    expect(del.attributes('aria-label')).toBe('Delete memory')
+  })
 })

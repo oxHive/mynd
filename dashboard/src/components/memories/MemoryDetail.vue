@@ -276,7 +276,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                 @click="flag(r)">{{ r }}</button>
             </div>
           </div>
-          <button class="hm-btn hm-btn-danger hm-btn-sm" @click="showDeleteModal = true">Delete</button>
+          <button class="hm-btn hm-btn-danger hm-btn-sm" aria-label="Delete memory" @click="showDeleteModal = true">Delete</button>
         </div>
       </div>
 

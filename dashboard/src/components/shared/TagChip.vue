@@ -57,7 +57,7 @@ function cancelEdit() {
       : 'background:var(--hm-bg-elevated); color:var(--hm-text-tertiary); border:0.5px solid var(--hm-border-subtle)'}`"
     @dblclick="startEdit">
     {{ tag }}
-    <button v-if="removable" @click.stop="$emit('remove')" aria-label="Remove tag"
+    <button v-if="removable" type="button" @click.stop="$emit('remove')" :aria-label="`Remove tag ${tag}`"
       class="inline-flex items-center tag-remove-btn"
       :style="color ? `color:${color}` : 'color:var(--hm-text-tertiary)'">
       <PhX :size="size === 'md' ? 12 : 10" weight="bold" />
@@ -66,7 +66,9 @@ function cancelEdit() {
 </template>
 
 <style scoped>
-.tag-remove-btn:hover {
-  color: var(--hm-text-primary) !important;
+/* !important: beats the inline tag color. */
+.tag-remove-btn:hover,
+.tag-remove-btn:focus-visible {
+  color: var(--danger) !important;
 }
 </style>

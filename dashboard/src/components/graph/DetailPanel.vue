@@ -53,7 +53,7 @@ async function flag(signal) {
       <div class="flex items-center justify-between px-5 py-2.5"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
         <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Memory</span>
-        <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close" @click="graph.selectedNodeId = null">
+        <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close details" @click="graph.selectedNodeId = null">
           <PhX :size="14" weight="bold" />
         </button>
       </div>
