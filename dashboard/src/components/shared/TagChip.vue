@@ -45,7 +45,7 @@ function cancelEdit() {
 <template>
   <span v-if="editing" class="inline-flex items-center rounded-sm px-1.5 py-0.5"
     style="background:var(--hm-bg-elevated); border:0.5px solid var(--hm-border-default)">
-    <input ref="editInput" v-model="editValue"
+    <input ref="editInput" v-model="editValue" :aria-label="`Edit tag ${tag}`"
       class="hm-input text-micro font-mono" style="width:110px; height:16px; padding:0 2px; border:none; background:transparent"
       @keydown.enter.prevent="commitEdit"
       @keydown.esc="cancelEdit"

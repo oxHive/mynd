@@ -85,10 +85,10 @@ async function flag(signal) {
         <template v-if="graph.edgesFor(node.id).length">
           <label class="hm-label">CONNECTIONS · {{ graph.edgesFor(node.id).length }}</label>
           <div class="flex flex-col gap-1.5">
-            <div v-for="edge in graph.edgesFor(node.id)" :key="edge.id" class="conn-row" @click="goToConnection(edge)">
+            <button v-for="edge in graph.edgesFor(node.id)" :key="edge.id" type="button" class="conn-row" @click="goToConnection(edge)">
               <span class="font-mono conn-row__rel">{{ relationshipFor(edge) }}</span>
               <span class="conn-row__title">{{ otherMemory(edge)?.title || edge.target_id }}</span>
-            </div>
+            </button>
           </div>
         </template>
       </div>
@@ -101,7 +101,7 @@ async function flag(signal) {
         <div class="flex items-center gap-2">
           <CopyButton :command="`/memory-edit ${node.id}`" label="/memory-edit" />
           <div class="relative ml-auto">
-            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review"
+            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
               @click="flagOpen = !flagOpen" @keydown.esc="flagOpen = false">
               <PhFlag :size="14" />
             </button>
@@ -130,6 +130,8 @@ async function flag(signal) {
   border-radius: 6px;
   border: 0.5px solid var(--hm-border-subtle);
   font-size: var(--fs-caption);
+  width: 100%;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
 }

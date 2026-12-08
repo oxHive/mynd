@@ -135,6 +135,7 @@ function handleBlur() {
       <input class="hm-input" style="width:120px; height:22px; font-size:var(--fs-micro); padding:0 6px"
         v-model="inputValue"
         placeholder="add tag…"
+        aria-label="Add tag"
         @focus="showSuggestions = true"
         @input="rejectionError = ''"
         @keydown.enter.prevent="commit(inputValue)"

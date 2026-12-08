@@ -90,17 +90,18 @@ function toggle() {
 </script>
 
 <template>
-  <div class="relative" ref="root">
+  <div class="relative w-fit max-w-full" ref="root">
+    <!-- The clear × is a sibling, not a child: a button inside a button can't be reached by Tab. -->
     <button class="hm-btn hm-btn-sm" :class="modelValue ? 'hm-btn-default' : 'hm-btn-ghost'"
-      style="font-family:var(--hm-font-mono); max-width:100%" @click="toggle">
+      :style="`font-family:var(--hm-font-mono); max-width:100%${modelValue ? '; padding-right:28px' : ''}`" @click="toggle">
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">{{ activeLabel }}</span>
-      <span v-if="modelValue" class="tag-filter-clear inline-flex items-center" @click.stop="clear">
-        <PhX :size="11" weight="bold" />
-      </span>
+    </button>
+    <button v-if="modelValue" type="button" class="tag-filter-clear inline-flex items-center" aria-label="Clear tag filter" @click="clear">
+      <PhX :size="11" weight="bold" />
     </button>
 
     <div v-if="open" class="tag-filter-menu">
-      <input class="hm-input mb-2" style="font-size:var(--fs-caption)" v-model="query" placeholder="Search tags…" autofocus />
+      <input class="hm-input mb-2" style="font-size:var(--fs-caption)" v-model="query" placeholder="Search tags…" aria-label="Search tags" autofocus />
 
       <div v-if="!filteredGroups.namespaces.length && !filteredGroups.bare.length"
         style="font-size:var(--fs-micro); color:var(--hm-text-tertiary); padding:6px 2px">
@@ -128,6 +129,10 @@ function toggle() {
 
 <style scoped>
 .tag-filter-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--hm-text-tertiary);
   line-height: 1;
   padding: 0 1px;

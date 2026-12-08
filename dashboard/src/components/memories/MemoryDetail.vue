@@ -264,7 +264,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             <PhDownloadSimple :size="14" /> Download
           </button>
           <div class="relative">
-            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review"
+            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
               @click="flagOpen = !flagOpen" @keydown.esc="flagOpen = false">
               <PhFlag :size="14" />
             </button>
@@ -398,8 +398,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         <template v-if="memories.selected && graph.edgesFor(memories.selected.id).length">
           <label class="hm-label">CONNECTIONS · {{ graph.edgesFor(memories.selected.id).length }}</label>
           <div class="flex flex-col gap-1.5 mb-2">
-            <div v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
-              class="conn-row"
+            <button v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
+              type="button" class="conn-row"
               @click="memories.select(memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)))">
               <span class="font-mono conn-row__rel">
                 {{ relationshipFor(edge) }}
@@ -407,8 +407,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               <span class="conn-row__title">
                 {{ memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id))?.title || edge.target_id }}
               </span>
-              <span class="conn-row__arrow">→</span>
-            </div>
+              <span class="conn-row__arrow" aria-hidden="true">→</span>
+            </button>
           </div>
         </template>
       </div>
@@ -505,6 +505,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   border-radius: 6px;
   border: 0.5px solid var(--hm-border-subtle);
   font-size: var(--fs-caption);
+  width: 100%;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
 }

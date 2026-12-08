@@ -38,4 +38,12 @@ describe('MemoryList', () => {
     expect(tree.exists()).toBe(true)
     expect(tree.props('project')).toBe('alpha')
   })
+
+  it('labels the memory search (MYND-006)', () => {
+    setActivePinia(createPinia())
+    const wrapper = mount(MemoryList, {
+      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
+    })
+    expect(wrapper.find('input').attributes('aria-label')).toBe('Search memories')
+  })
 })

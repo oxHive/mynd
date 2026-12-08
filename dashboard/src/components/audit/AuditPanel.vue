@@ -84,7 +84,7 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
     </div>
 
     <div class="px-4 py-2 flex items-center gap-1.5" style="border-bottom:0.5px solid var(--hm-border-subtle)">
-      <select v-model="audit.project" class="hm-input" style="height:26px; font-size:var(--fs-caption)">
+      <select v-model="audit.project" aria-label="Project" class="hm-input" style="height:26px; font-size:var(--fs-caption)">
         <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
       </select>
       <button v-if="!audit.active" class="hm-btn hm-btn-primary hm-btn-sm" :disabled="!audit.project"
@@ -157,7 +157,7 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
             @click="revisingFor = p.id; feedbackText = ''">Revise</button>
         </div>
         <input v-if="revisingFor === p.id" v-model="feedbackText"
-          class="hm-input mt-2 w-full" placeholder="What should change? Enter to send"
+          class="hm-input mt-2 w-full" placeholder="What should change? Enter to send" aria-label="What should change?"
           @keyup.enter="submitRevise(p)" @keyup.esc="revisingFor = null" />
       </div>
 
