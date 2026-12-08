@@ -1,20 +1,35 @@
 <script setup>
+import { nextTick } from 'vue'
 import { useFeedbackStore } from '../stores/feedback.js'
 import ConflictCard from '../components/feedback/ConflictCard.vue'
 import FeedbackCard from '../components/feedback/FeedbackCard.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 
 const fb = useFeedbackStore()
+const TABS = ['conflicts', 'feedback']
+
+// Tablist pattern: Left/Right move to the previous/next tab, wrapping.
+async function onTabKey(e) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  e.preventDefault()
+  const next = TABS[(TABS.indexOf(fb.activeTab) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
+  fb.activeTab = next
+  await nextTick()
+  document.getElementById('fbtab-' + next)?.focus()
+}
 </script>
 
 <template>
   <div class="flex flex-col flex-1 overflow-hidden">
 
     <!-- Tabs -->
-    <div class="flex px-5 pt-4"
+    <div class="flex px-5 pt-4" role="tablist" aria-label="Feedback sections" @keydown="onTabKey"
       style="border-bottom:0.5px solid var(--hm-border-subtle); background:var(--hm-bg-surface)">
       <button
-        v-for="tab in ['conflicts','feedback']" :key="tab"
+        v-for="tab in TABS" :key="tab"
+        type="button" role="tab" :id="'fbtab-' + tab"
+        :aria-selected="fb.activeTab === tab" aria-controls="fbpanel"
+        :tabindex="fb.activeTab === tab ? 0 : -1"
         @click="fb.activeTab = tab"
         class="px-3 pb-2.5 font-mono capitalize"
         :style="fb.activeTab===tab
@@ -29,7 +44,7 @@ const fb = useFeedbackStore()
     </div>
 
     <!-- Content -->
-    <div class="flex-1 overflow-y-auto px-6 py-5">
+    <div id="fbpanel" role="tabpanel" :aria-labelledby="'fbtab-' + fb.activeTab" class="flex-1 overflow-y-auto px-6 py-5">
       <template v-if="fb.activeTab === 'conflicts'">
         <EmptyState v-if="!fb.conflicts.length" message="No conflicts."
           hint="Conflicts appear when a sync overwrites a local edit." />
