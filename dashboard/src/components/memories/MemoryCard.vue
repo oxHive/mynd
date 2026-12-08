@@ -89,12 +89,6 @@ const displayTags = computed(() => {
 .memory-card:focus-visible {
   background: var(--hm-bg-elevated);
   border-color: var(--hm-border-default);
-  outline: none;
-}
-
-.memory-card:focus-visible {
-  outline: 2px solid var(--hm-accent);
-  outline-offset: -2px;
 }
 
 .memory-card--selected-personal {

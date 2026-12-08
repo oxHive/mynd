@@ -76,7 +76,7 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
 </script>
 
 <template>
-  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg">
+  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark">
     <!-- overflow-y-auto: on short windows or large text sizes the status card's theme switcher would be clipped. -->
     <!-- Brand -->
     <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4">
@@ -95,7 +95,7 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
         :key="it.id"
         type="button"
         :aria-current="ui.activeView === it.id ? 'page' : undefined"
-        class="relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150"
+        class="relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2"
         :class="ui.activeView === it.id
           ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark'
           : 'text-side-muted hover:bg-side-hover hover:text-side-fg'"
