@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import AnalyticsView from './AnalyticsView.vue'
+import { useMemoriesStore } from '../stores/memories.js'
+import { useGraphStore } from '../stores/graph.js'
+import { useUiStore } from '../stores/ui.js'
+
+const now = Math.floor(Date.now() / 1000)
+const mem = (id, title, layer) => ({ id, title, layer, content: 'c', tags: ['topic:x'], memory_type: 'project', created_at: now, updated_at: now })
+
+function mountView() {
+  setActivePinia(createPinia())
+  useMemoriesStore().all = [mem('m1', 'Alpha', 'personal'), mem('m2', 'Beta', 'workspace'), mem('m3', 'Gamma', 'workspace')]
+  useGraphStore().edges = [
+    { id: 'e1', source_id: 'm1', target_id: 'm2', relationship: 'sibling', status: 'active' },
+    { id: 'e2', source_id: 'm1', target_id: 'm3', relationship: 'sibling', status: 'active' },
+  ]
+  return mount(AnalyticsView, { global: { stubs: { GrowthChart: true } } })
+}
+
+describe('AnalyticsView accessibility (MYND-006)', () => {
+  it('hub rows are buttons named by title, layer and connection count', () => {
+    const rows = mountView().findAll('button.hubrow')
+    expect(rows.map(r => r.attributes('aria-label'))).toEqual([
+      'Open Alpha, personal, 2 connections',
+      'Open Beta, workspace, 1 connection',
+      'Open Gamma, workspace, 1 connection',
+    ])
+    expect(rows[0].attributes('type')).toBe('button')
+    expect(rows[0].find('.hubrow__track').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('opening a hub row selects the memory and shows Memories', async () => {
+    const w = mountView()
+    await w.find('button.hubrow').trigger('click')
+    expect(useMemoriesStore().selected?.id).toBe('m1')
+    expect(useUiStore().activeView).toBe('memories')
+  })
+
+  it('range buttons are a labelled group with aria-pressed', async () => {
+    const group = mountView().find('[role="group"][aria-label="Time range"]')
+    const state = () => group.findAll('button').map(b => `${b.text()}:${b.attributes('aria-pressed')}`)
+    expect(state()).toEqual(['30d:false', '90d:true', 'All:false'])
+    await group.findAll('button')[0].trigger('click')
+    expect(state()).toEqual(['30d:true', '90d:false', 'All:false'])
+  })
+})
