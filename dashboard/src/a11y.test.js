@@ -242,3 +242,14 @@ describe('findControlA11yViolations', () => {
 it('every dashboard control is reachable by Tab and named', () => {
   expect(Object.entries(sources).flatMap(([f, s]) => findControlA11yViolations(s, f))).toEqual([])
 })
+
+// Component styles are unlayered, so `outline: none` in a :focus-visible rule
+// beats the global ring in style.css's base layer.
+it('no component style hides the keyboard focus ring', () => {
+  const hiding = Object.entries(sources).flatMap(([f, s]) =>
+    parse(s).descriptor.styles.flatMap(st =>
+      [...st.content.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, sel, body]) => sel.includes(':focus-visible') && /outline:\s*(none|0)\s*(;|$)/.test(body))
+        .map(([, sel]) => `${f}: ${sel.trim().replace(/\s+/g, ' ')}`)))
+  expect(hiding).toEqual([])
+})

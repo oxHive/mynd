@@ -552,7 +552,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 .flag-option:focus-visible {
   background: var(--hm-bg-elevated);
   color: var(--hm-text-primary);
-  outline: none;
+}
+
+/* Inset: the flag menu is tight. */
+.flag-option:focus-visible {
+  outline-offset: -2px;
 }
 
 .content-toggle {
