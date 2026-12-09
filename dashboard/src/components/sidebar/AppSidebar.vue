@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useFeedbackStore } from '../../stores/feedback.js'
 import { useGraphStore } from '../../stores/graph.js'
@@ -73,39 +73,59 @@ const orgSyncStatusText = computed(() => {
 const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.last_synced_at))
 
 const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
+
+// The rail shows only the dot, so its row's title carries the status (MYND-010).
+const connectionTitle = computed(() => connected.value
+  ? `Connected to ${serverAddress.value}${syncStatusText.value ? `, ${syncStatusText.value}` : ''}`
+  : `Disconnected from ${serverAddress.value}`)
+
+// A label that turns into a hover/focus tooltip in the icon rail. Opacity, not display,
+// hides it, so it stays its button's accessible name.
+
+const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-1/2 rail:-translate-y-1/2 rail:px-2.5 rail:py-[5px] rail:whitespace-nowrap rail:pointer-events-none rail:text-ui rail:text-side-fg rail:bg-side rail:border rail:border-side-border-raised rail:rounded-md rail:shadow-lg rail:opacity-0 rail:transition-opacity rail:duration-[120ms]'
+const RAIL_TIP_SHOWN = 'rail:group-hover:opacity-100 rail:group-focus-visible:opacity-100'
+
+// Escape hides the focused item's rail tooltip and leaves focus where it is (WCAG 1.4.13);
+// the next focus or hover shows tooltips again. Full width has no tooltip, so it's a no-op there.
+const hiddenTip = ref(null)
+const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
 </script>
 
 <template>
-  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark">
-    <!-- overflow-y-auto: on short windows or large text sizes the status card's theme switcher would be clipped. -->
+  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark rail:relative rail:z-40 rail:w-[68px] rail:overflow-visible">
+    <!-- overflow-y-auto (full width only): on short windows or large text sizes the status card's theme switcher would be clipped. -->
+    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font), about 440px (630px) with the update row. If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
     <!-- Brand -->
-    <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4">
+    <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4 rail:justify-center rail:px-0">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
-      <div class="min-w-0">
+      <div class="min-w-0 rail:hidden">
         <div class="font-headline text-micro font-semibold uppercase leading-none tracking-[0.2em] text-primary-dark">OxHive</div>
         <div class="mt-1 font-headline text-xl font-extrabold leading-none tracking-[-0.035em] text-white">Mynd</div>
       </div>
-      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted">v{{ ui.serverInfo?.version || '—' }}</span>
+      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted rail:hidden">v{{ ui.serverInfo?.version || '—' }}</span>
     </div>
 
     <!-- Nav -->
-    <nav class="flex flex-col gap-0.5 px-3 py-2">
+    <nav class="flex flex-col gap-0.5 px-3 py-2 rail:px-2.5">
       <button
         v-for="it in NAV_ITEMS"
         :key="it.id"
         type="button"
         :aria-current="ui.activeView === it.id ? 'page' : undefined"
-        class="relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2"
+        class="group relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2 rail:justify-center rail:gap-0 rail:px-0"
         :class="ui.activeView === it.id
-          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark'
+          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark rail:before:-left-2.5'
           : 'text-side-muted hover:bg-side-hover hover:text-side-fg'"
         @click="ui.requestActiveView(it.id)"
+        @keydown.esc="hiddenTip = it.id"
+        @blur="hiddenTip = null"
+        @mouseenter="hiddenTip = null"
       >
         <span class="material-symbols-outlined text-[21px]!" aria-hidden="true">{{ it.icon }}</span>
-        <span>{{ it.label }}</span>
+        <span :class="tipClass(it.id)">{{ it.label }}</span>
         <span
           v-if="navBadgeCount(it.id) > 0"
-          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark"
+          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark rail:absolute rail:top-[3px] rail:right-1.5 rail:ml-0 rail:h-4 rail:min-w-4 rail:px-1"
         >{{ navBadgeCount(it.id) }}</span>
       </button>
     </nav>
@@ -115,27 +135,32 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
     <button
       v-if="update.available && update.platformSupported"
       type="button"
-      class="mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg"
+      class="group relative mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg rail:mx-2.5 rail:justify-center rail:px-0"
       @click="update.changelogOpen = true"
+      @keydown.esc="hiddenTip = 'update'"
+      @blur="hiddenTip = null"
+      @mouseenter="hiddenTip = null"
     >
-      <span class="truncate">Update available</span>
-      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark">v{{ update.latestVersion }}</span>
+      <span class="material-symbols-outlined hidden rail:inline text-[21px]! text-gold-dark" aria-hidden="true">upgrade</span>
+      <span :class="['truncate', tipClass('update')]">Update available</span>
+      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark rail:hidden">v{{ update.latestVersion }}</span>
     </button>
 
     <!-- Status footer -->
-    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5">
-      <div class="flex items-center gap-2">
+    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
+      <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
+      <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
         <span
           class="h-[7px] w-[7px] shrink-0 rounded-full"
           :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
         ></span>
-        <span class="font-headline text-ui font-semibold text-side-fg">{{ connected ? 'Connected' : 'Disconnected' }}</span>
-        <span v-if="connected && syncStatusText" class="ml-auto text-micro" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
+        <span class="font-headline text-ui font-semibold text-side-fg rail:sr-only">{{ connected ? 'Connected' : 'Disconnected' }}</span>
+        <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
       </div>
-      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
+      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
+      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption rail:hidden" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
 
-      <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border">
+      <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border rail:hidden">
         <button
           type="button"
           class="flex flex-col gap-1 bg-side px-2.5 py-[9px] text-left transition-colors duration-150 hover:bg-side-hover"

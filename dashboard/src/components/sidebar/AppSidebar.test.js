@@ -33,6 +33,17 @@ describe('AppSidebar theme switcher', () => {
     await wrapper.vm.$nextTick()
     expect(radio('Light theme').attributes('aria-checked')).toBe('true')
   })
+
+  it('names the rail trigger after the current mode, and option labels add nothing to names (MYND-010)', async () => {
+    const wrapper = mount(AppSidebar)
+    const trigger = () => wrapper.get('button[aria-label^="Theme:"]')
+    expect(trigger().attributes('aria-label')).toBe('Theme: System')
+    useThemeStore().setMode('dark')
+    await wrapper.vm.$nextTick()
+    expect(trigger().attributes('aria-label')).toBe('Theme: Dark')
+    const shorts = wrapper.findAll('[role="radio"] span[aria-hidden="true"]:not(.material-symbols-outlined)')
+    expect(shorts.map(s => s.text())).toEqual(['System', 'Light', 'Dark'])
+  })
 })
 
 describe('AppSidebar org status row', () => {
@@ -82,5 +93,28 @@ describe('AppSidebar connection status', () => {
     const label = mount(AppSidebar).find('.text-gold-dark')
     expect(label.exists()).toBe(true)
     expect(label.text()).toBe('synced 20m ago')
+  })
+})
+
+describe('AppSidebar connection title (MYND-010)', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  const title = () => mount(AppSidebar).get('[title^="Connected"], [title^="Disconnected"]').attributes('title')
+
+  it('names the address and when it last synced', () => {
+    const ui = useUiStore()
+    ui.serverStatus = 'running'
+    ui.syncInfo = { enabled: true, last_synced_at: Math.floor(Date.now() / 1000) - 300 }
+    expect(title()).toBe('Connected to localhost:3456, synced 5m ago')
+  })
+
+  it('says when sync failed or is off, and when the server is unreachable', () => {
+    const ui = useUiStore()
+    ui.serverStatus = 'sync_failed'
+    expect(title()).toBe('Connected to localhost:3456, sync failed')
+    ui.serverStatus = 'running'
+    ui.syncInfo = null
+    expect(title()).toBe('Connected to localhost:3456')
+    ui.serverStatus = 'unreachable'
+    expect(title()).toBe('Disconnected from localhost:3456')
   })
 })

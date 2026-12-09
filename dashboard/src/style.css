@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Sidebar icon rail (MYND-010). px, not max-xl: rem breakpoints move with the browser's default font size. */
+@custom-variant rail (@media (max-width: 1279px));
 
 /* Tailwind v4's preflight leaves buttons on the default arrow cursor. */
 @layer base {
