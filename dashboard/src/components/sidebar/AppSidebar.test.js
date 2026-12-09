@@ -33,6 +33,17 @@ describe('AppSidebar theme switcher', () => {
     await wrapper.vm.$nextTick()
     expect(radio('Light theme').attributes('aria-checked')).toBe('true')
   })
+
+  it('names the rail trigger after the current mode, and option labels add nothing to names (MYND-010)', async () => {
+    const wrapper = mount(AppSidebar)
+    const trigger = () => wrapper.get('button[aria-label^="Theme:"]')
+    expect(trigger().attributes('aria-label')).toBe('Theme: System')
+    useThemeStore().setMode('dark')
+    await wrapper.vm.$nextTick()
+    expect(trigger().attributes('aria-label')).toBe('Theme: Dark')
+    const shorts = wrapper.findAll('[role="radio"] span[aria-hidden="true"]:not(.material-symbols-outlined)')
+    expect(shorts.map(s => s.text())).toEqual(['System', 'Light', 'Dark'])
+  })
 })
 
 describe('AppSidebar org status row', () => {

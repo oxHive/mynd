@@ -69,3 +69,80 @@ test('the rail status card shows the dot and keeps the status for screen readers
   await expect(aside(page).getByText('Conflicts', { exact: true })).toBeHidden()
   await expect(aside(page).locator('[title^="Connected to localhost:"]')).toHaveCount(1)
 })
+
+test.describe('theme flyout', () => {
+  const trigger = page => page.getByRole('button', { name: /^Theme: / })
+  const radio = (page, name) => page.getByRole('radio', { name })
+  const flyout = page => page.getByRole('radiogroup', { name: 'Theme' })
+
+  test('at 1280px the switcher sits in the card and there is no trigger', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/#/memories')
+    await expect(trigger(page)).toBeHidden()
+    await expect(radio(page, 'Dark theme')).toBeVisible()
+  })
+
+  test('hover opens it 10px right of the trigger, and an option sets the theme', async ({ page }) => {
+    await page.goto('/#/memories')
+    await expect(radio(page, 'Dark theme')).toBeHidden()
+    await trigger(page).hover()
+    await expect(radio(page, 'Dark theme')).toBeVisible()
+    const t = await box(trigger(page))
+    await expect.poll(async () => Math.round((await box(flyout(page))).x - (t.x + t.width))).toBe(10)
+    await radio(page, 'Dark theme').click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(trigger(page)).toHaveAccessibleName('Theme: Dark')
+  })
+
+  test('the pointer can rest in the gap on its way to the options', async ({ page }) => {
+    await page.goto('/#/memories')
+    await trigger(page).hover()
+    const t = await box(trigger(page))
+    await page.mouse.move(t.x + t.width + 5, t.y + t.height / 2)
+    await page.waitForTimeout(300)
+    await radio(page, 'Dark theme').click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  })
+
+  test('Tab opens it and reaches each option; tabbing past them closes it', async ({ page }) => {
+    await page.goto('/#/memories')
+    await tabTo(page, trigger(page))
+    for (const name of ['System theme', 'Light theme', 'Dark theme']) {
+      await page.keyboard.press('Tab')
+      await expect(radio(page, name)).toBeFocused()
+    }
+    await page.keyboard.press('Tab')
+    await expect(radio(page, 'Dark theme')).toBeHidden()
+  })
+
+  test('with reduced motion it neither slides nor grows', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/#/memories')
+    await trigger(page).hover()
+    // A position check races the 140ms slide, so check the timing: at most style.css's global 0.01ms.
+    const durations = await flyout(page).evaluate(el => getComputedStyle(el).transitionDuration.split(',').map(parseFloat))
+    expect(Math.max(...durations)).toBeLessThanOrEqual(0.0001)
+    await radio(page, 'Dark theme').hover()
+    await expect(radio(page, 'Dark theme')).toHaveCSS('scale', 'none')
+  })
+
+  test('on a 600px tall window the trigger stays on screen', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 600 })
+    await page.goto('/#/memories')
+    const t = await box(trigger(page))
+    expect(t.y + t.height).toBeLessThanOrEqual(600)
+  })
+
+  test.describe('on touch', () => {
+    test.use({ hasTouch: true })
+
+    test('a tap opens it, a tap picks an option, a tap elsewhere closes it', async ({ page }) => {
+      await page.goto('/#/memories')
+      await trigger(page).tap()
+      await radio(page, 'Dark theme').tap()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await page.touchscreen.tap(700, 400)
+      await expect(radio(page, 'Dark theme')).toBeHidden()
+    })
+  })
+})
