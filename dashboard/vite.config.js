@@ -10,7 +10,7 @@ export default defineConfig({
   ],
   server: {
     port: 5173,
-    proxy: { '/api': 'http://localhost:3456' },
+    proxy: { '/api': `http://localhost:${process.env.MYND_E2E_PORT || 3456}` },
   },
   build: {
     outDir: 'dist',
