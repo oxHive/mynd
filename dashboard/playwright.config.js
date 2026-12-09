@@ -12,6 +12,11 @@ import os from 'node:os'
 // data via the DELETE /api/v1/memories/all endpoint instead of a restart.
 const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mynd-e2e-'))
 const dbPath = path.join(scratchDir, 'test.db')
+// MYND_E2E_PORT runs the suite beside a mynd already serving the default port;
+// the dashboard port moves with it (3459 is taken whenever 3456 is).
+const port = Number(process.env.MYND_E2E_PORT || 3456)
+fs.mkdirSync(path.join(scratchDir, 'mynd'))
+fs.writeFileSync(path.join(scratchDir, 'mynd', 'config.toml'), `[server]\nport = ${port}\n\n[dashboard]\nport = ${port + 3}\n`)
 
 export default defineConfig({
   testDir: './e2e',
@@ -34,7 +39,7 @@ export default defineConfig({
         MYND_DB_PATH: dbPath,
         XDG_CONFIG_HOME: scratchDir,
       },
-      url: 'http://127.0.0.1:3456/api/v1/status',
+      url: `http://127.0.0.1:${port}/api/v1/status`,
       timeout: 180_000,
       reuseExistingServer: false,
       stdout: 'pipe',

@@ -20,20 +20,20 @@ const relativeTime = computed(() => {
 
 <template>
   <div class="session-row" :class="{ 'session-row--expanded': expanded }">
-    <div class="session-row__header" @click="expanded = !expanded">
+    <button type="button" class="session-row__header" :aria-expanded="expanded" @click="expanded = !expanded">
       <svg class="session-row__chevron" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
         <path d="M1 1l3 3-3 3" fill="none" stroke="var(--hm-text-tertiary)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       <span style="font-size:var(--fs-caption); color:var(--hm-text-primary); width:140px">{{ log.project_name }}</span>
       <span style="font-size:var(--fs-micro); color:var(--hm-text-tertiary); width:70px">{{ relativeTime }}</span>
-      <div class="flex-1" style="height:6px; background:var(--hm-bg-overlay); border-radius:3px; overflow:hidden">
-        <div :style="{ width: pct + '%', height: '100%', background: barColor }"></div>
-      </div>
+      <span class="flex-1" aria-hidden="true" style="display:block; height:6px; background:var(--hm-bg-overlay); border-radius:3px; overflow:hidden">
+        <span :style="{ display: 'block', width: pct + '%', height: '100%', background: barColor }"></span>
+      </span>
       <span style="font-size:var(--fs-micro); color:var(--hm-text-secondary); width:110px; text-align:right; font-variant-numeric:tabular-nums">
         {{ log.used_tokens }} / {{ log.max_tokens }} tok
       </span>
       <span v-if="log.truncated" style="font-size:var(--fs-micro); color:var(--hm-warning); width:60px; text-align:right">truncated</span>
-    </div>
+    </button>
 
     <div v-if="expanded" class="session-row__detail" style="font-size:var(--fs-micro)">
       <div v-for="l in log.loaded" :key="l.id" class="flex justify-between py-1" style="color:var(--hm-text-secondary)">
@@ -61,6 +61,8 @@ const relativeTime = computed(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  text-align: left;
   padding: 10px 12px;
   cursor: pointer;
   border-radius: 6px;

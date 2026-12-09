@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test'
 
-const API_BASE = 'http://127.0.0.1:3456'
+const API_BASE = `http://127.0.0.1:${process.env.MYND_E2E_PORT || 3456}`
 
 // Every test gets a clean memory store (DELETE /api/v1/memories/all) --
 // the backend itself is only spun up once per Playwright run (see

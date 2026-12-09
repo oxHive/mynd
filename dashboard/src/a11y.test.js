@@ -1,6 +1,8 @@
 // MYND-002: Material Symbols draws icons from ligature text ("close",
 // "delete"), so an icon that isn't aria-hidden is read aloud, and a button or
 // link holding only an icon has no accessible name unless it is labelled.
+// MYND-006: every control is reachable by Tab (no clickable <div>s), every
+// field has a name, and no control sits inside another.
 import { describe, it, expect } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
 
@@ -50,11 +52,15 @@ function silent(k) {
       !k.props.some(p => p.type === DIRECTIVE && (p.name === 'text' || p.name === 'html'))))
 }
 
-// Nothing but icons, looking through plain wrapper elements. Components
+// Phosphor icons (<PhX />) are SVG components: they read nothing, so they need
+// no aria-hidden, but a control holding only them still needs a name.
+const isPhosphor = node => node.type === ELEMENT && /^Ph[A-Z]/.test(node.tag)
+
+// Nothing but icons, looking through plain wrapper elements. Other components
 // (tagType != 0) are opaque here, so they count as content.
 function iconOnly(el) {
   const kids = visibleChildren(el).filter(k => !silent(k))
-  return kids.length > 0 && kids.every(k => isIcon(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
+  return kids.length > 0 && kids.every(k => isIcon(k) || isPhosphor(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
 }
 
 function findIconA11yViolations(source, file) {
@@ -80,6 +86,43 @@ function findIconA11yViolations(source, file) {
     }
   }
   walk(t.ast, false)
+  return out
+}
+
+const NATIVE = ['button', 'a', 'input', 'select', 'textarea', 'summary', 'label', 'option']
+const FIELDS = ['input', 'select', 'textarea']
+
+// An empty element or @click.self is a click-away backdrop (Escape closes it),
+// and aria-hidden marks a mouse-only duplicate of a reachable control.
+function clickableNonControl(el) {
+  const click = el.props.some(p => p.type === DIRECTIVE && p.name === 'on' && ['click', 'dblclick'].includes(p.arg?.content) &&
+    !p.modifiers.some(m => (m.content ?? m) === 'self'))
+  return click && el.tagType === 0 && !NATIVE.includes(el.tag) &&
+    !(attr(el, 'role') && attr(el, 'tabindex') !== undefined && attr(el, 'tabindex') !== '-1') &&
+    attr(el, 'aria-hidden') !== 'true' && visibleChildren(el).length > 0
+}
+
+function findControlA11yViolations(source, file) {
+  const { descriptor, errors } = parse(source)
+  const t = descriptor.template
+  if (!t) return []
+  if (errors.length || !t.ast || (t.lang && t.lang !== 'html')) return [`${file} template not checked`]
+  const out = []
+  // `inside` is the nearest enclosing <button> or <a>, whose content can't be interactive.
+  const walk = (node, inside) => {
+    for (const c of node.children ?? []) {
+      if (c.type !== ELEMENT) continue
+      const at = `${file}:${c.loc.start.line}`
+      const field = FIELDS.includes(c.tag)
+      if (inside && (isControl(c) || field)) out.push(`${at} ${c.tag} inside ${inside}`)
+      if (clickableNonControl(c)) out.push(`${at} click on ${c.tag} without role and tabindex`)
+      // An id means a <label for> names the field.
+      if (field && !['hidden', 'file'].includes(attr(c, 'type')) && !attr(c, 'aria-label')?.trim() &&
+        !attr(c, 'aria-labelledby')?.trim() && attr(c, 'id') === undefined) out.push(`${at} ${c.tag} without a name`)
+      walk(c, c.tag === 'button' || c.tag === 'a' ? c.tag : inside)
+    }
+  }
+  walk(t.ast, null)
   return out
 }
 
@@ -151,4 +194,65 @@ const sources = import.meta.glob('/src/**/*.vue', { query: '?raw', import: 'defa
 it('no dashboard template reads icons aloud or leaves icon-only controls unnamed', () => {
   expect(Object.keys(sources).length).toBeGreaterThan(50)
   expect(Object.entries(sources).flatMap(([f, s]) => findIconA11yViolations(s, f))).toEqual([])
+})
+
+describe('findIconA11yViolations with Phosphor icons', () => {
+  it('flags a button holding only a Phosphor icon', () => {
+    expect(findIconA11yViolations(sfc('<button title="Flag"><PhFlag :size="14" /></button>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
+  })
+  it('accepts a Phosphor icon next to text, and a labelled one', () => {
+    expect(findIconA11yViolations(sfc('<button><PhPlus /> New</button><button aria-label="Close"><PhX /></button>'), 'A.vue')).toEqual([])
+  })
+  it('does not ask Phosphor icons for aria-hidden', () => {
+    expect(findIconA11yViolations(sfc('<p><PhX /></p>'), 'A.vue')).toEqual([])
+  })
+})
+
+describe('findControlA11yViolations', () => {
+  const v = t => findControlA11yViolations(sfc(t), 'A.vue')
+  it('flags a clickable div or span', () => {
+    expect(v('<div @click="go"><span>Open</span></div>\n<span @click.stop="go">x</span>')).toEqual(['A.vue:1 click on div without role and tabindex', 'A.vue:2 click on span without role and tabindex'])
+  })
+  it('flags a double-click-only span', () => {
+    expect(v('<span @dblclick="edit">x</span>')).toEqual(['A.vue:1 click on span without role and tabindex'])
+  })
+  it('accepts role plus tabindex, native controls and components', () => {
+    expect(v('<div role="button" tabindex="0" @click="go">x</div><button @click="go">Go</button><MemoryCard @click="go">x</MemoryCard>')).toEqual([])
+  })
+  it('flags role without tabindex, or with tabindex -1 (not a Tab stop)', () => {
+    expect(v('<div role="button" @click="go">x</div><div role="button" tabindex="-1" @click="go">x</div>')).toEqual(['A.vue:1 click on div without role and tabindex', 'A.vue:1 click on div without role and tabindex'])
+  })
+  it('accepts click-away backdrops: empty, or @click.self', () => {
+    expect(v('<div class="fixed inset-0" @click="close"></div><div @click.self="close"><p>x</p></div>')).toEqual([])
+  })
+  it('accepts a mouse-only duplicate marked aria-hidden', () => {
+    expect(v('<span aria-hidden="true" @click="clear"><PhX /></span>')).toEqual([])
+  })
+  it('flags fields without a name', () => {
+    expect(v('<input placeholder="Search…" />\n<select><option>a</option></select>\n<textarea aria-label=" "></textarea>')).toEqual(['A.vue:1 input without a name', 'A.vue:2 select without a name', 'A.vue:3 textarea without a name'])
+  })
+  it('accepts aria-label (static or bound), aria-labelledby, id, file and hidden inputs', () => {
+    expect(v(`<input aria-label="Search" /><input :aria-label="'Edit ' + tag" /><input aria-labelledby="l" /><input id="t" /><input type="file" class="hidden" /><input type="hidden" />`)).toEqual([])
+  })
+  it('flags a control nested in a button or link', () => {
+    expect(v('<button>A <span role="button" tabindex="0" @click="x">B</span></button>\n<a href="/x"><button>C</button></a>')).toEqual(['A.vue:1 span inside button', 'A.vue:2 button inside a'])
+  })
+  it('reports a template it cannot read', () => {
+    expect(findControlA11yViolations(sfc('<button><span></button>'), 'A.vue')).toEqual(['A.vue template not checked'])
+  })
+})
+
+it('every dashboard control is reachable by Tab and named', () => {
+  expect(Object.entries(sources).flatMap(([f, s]) => findControlA11yViolations(s, f))).toEqual([])
+})
+
+// Component styles are unlayered, so `outline: none` in a :focus or
+// :focus-visible rule beats the global ring in style.css's base layer.
+it('no component style hides the keyboard focus ring', () => {
+  const hiding = Object.entries(sources).flatMap(([f, s]) =>
+    parse(s).descriptor.styles.flatMap(st =>
+      [...st.content.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, sel, body]) => /:focus(-visible)?(?![-\w])/.test(sel) && /outline(-style|-width)?\s*:\s*(none|0(px)?)(?![\w.])/.test(body))
+        .map(([, sel]) => `${f}: ${sel.trim().replace(/\s+/g, ' ')}`)))
+  expect(hiding).toEqual([])
 })

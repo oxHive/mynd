@@ -21,4 +21,12 @@ describe('GraphToolbar', () => {
     })
     expect(wrapper.text()).not.toContain('Org')
   })
+
+  it('labels the graph search (MYND-006)', () => {
+    setActivePinia(createPinia())
+    const wrapper = mount(GraphToolbar, {
+      global: { stubs: { TagFilter: true } },
+    })
+    expect(wrapper.find('input').attributes('aria-label')).toBe('Find a memory in the graph')
+  })
 })

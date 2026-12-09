@@ -184,13 +184,22 @@ function relationshipFor(edge) {
   return INVERSE_RELATIONSHIP[edge.relationship] ?? edge.relationship
 }
 
+const otherId = edge => (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)
+
 function goToMemory(id) {
   const target = memories.all.find(m => m.id === id)
   if (target) memories.select(target)
 }
 
-async function flag(signal) {
+const flagBtn = ref(null)
+// The menu unmounts on close; give focus back to its trigger so it isn't dropped.
+function closeFlag() {
   flagOpen.value = false
+  flagBtn.value?.focus()
+}
+
+async function flag(signal) {
+  closeFlag()
   await createFeedback({ memory_id: memories.selected.id, signal })
   ui.showToast(`Flagged as ${signal}`)
 }
@@ -263,9 +272,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             @click="downloadMarkdown">
             <PhDownloadSimple :size="14" /> Download
           </button>
-          <div class="relative">
-            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review"
-              @click="flagOpen = !flagOpen" @keydown.esc="flagOpen = false">
+          <div class="relative" @keydown.esc="closeFlag">
+            <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
+              @click="flagOpen = !flagOpen">
               <PhFlag :size="14" />
             </button>
             <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
@@ -276,7 +285,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                 @click="flag(r)">{{ r }}</button>
             </div>
           </div>
-          <button class="hm-btn hm-btn-danger hm-btn-sm" @click="showDeleteModal = true">Delete</button>
+          <button class="hm-btn hm-btn-danger hm-btn-sm" aria-label="Delete memory" @click="showDeleteModal = true">Delete</button>
         </div>
       </div>
 
@@ -317,11 +326,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               :style="`font-size:var(--fs-micro); color:${tokenOverLimit ? 'var(--hm-danger)' : 'var(--hm-text-tertiary)'}`">
               {{ tokenCount }}/{{ maxContentTokens }}
             </span>
-            <div class="content-toggle" role="tablist" aria-label="Content view">
-              <button type="button" role="tab" :aria-selected="contentView === 'markdown'"
+            <div class="content-toggle" role="group" aria-label="Content view">
+              <button type="button" :aria-pressed="contentView === 'markdown'"
                 class="content-toggle__btn" :class="{ 'content-toggle__btn--active': contentView === 'markdown' }"
                 @click="contentView = 'markdown'">Markdown</button>
-              <button type="button" role="tab" :aria-selected="contentView === 'raw'"
+              <button type="button" :aria-pressed="contentView === 'raw'"
                 class="content-toggle__btn" :class="{ 'content-toggle__btn--active': contentView === 'raw' }"
                 @click="contentView = 'raw'">Raw</button>
             </div>
@@ -398,17 +407,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         <template v-if="memories.selected && graph.edgesFor(memories.selected.id).length">
           <label class="hm-label">CONNECTIONS · {{ graph.edgesFor(memories.selected.id).length }}</label>
           <div class="flex flex-col gap-1.5 mb-2">
-            <div v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
-              class="conn-row"
-              @click="memories.select(memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)))">
+            <button v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
+              type="button" class="conn-row"
+              @click="goToMemory(otherId(edge))">
               <span class="font-mono conn-row__rel">
                 {{ relationshipFor(edge) }}
               </span>
               <span class="conn-row__title">
-                {{ memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id))?.title || edge.target_id }}
+                {{ memories.all.find(m => m.id === otherId(edge))?.title || otherId(edge) }}
               </span>
-              <span class="conn-row__arrow">→</span>
-            </div>
+              <span class="conn-row__arrow" aria-hidden="true">→</span>
+            </button>
           </div>
         </template>
       </div>
@@ -505,6 +514,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   border-radius: 6px;
   border: 0.5px solid var(--hm-border-subtle);
   font-size: var(--fs-caption);
+  width: 100%;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.1s, background 0.1s;
 }
@@ -550,7 +561,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 .flag-option:focus-visible {
   background: var(--hm-bg-elevated);
   color: var(--hm-text-primary);
-  outline: none;
+}
+
+/* Inset: the flag menu is tight. */
+.flag-option:focus-visible {
+  outline-offset: -2px;
 }
 
 .content-toggle {

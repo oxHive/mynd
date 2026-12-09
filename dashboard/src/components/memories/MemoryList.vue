@@ -62,6 +62,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
             ref="searchEl"
             class="hm-input pl-7"
             placeholder="Search…  ( / )"
+            aria-label="Search memories"
             :value="memories.searchQuery"
             @input="memories.searchQuery = $event.target.value"
           />
@@ -89,7 +90,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
       <div class="flex items-center gap-1.5 mt-2">
         <FilterChip label="list" value="list" :active="view === 'list'" @select="view = $event" />
         <FilterChip label="tree" value="tree" :active="view === 'tree'" @select="view = $event" />
-        <select v-if="view === 'tree' && projects.length" v-model="treeProject" class="hm-input"
+        <select v-if="view === 'tree' && projects.length" v-model="treeProject" aria-label="Project" class="hm-input"
           style="height:24px; font-size:var(--fs-micro); width:auto">
           <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
         </select>

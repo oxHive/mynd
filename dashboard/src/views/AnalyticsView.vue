@@ -54,8 +54,8 @@ function openMemory(id) {
 
       <AnalyticsPanel class="span-2" title="Memory growth" hint="Cumulative store size, with new memories per period">
         <template #right>
-          <div class="anrange">
-            <button v-for="r in RANGES" :key="r.k" class="anrange__btn" :class="{ active: range === r.k }" @click="range = r.k">{{ r.k }}</button>
+          <div class="anrange" role="group" aria-label="Time range">
+            <button v-for="r in RANGES" :key="r.k" type="button" class="anrange__btn" :class="{ active: range === r.k }" :aria-pressed="range === r.k" @click="range = r.k">{{ r.k }}</button>
           </div>
         </template>
         <GrowthChart v-if="growth.buckets.length" :buckets="growth.buckets" :step="growth.step" />
@@ -121,15 +121,16 @@ function openMemory(id) {
 
       <AnalyticsPanel class="span-2" title="Most connected memories" hint="Hubs carry the most context into a session">
         <div v-if="a.hubs.some(h => h.deg > 0)" class="sbrlist">
-          <div v-for="{ m, deg } in a.hubs" :key="m.id" class="hubrow" @click="openMemory(m.id)">
+          <button v-for="{ m, deg } in a.hubs" :key="m.id" type="button" class="hubrow"
+            :aria-label="`Open ${m.title}, ${m.layer}, ${deg} connection${deg === 1 ? '' : 's'}`" @click="openMemory(m.id)">
             <LayerBadge :layer="m.layer" />
             <span class="hubrow__title">{{ m.title }}</span>
-            <div class="hubrow__track"><div class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer})` }"></div></div>
+            <span class="hubrow__track" aria-hidden="true"><span class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer})` }"></span></span>
             <span class="hubrow__n font-mono">{{ deg }}</span>
             <svg class="hubrow__go" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-          </div>
+          </button>
         </div>
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No connections yet" hint="Accept a suggested link, or add a [phrase](mem_id) reference in a memory's content." />
         <div v-if="a.total" class="anfoot">
@@ -204,11 +205,11 @@ function openMemory(id) {
 .mini__n.is-warn { color: var(--hm-accent); }
 .mini__k { font-size: var(--fs-micro); color: var(--hm-text-tertiary); margin-top: 2px; }
 
-.hubrow { display: grid; grid-template-columns: auto minmax(0, 1fr) 180px 26px 18px; align-items: center; gap: 12px; padding: 6px 8px; margin: 0 -8px; border-radius: 4px; cursor: pointer; transition: background .14s; }
+.hubrow { display: grid; grid-template-columns: auto minmax(0, 1fr) 180px 26px 18px; align-items: center; gap: 12px; width: calc(100% + 16px); padding: 6px 8px; margin: 0 -8px; border-radius: 4px; text-align: left; cursor: pointer; transition: background .14s; }
 .hubrow:hover { background: var(--hm-bg-overlay); }
 .hubrow__title { font-size: var(--fs-ui); color: var(--hm-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hubrow__track { height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--hm-border-default) 45%, transparent); overflow: hidden; }
-.hubrow__fill { height: 100%; border-radius: 2px; }
+.hubrow__track { display: block; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--hm-border-default) 45%, transparent); overflow: hidden; }
+.hubrow__fill { display: block; height: 100%; border-radius: 2px; }
 .hubrow__n { font-size: var(--fs-caption); color: var(--hm-text-primary); text-align: right; font-variant-numeric: tabular-nums; }
 .hubrow__go { color: var(--hm-text-tertiary); flex-shrink: 0; }
 .anfoot { margin-top: 16px; padding-top: 13px; border-top: 0.5px solid var(--hm-border-default); font-size: var(--fs-caption); color: var(--hm-text-tertiary); }
