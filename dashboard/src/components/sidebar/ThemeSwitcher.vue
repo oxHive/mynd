@@ -10,12 +10,18 @@ const OPTIONS = [
   { value: 'dark', label: 'Dark theme', short: 'Dark', icon: 'dark_mode' },
 ]
 const current = computed(() => OPTIONS.find(o => o.value === theme.mode) ?? OPTIONS[0])
+
+// Escape closes the rail flyout by blurring whatever inside it has focus (WCAG 1.4.13).
+// Same query as the `rail` variant in style.css; at full width the options are always shown.
+function closeFlyout(e) {
+  if (window.matchMedia('(max-width: 1279px)').matches) e.target.blur()
+}
 </script>
 
 <template>
   <!-- MYND-005: same setting as Settings > Appearance > Theme. The sidebar is always dark, so side-* colors in both themes.
        MYND-010: in the rail, a trigger shows the current mode and hover or focus slides the options out to its right. -->
-  <div class="group/theme relative mt-2.5">
+  <div class="group/theme relative mt-2.5" @keydown.esc="closeFlyout">
     <!-- Safari doesn't focus a clicked button; focus is what keeps the flyout open after a tap. -->
     <button
       type="button"

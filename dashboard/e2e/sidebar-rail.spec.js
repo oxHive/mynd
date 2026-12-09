@@ -60,6 +60,19 @@ test('hidden rail labels let clicks through to the content', async ({ page }) =>
   expect(hitsSidebar).toBe(false)
 })
 
+// WCAG 1.4.13: content shown on focus can be dismissed. Full width has no tooltip, so Escape changes nothing there.
+test('Escape hides a focused rail label, and does nothing at full width', async ({ page }) => {
+  await page.goto('/#/memories')
+  await tabTo(page, navItem(page, 'Analytics'))
+  await expect(navLabel(page, 'Analytics')).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Escape')
+  await expect(navLabel(page, 'Analytics')).toHaveCSS('opacity', '0')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await navItem(page, 'Graph').focus()
+  await page.keyboard.press('Escape')
+  await expect(navItem(page, 'Graph')).toBeFocused()
+})
+
 test('the rail status card shows the dot and keeps the status for screen readers', async ({ page }) => {
   await page.goto('/#/memories')
   const state = aside(page).getByText('Connected', { exact: true })
@@ -113,6 +126,15 @@ test.describe('theme flyout', () => {
     }
     await page.keyboard.press('Tab')
     await expect(radio(page, 'Dark theme')).toBeHidden()
+  })
+
+  test('Escape closes it from an option', async ({ page }) => {
+    await page.goto('/#/memories')
+    await tabTo(page, trigger(page))
+    await page.keyboard.press('Tab')
+    await expect(radio(page, 'System theme')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(radio(page, 'System theme')).toBeHidden()
   })
 
   test('with reduced motion it neither slides nor grows', async ({ page }) => {
