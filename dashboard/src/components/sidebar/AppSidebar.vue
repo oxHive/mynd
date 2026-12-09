@@ -73,39 +73,44 @@ const orgSyncStatusText = computed(() => {
 const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.last_synced_at))
 
 const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
+
+// A label that turns into a hover/focus tooltip in the icon rail. Opacity, not display,
+// hides it, so it stays its button's accessible name.
+const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-1/2 rail:-translate-y-1/2 rail:px-2.5 rail:py-[5px] rail:whitespace-nowrap rail:pointer-events-none rail:text-ui rail:text-side-fg rail:bg-side rail:border rail:border-side-border-raised rail:rounded-md rail:shadow-lg rail:opacity-0 rail:transition-opacity rail:duration-[120ms] rail:group-hover:opacity-100 rail:group-focus-visible:opacity-100'
 </script>
 
 <template>
-  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark">
+  <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark rail:relative rail:z-40 rail:w-[68px] rail:overflow-visible">
     <!-- overflow-y-auto: on short windows or large text sizes the status card's theme switcher would be clipped. -->
+    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font). If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
     <!-- Brand -->
-    <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4">
+    <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4 rail:justify-center rail:px-0">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
-      <div class="min-w-0">
+      <div class="min-w-0 rail:hidden">
         <div class="font-headline text-micro font-semibold uppercase leading-none tracking-[0.2em] text-primary-dark">OxHive</div>
         <div class="mt-1 font-headline text-xl font-extrabold leading-none tracking-[-0.035em] text-white">Mynd</div>
       </div>
-      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted">v{{ ui.serverInfo?.version || '—' }}</span>
+      <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted rail:hidden">v{{ ui.serverInfo?.version || '—' }}</span>
     </div>
 
     <!-- Nav -->
-    <nav class="flex flex-col gap-0.5 px-3 py-2">
+    <nav class="flex flex-col gap-0.5 px-3 py-2 rail:px-2.5">
       <button
         v-for="it in NAV_ITEMS"
         :key="it.id"
         type="button"
         :aria-current="ui.activeView === it.id ? 'page' : undefined"
-        class="relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2"
+        class="group relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2 rail:justify-center rail:gap-0 rail:px-0"
         :class="ui.activeView === it.id
-          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark'
+          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark rail:before:-left-2.5'
           : 'text-side-muted hover:bg-side-hover hover:text-side-fg'"
         @click="ui.requestActiveView(it.id)"
       >
         <span class="material-symbols-outlined text-[21px]!" aria-hidden="true">{{ it.icon }}</span>
-        <span>{{ it.label }}</span>
+        <span :class="RAIL_TIP">{{ it.label }}</span>
         <span
           v-if="navBadgeCount(it.id) > 0"
-          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark"
+          class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark rail:absolute rail:top-[3px] rail:right-1.5 rail:ml-0 rail:h-4 rail:min-w-4 rail:px-1"
         >{{ navBadgeCount(it.id) }}</span>
       </button>
     </nav>
@@ -115,11 +120,12 @@ const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
     <button
       v-if="update.available && update.platformSupported"
       type="button"
-      class="mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg"
+      class="group relative mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg rail:mx-2.5 rail:justify-center rail:px-0"
       @click="update.changelogOpen = true"
     >
-      <span class="truncate">Update available</span>
-      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark">v{{ update.latestVersion }}</span>
+      <span class="material-symbols-outlined hidden rail:inline text-[21px]! text-gold-dark" aria-hidden="true">upgrade</span>
+      <span :class="['truncate', RAIL_TIP]">Update available</span>
+      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark rail:hidden">v{{ update.latestVersion }}</span>
     </button>
 
     <!-- Status footer -->
