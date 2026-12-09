@@ -59,3 +59,13 @@ test('hidden rail labels let clicks through to the content', async ({ page }) =>
     [a.x + a.width + 20, i.y + i.height / 2])
   expect(hitsSidebar).toBe(false)
 })
+
+test('the rail status card shows the dot and keeps the status for screen readers', async ({ page }) => {
+  await page.goto('/#/memories')
+  const state = aside(page).getByText('Connected', { exact: true })
+  await expect(state).not.toHaveCSS('display', 'none')
+  expect((await box(state)).width).toBeLessThanOrEqual(1)
+  await expect(aside(page).getByText(/^localhost:\d+$/)).toBeHidden()
+  await expect(aside(page).getByText('Conflicts', { exact: true })).toBeHidden()
+  await expect(aside(page).locator('[title^="Connected to localhost:"]')).toHaveCount(1)
+})

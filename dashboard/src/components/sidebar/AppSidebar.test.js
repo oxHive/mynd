@@ -84,3 +84,26 @@ describe('AppSidebar connection status', () => {
     expect(label.text()).toBe('synced 20m ago')
   })
 })
+
+describe('AppSidebar connection title (MYND-010)', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  const title = () => mount(AppSidebar).get('[title^="Connected"], [title^="Disconnected"]').attributes('title')
+
+  it('names the address and when it last synced', () => {
+    const ui = useUiStore()
+    ui.serverStatus = 'running'
+    ui.syncInfo = { enabled: true, last_synced_at: Math.floor(Date.now() / 1000) - 300 }
+    expect(title()).toBe('Connected to localhost:3456, synced 5m ago')
+  })
+
+  it('says when sync failed or is off, and when the server is unreachable', () => {
+    const ui = useUiStore()
+    ui.serverStatus = 'sync_failed'
+    expect(title()).toBe('Connected to localhost:3456, sync failed')
+    ui.serverStatus = 'running'
+    ui.syncInfo = null
+    expect(title()).toBe('Connected to localhost:3456')
+    ui.serverStatus = 'unreachable'
+    expect(title()).toBe('Disconnected from localhost:3456')
+  })
+})

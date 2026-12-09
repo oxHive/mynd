@@ -74,6 +74,11 @@ const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.l
 
 const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
 
+// The rail shows only the dot, so its row's title carries the status (MYND-010).
+const connectionTitle = computed(() => connected.value
+  ? `Connected to ${serverAddress.value}${syncStatusText.value ? `, ${syncStatusText.value}` : ''}`
+  : `Disconnected from ${serverAddress.value}`)
+
 // A label that turns into a hover/focus tooltip in the icon rail. Opacity, not display,
 // hides it, so it stays its button's accessible name.
 const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-1/2 rail:-translate-y-1/2 rail:px-2.5 rail:py-[5px] rail:whitespace-nowrap rail:pointer-events-none rail:text-ui rail:text-side-fg rail:bg-side rail:border rail:border-side-border-raised rail:rounded-md rail:shadow-lg rail:opacity-0 rail:transition-opacity rail:duration-[120ms] rail:group-hover:opacity-100 rail:group-focus-visible:opacity-100'
@@ -129,19 +134,19 @@ const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-
     </button>
 
     <!-- Status footer -->
-    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5">
-      <div class="flex items-center gap-2">
+    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
+      <div class="flex items-center gap-2 rail:justify-center" :title="connectionTitle">
         <span
           class="h-[7px] w-[7px] shrink-0 rounded-full"
           :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
         ></span>
-        <span class="font-headline text-ui font-semibold text-side-fg">{{ connected ? 'Connected' : 'Disconnected' }}</span>
-        <span v-if="connected && syncStatusText" class="ml-auto text-micro" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
+        <span class="font-headline text-ui font-semibold text-side-fg rail:sr-only">{{ connected ? 'Connected' : 'Disconnected' }}</span>
+        <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
       </div>
-      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
+      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
+      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption rail:hidden" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
 
-      <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border">
+      <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border rail:hidden">
         <button
           type="button"
           class="flex flex-col gap-1 bg-side px-2.5 py-[9px] text-left transition-colors duration-150 hover:bg-side-hover"
