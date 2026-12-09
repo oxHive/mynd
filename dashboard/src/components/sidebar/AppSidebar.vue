@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useFeedbackStore } from '../../stores/feedback.js'
 import { useGraphStore } from '../../stores/graph.js'
@@ -81,13 +81,14 @@ const connectionTitle = computed(() => connected.value
 
 // A label that turns into a hover/focus tooltip in the icon rail. Opacity, not display,
 // hides it, so it stays its button's accessible name.
-// Escape dismisses a focused item's rail tooltip by blurring it (WCAG 1.4.13, as InfoTip does).
-// Same query as the `rail` variant in style.css; at full width there's no tooltip to dismiss.
-function dismissRailTip(e) {
-  if (window.matchMedia('(max-width: 1279px)').matches) e.currentTarget.blur()
-}
 
-const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-1/2 rail:-translate-y-1/2 rail:px-2.5 rail:py-[5px] rail:whitespace-nowrap rail:pointer-events-none rail:text-ui rail:text-side-fg rail:bg-side rail:border rail:border-side-border-raised rail:rounded-md rail:shadow-lg rail:opacity-0 rail:transition-opacity rail:duration-[120ms] rail:group-hover:opacity-100 rail:group-focus-visible:opacity-100'
+const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-1/2 rail:-translate-y-1/2 rail:px-2.5 rail:py-[5px] rail:whitespace-nowrap rail:pointer-events-none rail:text-ui rail:text-side-fg rail:bg-side rail:border rail:border-side-border-raised rail:rounded-md rail:shadow-lg rail:opacity-0 rail:transition-opacity rail:duration-[120ms]'
+const RAIL_TIP_SHOWN = 'rail:group-hover:opacity-100 rail:group-focus-visible:opacity-100'
+
+// Escape hides the focused item's rail tooltip and leaves focus where it is (WCAG 1.4.13);
+// the next focus or hover shows tooltips again. Full width has no tooltip, so it's a no-op there.
+const hiddenTip = ref(null)
+const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
 </script>
 
 <template>
@@ -116,10 +117,12 @@ const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-
           ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark rail:before:-left-2.5'
           : 'text-side-muted hover:bg-side-hover hover:text-side-fg'"
         @click="ui.requestActiveView(it.id)"
-        @keydown.esc="dismissRailTip"
+        @keydown.esc="hiddenTip = it.id"
+        @blur="hiddenTip = null"
+        @mouseenter="hiddenTip = null"
       >
         <span class="material-symbols-outlined text-[21px]!" aria-hidden="true">{{ it.icon }}</span>
-        <span :class="RAIL_TIP">{{ it.label }}</span>
+        <span :class="tipClass(it.id)">{{ it.label }}</span>
         <span
           v-if="navBadgeCount(it.id) > 0"
           class="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 font-headline text-micro font-semibold tabular-nums text-side dark:bg-gold-dark rail:absolute rail:top-[3px] rail:right-1.5 rail:ml-0 rail:h-4 rail:min-w-4 rail:px-1"
@@ -134,10 +137,12 @@ const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-
       type="button"
       class="group relative mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg rail:mx-2.5 rail:justify-center rail:px-0"
       @click="update.changelogOpen = true"
-      @keydown.esc="dismissRailTip"
+      @keydown.esc="hiddenTip = 'update'"
+      @blur="hiddenTip = null"
+      @mouseenter="hiddenTip = null"
     >
       <span class="material-symbols-outlined hidden rail:inline text-[21px]! text-gold-dark" aria-hidden="true">upgrade</span>
-      <span :class="['truncate', RAIL_TIP]">Update available</span>
+      <span :class="['truncate', tipClass('update')]">Update available</span>
       <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark rail:hidden">v{{ update.latestVersion }}</span>
     </button>
 

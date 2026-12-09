@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useThemeStore } from '../../stores/theme.js'
 
 const theme = useThemeStore()
@@ -11,23 +11,33 @@ const OPTIONS = [
 ]
 const current = computed(() => OPTIONS.find(o => o.value === theme.mode) ?? OPTIONS[0])
 
-// Escape closes the rail flyout by blurring whatever inside it has focus (WCAG 1.4.13).
-// Same query as the `rail` variant in style.css; at full width the options are always shown.
-function closeFlyout(e) {
-  if (window.matchMedia('(max-width: 1279px)').matches) e.target.blur()
+const FLYOUT_OPEN = 'rail:group-hover/theme:visible rail:group-hover/theme:translate-x-0 rail:group-hover/theme:opacity-100 rail:group-focus-within/theme:visible rail:group-focus-within/theme:translate-x-0 rail:group-focus-within/theme:opacity-100 rail:motion-safe:group-hover/theme:[transition:opacity_.14s,translate_.14s,visibility_0s] rail:motion-safe:group-focus-within/theme:[transition:opacity_.14s,translate_.14s,visibility_0s]'
+
+// Escape closes the rail flyout (WCAG 1.4.13) and puts focus on the trigger: hiding the
+// options under a focused one would drop focus. Hover, a click on the trigger, or focus
+// leaving the switcher opens it again. At full width the options always show, so it's a no-op.
+const trigger = ref(null)
+const dismissed = ref(false)
+function dismiss() {
+  dismissed.value = true
+  trigger.value?.focus()
+}
+function onFocusOut(e) {
+  if (!e.currentTarget.contains(e.relatedTarget)) dismissed.value = false
 }
 </script>
 
 <template>
   <!-- MYND-005: same setting as Settings > Appearance > Theme. The sidebar is always dark, so side-* colors in both themes.
        MYND-010: in the rail, a trigger shows the current mode and hover or focus slides the options out to its right. -->
-  <div class="group/theme relative mt-2.5" @keydown.esc="closeFlyout">
+  <div class="group/theme relative mt-2.5" @keydown.esc="dismiss" @focusout="onFocusOut" @mouseenter="dismissed = false">
     <!-- Safari doesn't focus a clicked button; focus is what keeps the flyout open after a tap. -->
     <button
       type="button"
       :aria-label="`Theme: ${current.short}`"
       class="hidden h-9 w-9 items-center justify-center rounded-md border border-side-border-strong bg-side text-side-fg transition-colors duration-150 group-hover/theme:bg-side-hover group-focus-within/theme:bg-side-hover rail:inline-flex"
-      @click="$event.currentTarget.focus()"
+      ref="trigger"
+      @click="dismissed = false; $event.currentTarget.focus()"
     >
       <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">{{ current.icon }}</span>
     </button>
@@ -35,7 +45,8 @@ function closeFlyout(e) {
     <div
       role="radiogroup"
       aria-label="Theme"
-      class="flex gap-0.5 rounded-[4px] border border-side-border bg-side p-0.5 rail:invisible rail:absolute rail:left-[calc(100%+10px)] rail:top-1/2 rail:z-[2] rail:-translate-x-1.5 rail:-translate-y-1/2 rail:gap-[2px] rail:border-side-border-raised rail:p-[3px] rail:opacity-0 rail:shadow-lg rail:before:absolute rail:before:inset-y-0 rail:before:right-full rail:before:w-3 rail:before:content-[''] rail:group-hover/theme:visible rail:group-hover/theme:translate-x-0 rail:group-hover/theme:opacity-100 rail:group-focus-within/theme:visible rail:group-focus-within/theme:translate-x-0 rail:group-focus-within/theme:opacity-100 rail:motion-safe:[transition:opacity_.14s,translate_.14s,visibility_0s_.14s] rail:motion-safe:group-hover/theme:[transition:opacity_.14s,translate_.14s,visibility_0s] rail:motion-safe:group-focus-within/theme:[transition:opacity_.14s,translate_.14s,visibility_0s]"
+      class="flex gap-0.5 rounded-[4px] border border-side-border bg-side p-0.5 rail:invisible rail:absolute rail:left-[calc(100%+10px)] rail:top-1/2 rail:z-[2] rail:-translate-x-1.5 rail:-translate-y-1/2 rail:gap-[2px] rail:border-side-border-raised rail:p-[3px] rail:opacity-0 rail:shadow-lg rail:before:absolute rail:before:inset-y-0 rail:before:right-full rail:before:w-3 rail:before:content-[''] rail:motion-safe:[transition:opacity_.14s,translate_.14s,visibility_0s_.14s]"
+      :class="dismissed ? '' : FLYOUT_OPEN"
     >
       <button
         v-for="o in OPTIONS"
