@@ -98,7 +98,7 @@ function clickableNonControl(el) {
   const click = el.props.some(p => p.type === DIRECTIVE && p.name === 'on' && p.arg?.content === 'click' &&
     !p.modifiers.some(m => (m.content ?? m) === 'self'))
   return click && el.tagType === 0 && !NATIVE.includes(el.tag) &&
-    !(attr(el, 'role') && attr(el, 'tabindex') !== undefined) &&
+    !(attr(el, 'role') && attr(el, 'tabindex') !== undefined && attr(el, 'tabindex') !== '-1') &&
     attr(el, 'aria-hidden') !== 'true' && visibleChildren(el).length > 0
 }
 
@@ -216,8 +216,8 @@ describe('findControlA11yViolations', () => {
   it('accepts role plus tabindex, native controls and components', () => {
     expect(v('<div role="button" tabindex="0" @click="go">x</div><button @click="go">Go</button><MemoryCard @click="go">x</MemoryCard>')).toEqual([])
   })
-  it('flags role without tabindex', () => {
-    expect(v('<div role="button" @click="go">x</div>')).toEqual(['A.vue:1 click on div without role and tabindex'])
+  it('flags role without tabindex, or with tabindex -1 (not a Tab stop)', () => {
+    expect(v('<div role="button" @click="go">x</div><div role="button" tabindex="-1" @click="go">x</div>')).toEqual(['A.vue:1 click on div without role and tabindex', 'A.vue:1 click on div without role and tabindex'])
   })
   it('accepts click-away backdrops: empty, or @click.self', () => {
     expect(v('<div class="fixed inset-0" @click="close"></div><div @click.self="close"><p>x</p></div>')).toEqual([])
@@ -243,13 +243,13 @@ it('every dashboard control is reachable by Tab and named', () => {
   expect(Object.entries(sources).flatMap(([f, s]) => findControlA11yViolations(s, f))).toEqual([])
 })
 
-// Component styles are unlayered, so `outline: none` in a :focus-visible rule
-// beats the global ring in style.css's base layer.
+// Component styles are unlayered, so `outline: none` in a :focus or
+// :focus-visible rule beats the global ring in style.css's base layer.
 it('no component style hides the keyboard focus ring', () => {
   const hiding = Object.entries(sources).flatMap(([f, s]) =>
     parse(s).descriptor.styles.flatMap(st =>
       [...st.content.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter(([, sel, body]) => sel.includes(':focus-visible') && /outline:\s*(none|0)\s*(;|$)/.test(body))
+        .filter(([, sel, body]) => /:focus(-visible)?(?![-\w])/.test(sel) && /outline(-style|-width)?\s*:\s*(none|0(px)?)(?![\w.])/.test(body))
         .map(([, sel]) => `${f}: ${sel.trim().replace(/\s+/g, ' ')}`)))
   expect(hiding).toEqual([])
 })

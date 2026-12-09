@@ -10,7 +10,8 @@ const TABS = ['conflicts', 'feedback']
 
 // Tablist pattern: Left/Right move to the previous/next tab, wrapping.
 async function onTabKey(e) {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  // Modified arrows (Alt+Left is browser Back) aren't ours.
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey) return
   e.preventDefault()
   const next = TABS[(TABS.indexOf(fb.activeTab) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
   fb.activeTab = next

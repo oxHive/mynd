@@ -184,13 +184,22 @@ function relationshipFor(edge) {
   return INVERSE_RELATIONSHIP[edge.relationship] ?? edge.relationship
 }
 
+const otherId = edge => (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)
+
 function goToMemory(id) {
   const target = memories.all.find(m => m.id === id)
   if (target) memories.select(target)
 }
 
-async function flag(signal) {
+const flagBtn = ref(null)
+// The menu unmounts on close; give focus back to its trigger so it isn't dropped.
+function closeFlag() {
   flagOpen.value = false
+  flagBtn.value?.focus()
+}
+
+async function flag(signal) {
+  closeFlag()
   await createFeedback({ memory_id: memories.selected.id, signal })
   ui.showToast(`Flagged as ${signal}`)
 }
@@ -263,9 +272,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             @click="downloadMarkdown">
             <PhDownloadSimple :size="14" /> Download
           </button>
-          <div class="relative">
-            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
-              @click="flagOpen = !flagOpen" @keydown.esc="flagOpen = false">
+          <div class="relative" @keydown.esc="closeFlag">
+            <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
+              @click="flagOpen = !flagOpen">
               <PhFlag :size="14" />
             </button>
             <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
@@ -400,12 +409,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           <div class="flex flex-col gap-1.5 mb-2">
             <button v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
               type="button" class="conn-row"
-              @click="memories.select(memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)))">
+              @click="goToMemory(otherId(edge))">
               <span class="font-mono conn-row__rel">
                 {{ relationshipFor(edge) }}
               </span>
               <span class="conn-row__title">
-                {{ memories.all.find(m => m.id === (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id))?.title || edge.target_id }}
+                {{ memories.all.find(m => m.id === otherId(edge))?.title || otherId(edge) }}
               </span>
               <span class="conn-row__arrow" aria-hidden="true">→</span>
             </button>

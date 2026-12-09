@@ -9,6 +9,7 @@ const ui = useUiStore()
     class="hm-btn hm-btn-ghost hm-btn-sm"
     style="padding:0 6px; font-size:var(--fs-lead); line-height:1"
     title="Copy ID"
+    aria-label="Copy ID"
     @click.stop="ui.copyToClipboard(props.id)"
   >⎘</button>
 </template>

@@ -112,6 +112,8 @@ function isEditableTarget(el) {
 function handleKeydown(e) {
   if (isEditableTarget(document.activeElement)) return
   if (e.code === 'Space') {
+    // Space activates a focused control (button, select, link); don't steal it for pan mode.
+    if (document.activeElement?.closest('button, select, a[href], summary, [role="button"], [role="tab"]')) return
     e.preventDefault()
     panMode.value = !panMode.value
   } else if (e.key === 'Escape') {

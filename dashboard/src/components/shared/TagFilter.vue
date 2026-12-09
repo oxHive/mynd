@@ -17,6 +17,7 @@ const tagSettings = useTagSettingsStore()
 const open = ref(false)
 const query = ref('')
 const root = ref(null)
+const toggleBtn = ref(null)
 
 function handleDocClick(e) {
   if (open.value && root.value && !root.value.contains(e.target)) open.value = false
@@ -81,6 +82,8 @@ function select(value) {
 
 function clear() {
   emit('update:modelValue', '')
+  // The × unmounts with the filter; keep keyboard focus on the filter button.
+  toggleBtn.value?.focus()
 }
 
 function toggle() {
@@ -92,7 +95,7 @@ function toggle() {
 <template>
   <div class="relative w-fit max-w-full" ref="root">
     <!-- The clear × is a sibling, not a child: a button inside a button can't be reached by Tab. -->
-    <button class="hm-btn hm-btn-sm" :class="modelValue ? 'hm-btn-default' : 'hm-btn-ghost'"
+    <button ref="toggleBtn" class="hm-btn hm-btn-sm" :class="modelValue ? 'hm-btn-default' : 'hm-btn-ghost'"
       :style="`font-family:var(--hm-font-mono); max-width:100%${modelValue ? '; padding-right:28px' : ''}`" @click="toggle">
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">{{ activeLabel }}</span>
     </button>

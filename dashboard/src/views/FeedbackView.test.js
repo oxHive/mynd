@@ -37,6 +37,12 @@ describe('FeedbackView tabs (MYND-006)', () => {
     expect(document.activeElement.id).toBe('fbtab-feedback')
   })
 
+  it('leaves modified arrows (Alt+Left is browser Back) alone', async () => {
+    w = mountView()
+    await w.find('#fbtab-conflicts').trigger('keydown', { key: 'ArrowLeft', altKey: true })
+    expect(useFeedbackStore().activeTab).toBe('conflicts')
+  })
+
   it('arrow keys inside the panel do not switch tabs', async () => {
     w = mountView()
     await w.find('#fbpanel').trigger('keydown', { key: 'ArrowRight' })

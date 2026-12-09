@@ -22,9 +22,9 @@ function relationshipFor(edge) {
   if (edge.source_id === node.value.id) return edge.relationship
   return INVERSE_RELATIONSHIP[edge.relationship] ?? edge.relationship
 }
+const otherId = edge => (edge.source_id === node.value.id ? edge.target_id : edge.source_id)
 function otherMemory(edge) {
-  const otherId = edge.source_id === node.value.id ? edge.target_id : edge.source_id
-  return memories.all.find(m => m.id === otherId)
+  return memories.all.find(m => m.id === otherId(edge))
 }
 function goToConnection(edge) {
   const other = otherMemory(edge)
@@ -38,8 +38,14 @@ function openInMemories() {
 }
 
 const flagOpen = ref(false)
-async function flag(signal) {
+const flagBtn = ref(null)
+// The menu unmounts on close; give focus back to its trigger so it isn't dropped.
+function closeFlag() {
   flagOpen.value = false
+  flagBtn.value?.focus()
+}
+async function flag(signal) {
+  closeFlag()
   await createFeedback({ memory_id: node.value.id, signal })
   ui.showToast(`Flagged as ${signal}`)
 }
@@ -87,7 +93,7 @@ async function flag(signal) {
           <div class="flex flex-col gap-1.5">
             <button v-for="edge in graph.edgesFor(node.id)" :key="edge.id" type="button" class="conn-row" @click="goToConnection(edge)">
               <span class="font-mono conn-row__rel">{{ relationshipFor(edge) }}</span>
-              <span class="conn-row__title">{{ otherMemory(edge)?.title || edge.target_id }}</span>
+              <span class="conn-row__title">{{ otherMemory(edge)?.title || otherId(edge) }}</span>
             </button>
           </div>
         </template>
@@ -100,9 +106,9 @@ async function flag(signal) {
         </button>
         <div class="flex items-center gap-2">
           <CopyButton :command="`/memory-edit ${node.id}`" label="/memory-edit" />
-          <div class="relative ml-auto">
-            <button class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
-              @click="flagOpen = !flagOpen" @keydown.esc="flagOpen = false">
+          <div class="relative ml-auto" @keydown.esc="closeFlag">
+            <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
+              @click="flagOpen = !flagOpen">
               <PhFlag :size="14" />
             </button>
             <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
