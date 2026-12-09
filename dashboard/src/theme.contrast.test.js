@@ -41,7 +41,7 @@ const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
 const { light, dark, odd } = themeTokens(css)
 const themes = { light, dark }
 const TEXT_SURFACES = ['bg', 'panel', 'card', 'card-hover', 'chip', 'field']
-// --chip fills hovers, segmented controls and code snippets; the one field on it is guarded below.
+// --chip fills hovers, segmented controls, code snippets and some cards; fields on it are guarded below.
 const INPUT_SURFACES = TEXT_SURFACES.filter(s => s !== 'chip')
 
 describe('theme tokens (MYND-003)', () => {
@@ -99,14 +99,25 @@ function ruleBody(source, selector) {
 const templates = import.meta.glob('/src/**/*.vue', { query: '?raw', import: 'default', eager: true })
 
 // Fields (input, textarea, select, or a field-bordered element) that draw a border on a --chip
-// fill: a static bg-chip class token, or a style using --chip or its aliases, on the element or
-// an ancestor. "tag:line" each.
+// fill: a static bg-chip class (plain, dark: or breakpoint variant), or a background style using
+// --chip or its aliases, on the element or an ancestor, unless a nearer ancestor repaints with an
+// input surface. "tag:line" each.
 // shortcut: reads static class and style only; misses :class/:style bindings, class strings in
 // JS, scoped <style> rules and fields inside child components. Parse those if a field lands there.
 const ELEMENT = 1, ATTRIBUTE = 6 // vue/compiler-sfc doesn't export NodeTypes
-// --chip and every token style.css sets to var(--chip) (--hm-bg-elevated, --hm-mono-bg).
-const CHIP_NAMES = ['chip', ...[...css.matchAll(/--([\w-]+)\s*:\s*var\(--chip\)/g)].map(m => m[1])]
-const CHIP_FILL = new RegExp(`var\\(--(${CHIP_NAMES.join('|')})\\)`)
+// Each token plus every token style.css sets to var(--token), e.g. --chip's --hm-bg-elevated, --hm-mono-bg.
+const withAliases = names => names.flatMap(n => [n, ...[...css.matchAll(new RegExp(`--([\\w-]+)\\s*:\\s*var\\(--${n}\\)`, 'g'))].map(m => m[1])])
+// Hover/focus/state variants are not a resting fill, so only dark: and breakpoints count.
+const fillTest = (names, alpha) => {
+  const n = `(?:${withAliases(names).join('|')})`
+  const cls = new RegExp(`^(?:(?:dark|rail|sm|md|lg|xl|2xl):)*!?bg-(?:${n}|\\(--${n}\\)|\\[var\\(--${n}\\)\\])${alpha ? '(?:/\\d+)?' : ''}!?$`)
+  const style = new RegExp(`(?:^|;)\\s*background(?:-color)?\\s*:[^;]*var\\(--${n}\\s*[,)]`)
+  return (classes, styleAttr) => classes.some(c => cls.test(c)) || style.test(styleAttr)
+}
+const onChipFill = fillTest(['chip'], true)
+const onInputSurface = fillTest(INPUT_SURFACES, false)
+const NO_BORDER = /(?:^|;)\s*border\s*:\s*(?:none|0[a-z]*)\s*(?:;|$)/
+const NOT_TEXT = ['checkbox', 'radio', 'hidden', 'range', 'color', 'file', 'button', 'submit', 'reset', 'image']
 const staticAttr = (el, name) => el.props.find(p => p.type === ATTRIBUTE && p.name === name)?.value?.content ?? ''
 function fieldsOnChip(source) {
   const out = []
@@ -115,9 +126,10 @@ function fieldsOnChip(source) {
       if (el.type !== ELEMENT) continue
       const cls = staticAttr(el, 'class').split(/\s+/)
       const style = staticAttr(el, 'style')
-      const chip = onChip || cls.includes('bg-chip') || CHIP_FILL.test(style)
-      const field = (['input', 'textarea', 'select'].includes(el.tag) || cls.includes('hm-input') || cls.includes('border-field-line')) &&
-        !/border:\s*(none|0)\b/.test(style)
+      const chip = onChipFill(cls, style) || (onChip && !onInputSurface(cls, style))
+      const field = ((['input', 'textarea', 'select'].includes(el.tag) && !NOT_TEXT.includes(staticAttr(el, 'type'))) ||
+        cls.includes('hm-input') || cls.includes('border-field-line')) &&
+        !NO_BORDER.test(style) && !cls.includes('border-0') && !cls.includes('border-none')
       if (chip && field) out.push(`${el.tag}:${el.loc.start.line}`)
       walk(el, chip)
     }
@@ -138,8 +150,25 @@ describe('no input on a --chip fill', () => {
     expect(fieldsOnChip('<template><textarea class="hm-input" style="background:var(--hm-mono-bg)"></textarea></template>')).toEqual(['textarea:1'])
     expect(fieldsOnChip('<template><div class="bg-chip"><input class="hm-input" style="height:16px; border:none"></div></template>')).toEqual([])
   })
-  // The raw-content editor's own fill is the mono background (--chip): its border is 2.92:1
-  // against that fill but 3.59:1 against the page around it, so the field stays visible.
+  it('reads border and fill declarations, not substrings', () => {
+    expect(fieldsOnChip('<template><div class="bg-chip"><input class="hm-input" style="border:0.5px solid var(--line)"></div></template>')).toEqual(['input:1'])
+    expect(fieldsOnChip('<template><div class="bg-chip"><input class="hm-input" style="--ring-border: 0"></div></template>')).toEqual(['input:1'])
+    expect(fieldsOnChip('<template><div class="bg-chip"><input class="hm-input" style="border:0px"></div></template>')).toEqual([])
+    expect(fieldsOnChip('<template><div style="border:1px solid var(--chip)"><input class="hm-input"></div></template>')).toEqual([])
+    expect(fieldsOnChip('<template><div style="background:var(--chip, #fff)"><input class="hm-input"></div></template>')).toEqual(['input:1'])
+  })
+  it('counts dark:, breakpoint and alpha chip classes, and stops at a repainted surface', () => {
+    for (const c of ['dark:bg-chip', 'bg-chip/80', 'bg-chip!', 'bg-(--hm-bg-elevated)', 'bg-[var(--chip)]']) {
+      expect(fieldsOnChip(`<template><div class="${c}"><input class="hm-input"></div></template>`)).toEqual(['input:1'])
+    }
+    expect(fieldsOnChip('<template><div class="bg-chip"><div class="bg-card"><input class="hm-input"></div></div></template>')).toEqual([])
+    expect(fieldsOnChip('<template><div class="bg-chip"><div class="bg-card/50"><input class="hm-input"></div></div></template>')).toEqual(['input:1'])
+  })
+  it('skips inputs that are not text fields or draw no border', () => {
+    expect(fieldsOnChip('<template><div class="bg-chip"><input type="radio" class="sr-only"><input class="border-0"></div></template>')).toEqual([])
+  })
+  // The raw-content editor's own fill is the mono background (--chip): in dark its border is 2.92:1
+  // against that fill but 3.59:1 against the page around it (3.68:1 and 3.87:1 in light), so the field stays visible.
   it('no template puts a field on a chip fill (its border is under 3:1 there), except the raw editor', () => {
     expect(Object.entries(templates).flatMap(([f, s]) => fieldsOnChip(s).map(x => `${f} ${x.replace(/:\d+$/, '')}`)))
       .toEqual(['/src/components/memories/MemoryDetail.vue textarea'])
