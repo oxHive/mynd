@@ -46,10 +46,10 @@ function resetZoom() {
       <input placeholder="Find node…" aria-label="Find a memory in the graph" v-model="graph.searchQuery" @keyup.enter="jumpToMatch" />
     </label>
 
-    <div class="layer-switch" role="tablist" aria-label="Filter by layer">
-      <button v-for="f in LAYER_FILTERS" :key="f.value" role="tab" class="layer-switch__item"
+    <div class="layer-switch" role="group" aria-label="Filter by layer">
+      <button v-for="f in LAYER_FILTERS" :key="f.value" type="button" class="layer-switch__item"
         :class="{ 'layer-switch__item--active': graph.layerFilter === f.value }"
-        :aria-selected="graph.layerFilter === f.value"
+        :aria-pressed="graph.layerFilter === f.value"
         @click="graph.layerFilter = f.value">
         {{ f.label }}
       </button>

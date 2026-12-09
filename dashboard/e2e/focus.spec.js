@@ -71,10 +71,13 @@ test.describe('focus ring (MYND-006)', () => {
       // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
       await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
       if (view === 'memories') await page.getByRole('button', { name: /Tab walk alpha/ }).first().click()
-      // Same document across views, so clear the previous walk's marks.
+      // Same document across views, so clear the previous walk's marks. blur() would
+      // leave Tab's starting point on the clicked card; focusing <body> moves it to the top.
       await page.evaluate(() => {
         document.querySelectorAll('[data-walked]').forEach(el => el.removeAttribute('data-walked'))
-        document.activeElement?.blur()
+        document.body.tabIndex = -1
+        document.body.focus()
+        document.body.removeAttribute('tabindex')
       })
       let stops = 0
       for (let i = 0; i < 150; i++) {
@@ -85,11 +88,12 @@ test.describe('focus ring (MYND-006)', () => {
           el.dataset.walked = '1'
           const cs = getComputedStyle(el)
           const desc = `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join('.')} "${el.textContent.trim().slice(0, 30)}"`
-          return { desc, ringEl: el.matches(ring), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }
+          return { desc, ringEl: el.matches(ring), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), inSidebar: !!el.closest('aside') }
         }, RING)
         if (!s) break
         stops++
         const at = `${view}: ${s.desc}`
+        if (stops === 1) expect(s.inSidebar, `${at} is the first stop, so the walk skipped the top of the page`).toBe(true)
         // Fields keep their own glow (theme.contrast.test.js), so only ring elements are checked here.
         if (s.ringEl) expect.soft(s.style !== 'none' && s.width >= 2, `${at} ring`).toBe(true)
         await expect.soft(page.locator(':focus'), `${at} name`).toHaveAccessibleName(/\S/)

@@ -326,11 +326,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               :style="`font-size:var(--fs-micro); color:${tokenOverLimit ? 'var(--hm-danger)' : 'var(--hm-text-tertiary)'}`">
               {{ tokenCount }}/{{ maxContentTokens }}
             </span>
-            <div class="content-toggle" role="tablist" aria-label="Content view">
-              <button type="button" role="tab" :aria-selected="contentView === 'markdown'"
+            <div class="content-toggle" role="group" aria-label="Content view">
+              <button type="button" :aria-pressed="contentView === 'markdown'"
                 class="content-toggle__btn" :class="{ 'content-toggle__btn--active': contentView === 'markdown' }"
                 @click="contentView = 'markdown'">Markdown</button>
-              <button type="button" role="tab" :aria-selected="contentView === 'raw'"
+              <button type="button" :aria-pressed="contentView === 'raw'"
                 class="content-toggle__btn" :class="{ 'content-toggle__btn--active': contentView === 'raw' }"
                 @click="contentView = 'raw'">Raw</button>
             </div>

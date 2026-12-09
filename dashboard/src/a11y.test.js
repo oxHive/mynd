@@ -95,7 +95,7 @@ const FIELDS = ['input', 'select', 'textarea']
 // An empty element or @click.self is a click-away backdrop (Escape closes it),
 // and aria-hidden marks a mouse-only duplicate of a reachable control.
 function clickableNonControl(el) {
-  const click = el.props.some(p => p.type === DIRECTIVE && p.name === 'on' && p.arg?.content === 'click' &&
+  const click = el.props.some(p => p.type === DIRECTIVE && p.name === 'on' && ['click', 'dblclick'].includes(p.arg?.content) &&
     !p.modifiers.some(m => (m.content ?? m) === 'self'))
   return click && el.tagType === 0 && !NATIVE.includes(el.tag) &&
     !(attr(el, 'role') && attr(el, 'tabindex') !== undefined && attr(el, 'tabindex') !== '-1') &&
@@ -212,6 +212,9 @@ describe('findControlA11yViolations', () => {
   const v = t => findControlA11yViolations(sfc(t), 'A.vue')
   it('flags a clickable div or span', () => {
     expect(v('<div @click="go"><span>Open</span></div>\n<span @click.stop="go">x</span>')).toEqual(['A.vue:1 click on div without role and tabindex', 'A.vue:2 click on span without role and tabindex'])
+  })
+  it('flags a double-click-only span', () => {
+    expect(v('<span @dblclick="edit">x</span>')).toEqual(['A.vue:1 click on span without role and tabindex'])
   })
   it('accepts role plus tabindex, native controls and components', () => {
     expect(v('<div role="button" tabindex="0" @click="go">x</div><button @click="go">Go</button><MemoryCard @click="go">x</MemoryCard>')).toEqual([])
