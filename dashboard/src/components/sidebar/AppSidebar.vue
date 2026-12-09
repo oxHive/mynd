@@ -92,8 +92,8 @@ const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-
 
 <template>
   <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark rail:relative rail:z-40 rail:w-[68px] rail:overflow-visible">
-    <!-- overflow-y-auto: on short windows or large text sizes the status card's theme switcher would be clipped. -->
-    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font). If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
+    <!-- overflow-y-auto (full width only): on short windows or large text sizes the status card's theme switcher would be clipped. -->
+    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font), about 440px (630px) with the update row. If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
     <!-- Brand -->
     <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4 rail:justify-center rail:px-0">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
@@ -143,7 +143,8 @@ const RAIL_TIP = 'nav__label rail:absolute rail:left-[calc(100%+12px)] rail:top-
 
     <!-- Status footer -->
     <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
-      <div class="flex items-center gap-2 rail:justify-center" :title="connectionTitle">
+      <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
+      <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
         <span
           class="h-[7px] w-[7px] shrink-0 rounded-full"
           :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
