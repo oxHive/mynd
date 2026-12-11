@@ -54,7 +54,7 @@ async function refocus() {
   <span v-if="editing" class="inline-flex items-center rounded-sm px-1.5 py-0.5"
     style="background:var(--field); border:1px solid var(--accent)">
     <input ref="editInput" v-model="editValue" :aria-label="`Edit tag ${tag}`"
-      class="hm-input text-micro font-mono" style="width:110px; height:16px; padding:0 2px; border:none; background:transparent"
+      class="hm-input text-micro font-mono" style="width:110px; height:16px; padding:0 2px; border:none; background:transparent; box-shadow:none"
       @keydown.enter.prevent="commitEdit(); refocus()"
       @keydown.esc="cancelEdit(); refocus()"
       @blur="commitEdit" />

@@ -45,12 +45,16 @@ test.describe('text field edges (#211)', () => {
     await page.goto('/#/memories')
     await page.getByRole('button', { name: /Edge rename/ }).first().click()
     await page.getByRole('button', { name: 'Edit tag edge-test' }).click()
-    const wrapper = page.getByRole('textbox', { name: 'Edit tag edge-test' }).locator('..')
+    const input = page.getByRole('textbox', { name: 'Edit tag edge-test' })
+    const wrapper = input.locator('..')
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       const { edge, color, surface } = await edgeOnSurface(wrapper)
       expect(edge, theme).toBe('1px solid')
       expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
     }
+    // One outline, as the design's .tag-input: the focused input draws no ring of its own.
+    await expect(input).toBeFocused()
+    await expect(input).toHaveCSS('box-shadow', 'none')
   })
 })
