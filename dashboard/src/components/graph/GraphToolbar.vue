@@ -43,7 +43,7 @@ function resetZoom() {
   <div class="flex items-center gap-3 px-4 shrink-0"
     style="height:52px; border-bottom:0.5px solid var(--hm-border-subtle); background:var(--hm-bg-surface)">
 
-    <div class="relative w-[190px] shrink-0">
+    <div class="relative w-[220px] shrink-0">
       <PhMagnifyingGlass :size="13" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
         style="color:var(--hm-text-tertiary)" />
       <input class="hm-input pl-7" placeholder="Find node…" aria-label="Find a memory in the graph" v-model="graph.searchQuery" @keyup.enter="jumpToMatch" />
