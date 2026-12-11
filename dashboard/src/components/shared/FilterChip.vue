@@ -3,17 +3,21 @@ import { computed } from 'vue'
 const props = defineProps({ label: String, value: String, active: Boolean, layer: String })
 defineEmits(['select'])
 
-const chipStyle = computed(() => {
-  if (!props.active) return 'background:transparent; border-color:var(--hm-border-subtle); color:var(--hm-text-secondary)'
-  if (props.layer === 'personal') return 'background:var(--hm-personal-bg); border-color:var(--hm-personal); color:var(--hm-personal)'
-  if (props.layer === 'workspace') return 'background:var(--hm-workspace-bg); border-color:var(--hm-workspace); color:var(--hm-workspace)'
-  if (props.layer === 'org') return 'background:var(--hm-org-bg); border-color:var(--hm-org); color:var(--hm-org)'
-  return 'background:var(--hm-bg-elevated); border-color:var(--hm-border-default); color:var(--hm-text-primary)'
+// The design's chip (MYND-004): active chips are solid fills. Whole class
+// names, so Tailwind's scanner sees them.
+const LAYER_CLASS = {
+  personal: 'border-personal bg-personal text-on-fill',
+  workspace: 'border-workspace bg-workspace text-on-fill',
+  org: 'border-org bg-org text-on-fill',
+}
+const chipClass = computed(() => {
+  if (!props.active) return 'border-line-strong bg-panel text-fg-muted hover:border-fg-faint hover:text-fg'
+  return LAYER_CLASS[props.layer] ?? 'border-fg-strong bg-fg-strong text-white dark:border-accent dark:bg-accent dark:text-accent-fg'
 })
 </script>
 
 <template>
-  <button @click="$emit('select', value)" class="hm-btn hm-btn-sm" :style="chipStyle" :aria-pressed="active">
+  <button @click="$emit('select', value)" class="hm-btn hm-btn-sm" :class="chipClass" :aria-pressed="active">
     {{ label }}
   </button>
 </template>

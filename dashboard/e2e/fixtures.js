@@ -22,3 +22,12 @@ export async function createMemory(request, { title, content = 'e2e test content
   expect(resp.ok()).toBeTruthy()
   return resp.json()
 }
+
+// WCAG 2.x contrast ratio of two computed `rgb(r, g, b)` colors.
+export function ratio(a, b) {
+  const lum = s => s.match(/\d+/g).slice(0, 3).map(n => n / 255)
+    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}

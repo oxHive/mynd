@@ -197,7 +197,7 @@ describe('input focus ring', () => {
 
 describe('text on colored fills (MYND-004)', () => {
   it('declares every checked token as #rrggbb', () => {
-    expect(['on-fill', 'danger', 'personal', 'personal-soft'].filter(n => odd.includes(n))).toEqual([])
+    expect(['on-fill', 'danger', 'personal', 'personal-soft', 'workspace', 'org', 'fg-strong', 'accent', 'accent-fg'].filter(n => odd.includes(n))).toEqual([])
   })
   it('uses the MYND-004 values', () => {
     expect(light['on-fill']).toBe('#ffffff')
@@ -208,12 +208,23 @@ describe('text on colored fills (MYND-004)', () => {
     const theme = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/@theme\s*\{([^}]*)/)[1]
     expect(theme).toMatch(/--color-on-fill:\s*var\(--on-fill\);/)
   })
+  it('maps --org in the Tailwind @theme block', () => {
+    const theme = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/@theme\s*\{([^}]*)/)[1]
+    expect(theme).toMatch(/--color-org:\s*var\(--org\);/)
+  })
   it('.hm-btn-danger text is --on-fill', () => {
     expect(ruleBody(css, '.hm-btn-danger')).toMatch(/color:\s*var\(--on-fill\);/)
   })
   for (const [name, t] of Object.entries(themes)) {
     it(`${name}: --on-fill is at least 4.5:1 on --danger`, () => {
       expect(contrast(t['on-fill'], t.danger)).toBeGreaterThanOrEqual(4.5)
+    })
+    // Active filter chips are solid fills (#190); the no-layer chip is white on
+    // --fg-strong in light and --accent-fg on --accent in dark. Last pair: inactive.
+    it(`${name}: filter chip text is at least 4.5:1 on its fill`, () => {
+      const plain = name === 'light' ? ['#ffffff', t['fg-strong']] : [t['accent-fg'], t.accent]
+      const pairs = [...['personal', 'workspace', 'org'].map(l => [t['on-fill'], t[l]]), plain, [t['fg-muted'], t.panel]]
+      expect(pairs.filter(([f, b]) => contrast(f, b) < 4.5)).toEqual([])
     })
     // Layer badges (LayerBadge.vue) are a soft fill with colored text.
     it(`${name}: layer badge text is at least 4.5:1 on its soft fill`, () => {
