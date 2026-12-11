@@ -28,7 +28,9 @@ const LAYER_FILTERS = computed(() =>
 function jumpToMatch() {
   const q = graph.searchQuery.trim().toLowerCase()
   if (!q) return
-  const match = memories.all.find(m => m.title.toLowerCase().includes(q))
+  // The canvas's own match test (GraphCanvas), so Enter never picks a node the filters dim.
+  const match = memories.all.find(m => m.title.toLowerCase().includes(q) &&
+    (graph.layerFilter === 'all' || m.layer === graph.layerFilter) && graph.matchesTagFilter(m.tags))
   if (match) graph.selectedNodeId = match.id
 }
 
