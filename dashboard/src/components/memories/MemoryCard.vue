@@ -67,7 +67,7 @@ const displayTags = computed(() => {
       <div class="flex items-center gap-1 overflow-hidden">
         <TagChip v-for="tag in displayTags" :key="tag" :tag="tag" />
       </div>
-      <span class="font-mono shrink-0" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
+      <span class="memory-card__date font-mono shrink-0" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
         {{ fmtDate(mem.updated_at || mem.created_at) }}
       </span>
     </div>
@@ -91,40 +91,21 @@ const displayTags = computed(() => {
   border-color: var(--hm-border-default);
 }
 
+/* The design's .memcard--active: a neutral card, not a layer tint, so the faint
+   date keeps 4.5:1 (#154). Hover and focus keep their own surface, as there. */
 .memory-card--selected-personal {
-  background: var(--hm-personal-bg);
-  border-color: var(--hm-personal-dim);
-  box-shadow: inset 2px 0 0 var(--hm-personal);
+  background: var(--card);
+  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-personal);
 }
 
 .memory-card--selected-workspace {
-  background: var(--hm-workspace-bg);
-  border-color: var(--hm-workspace-dim);
-  box-shadow: inset 2px 0 0 var(--hm-workspace);
+  background: var(--card);
+  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-workspace);
 }
 
 .memory-card--selected-org {
-  background: var(--hm-org-bg);
-  border-color: var(--hm-org-dim);
-  box-shadow: inset 2px 0 0 var(--hm-org);
-}
-
-.memory-card--selected-personal:hover,
-.memory-card--selected-personal:focus-visible {
-  background: var(--hm-personal-bg);
-  border-color: var(--hm-personal-dim);
-}
-
-.memory-card--selected-workspace:hover,
-.memory-card--selected-workspace:focus-visible {
-  background: var(--hm-workspace-bg);
-  border-color: var(--hm-workspace-dim);
-}
-
-.memory-card--selected-org:hover,
-.memory-card--selected-org:focus-visible {
-  background: var(--hm-org-bg);
-  border-color: var(--hm-org-dim);
+  background: var(--card);
+  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-org);
 }
 
 .draft-label {
