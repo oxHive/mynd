@@ -258,7 +258,6 @@ describe('field edges (#211)', () => {
         .map(tk => `${f} ${at.replace(/:\d+$/, '')} --${tk}`)))
     expect(low.sort()).toEqual([
       '/src/components/graph/GraphToolbar.vue label --hm-border-subtle',
-      '/src/components/settings/NamespaceRow.vue div --line-strong',
       '/src/components/shared/TagChip.vue span --hm-border-default',
     ])
   })

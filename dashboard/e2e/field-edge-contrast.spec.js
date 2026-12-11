@@ -1,0 +1,31 @@
+import { test, expect, createMemory, ratio } from './fixtures.js'
+
+// A field's edge (width, style), its color, and the first opaque background behind it.
+// Waits for transitions, since fields fade border-color for 0.15s after a theme flip.
+const edgeOnSurface = loc => loc.evaluate(async el => {
+  await Promise.allSettled(document.getAnimations().map(a => a.finished))
+  let p = el.parentElement
+  while (p && !getComputedStyle(p).backgroundColor.startsWith('rgb(')) p = p.parentElement
+  const s = getComputedStyle(el)
+  return { edge: `${s.borderTopWidth} ${s.borderTopStyle}`, color: s.borderTopColor, surface: getComputedStyle(p ?? document.body).backgroundColor }
+})
+const setTheme = (page, t) => page.evaluate(t => { document.documentElement.dataset.theme = t }, t)
+
+test.describe('text field edges (#211)', () => {
+  test('the tag "add value" field edge is at least 3:1 on its row, and focus draws the ring', async ({ page }) => {
+    await page.goto('/#/settings')
+    await page.getByRole('button', { name: 'Tags', exact: true }).click()
+    await page.getByLabel('New namespace name').fill('edge-test')
+    await page.getByRole('button', { name: 'Add namespace' }).click()
+    const input = page.getByLabel('Add value')
+    const wrapper = input.locator('..')
+    for (const theme of ['light', 'dark']) {
+      await setTheme(page, theme)
+      const { edge, color, surface } = await edgeOnSurface(wrapper)
+      expect(edge, theme).toBe('1px dashed')
+      expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
+    }
+    await input.focus()
+    await expect(wrapper).toHaveCSS('box-shadow', /rgb/)
+  })
+})

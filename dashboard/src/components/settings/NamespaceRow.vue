@@ -137,7 +137,7 @@ const hint = computed(() => {
               <span class="material-symbols-outlined text-[14px]!" aria-hidden="true">close</span>
             </button>
           </span>
-          <div v-if="!ro" class="inline-flex items-center rounded border border-dashed border-line-strong bg-field px-2 transition-colors duration-150 focus-within:border-solid focus-within:border-accent">
+          <div v-if="!ro" class="inline-flex items-center rounded border border-dashed border-field-line bg-field px-2 transition-[border-color,box-shadow] duration-150 focus-within:border-solid focus-within:border-accent focus-within:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-ring)]">
             <span class="font-headline text-xs text-fg-faint">{{ name }}:</span>
             <input
               v-model="draft"
