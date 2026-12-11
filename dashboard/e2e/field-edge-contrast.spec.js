@@ -39,4 +39,18 @@ test.describe('text field edges (#211)', () => {
       expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
     }
   })
+
+  test('the tag rename field edge is at least 3:1 on the detail panel', async ({ page, api }) => {
+    await createMemory(api, { title: 'Edge rename', tags: ['edge-test'] })
+    await page.goto('/#/memories')
+    await page.getByRole('button', { name: /Edge rename/ }).first().click()
+    await page.getByRole('button', { name: 'Edit tag edge-test' }).click()
+    const wrapper = page.getByRole('textbox', { name: 'Edit tag edge-test' }).locator('..')
+    for (const theme of ['light', 'dark']) {
+      await setTheme(page, theme)
+      const { edge, color, surface } = await edgeOnSurface(wrapper)
+      expect(edge, theme).toBe('1px solid')
+      expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
+    }
+  })
 })

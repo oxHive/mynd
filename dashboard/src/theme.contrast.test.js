@@ -256,9 +256,7 @@ describe('field edges (#211)', () => {
     const low = Object.entries(templates).flatMap(([f, s]) => fieldEdges(s).flatMap(({ at, tokens }) =>
       tokens.filter(tk => Object.values(themes).some(t => { const h = tokenHex(t, tk); return !h || INPUT_SURFACES.some(x => contrast(h, t[x]) < 3) }))
         .map(tk => `${f} ${at.replace(/:\d+$/, '')} --${tk}`)))
-    expect(low.sort()).toEqual([
-      '/src/components/shared/TagChip.vue span --hm-border-default',
-    ])
+    expect(low.sort()).toEqual([])
   })
 })
 
