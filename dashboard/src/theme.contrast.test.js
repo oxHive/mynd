@@ -175,6 +175,95 @@ describe('no input on a --chip fill', () => {
   })
 })
 
+// A text field's edge (#211): its own full border or, when it draws none, the nearest wrapper's.
+// Side borders (border-x, border-b) are dividers. Tokens come from .hm-input (--field-line), border
+// color classes (static or string literals in :class) and var() in border declarations of the style
+// attribute or of scoped single-class rules. '?' marks a full border that names no token.
+// shortcut: misses classes held in script variables (ConfigRows.vue's `cell`), fields inside child
+// components and compound scoped selectors; e2e/field-edge-contrast.spec.js checks the fixed fields' render.
+const DIRECTIVE = 7
+const THEME_COLOR = Object.fromEntries([...css.matchAll(/--color-([\w-]+)\s*:\s*var\(--([\w-]+)\)/g)].map(m => [m[1], m[2]]))
+const FULL_BORDER = /^border(?:-\d+|-\[[\d.]+px\])?$/
+const BORDER_COLOR = /^(?:(?:dark|rail|sm|md|lg|xl|2xl):)*!?border-([\w-]+?)!?$/
+const BORDER_DECL = /(?:^|;)\s*border(?:-(?:top|right|bottom|left))?(?:-color)?\s*:([^;]*)/g
+const SHORTHAND = /(?:^|;)\s*border\s*:/
+function fieldEdges(source) {
+  const { descriptor } = parse(source)
+  const scoped = descriptor.styles.map(s => s.content).join('\n')
+  const classesOf = el => el.props.flatMap(p =>
+    p.type === ATTRIBUTE && p.name === 'class' ? (p.value?.content ?? '').split(/\s+/)
+      : p.type === DIRECTIVE && p.name === 'bind' && p.arg?.content === 'class'
+        ? [...p.exp.content.matchAll(/'([^']*)'|"([^"]*)"|`([^`]*)`/g)].flatMap(m => (m[1] ?? m[2] ?? m[3]).split(/\s+/))
+        : []).filter(Boolean)
+  // The element's edge tokens, or null when it draws no full border.
+  const edgeOf = el => {
+    const cls = classesOf(el)
+    const style = staticAttr(el, 'style')
+    if (NO_BORDER.test(style) || cls.includes('border-0') || cls.includes('border-none')) return null
+    const rules = staticAttr(el, 'class').split(/\s+/).filter(Boolean).map(c => ruleBody(scoped, `.${c}`) ?? '')
+    if (!cls.includes('hm-input') && !cls.some(c => FULL_BORDER.test(c)) && ![style, ...rules].some(d => SHORTHAND.test(d))) return null
+    const declared = [style, ...rules].flatMap(d => [...d.matchAll(BORDER_DECL)].map(m => m[1]))
+    const tokens = [
+      ...(cls.includes('hm-input') ? ['field-line'] : []),
+      ...cls.flatMap(c => THEME_COLOR[c.match(BORDER_COLOR)?.[1]] ?? []),
+      ...declared.flatMap(v => [...v.matchAll(/var\(--([\w-]+)/g)].map(m => m[1])),
+    ]
+    return tokens.length || declared.some(v => /\btransparent\b/.test(v)) ? tokens : ['?']
+  }
+  const out = []
+  const walk = (node, ancestors) => {
+    for (const el of node.children ?? []) {
+      if (el.type !== ELEMENT) continue
+      if (['input', 'textarea', 'select'].includes(el.tag) && !NOT_TEXT.includes(staticAttr(el, 'type'))) {
+        for (const a of [el, ...ancestors]) {
+          const tokens = edgeOf(a)
+          if (tokens) { out.push({ at: `${a.tag}:${a.loc.start.line}`, tokens }); break }
+        }
+      }
+      walk(el, [el, ...ancestors])
+    }
+  }
+  if (descriptor.template?.ast) walk(descriptor.template.ast, [])
+  return out
+}
+// A token's hex in a theme, following var() aliases in style.css (--hm-border-subtle → --line).
+const ALIAS = Object.fromEntries([...css.matchAll(/--([\w-]+)\s*:\s*var\(--([\w-]+)\)\s*;/g)].map(m => [m[1], m[2]]))
+const tokenHex = (t, name) => t[name] ?? (ALIAS[name] && tokenHex(t, ALIAS[name]))
+
+describe('field edges (#211)', () => {
+  it('takes the edge from the field or, when it draws none, the nearest wrapper with a full border', () => {
+    expect(fieldEdges('<template><input class="hm-input"></template>')).toEqual([{ at: 'input:1', tokens: ['field-line'] }])
+    expect(fieldEdges('<template><div class="border border-dashed border-line-strong"><input class="border-0"></div></template>')).toEqual([{ at: 'div:1', tokens: ['line-strong'] }])
+    expect(fieldEdges('<template><span style="border:0.5px solid var(--hm-border-default)"><input class="hm-input" style="border:none"></span></template>')).toEqual([{ at: 'span:1', tokens: ['hm-border-default'] }])
+  })
+  it('skips side borders, which are dividers, and inputs that are not text fields', () => {
+    expect(fieldEdges('<template><div class="border border-field-line"><label class="border-x border-line"><input></label></div></template>')).toEqual([{ at: 'div:1', tokens: ['field-line'] }])
+    expect(fieldEdges('<template><div class="border border-line"><input type="checkbox"></div></template>')).toEqual([])
+  })
+  it('reads string literals in :class and scoped single-class rules', () => {
+    expect(fieldEdges(`<template><div class="border" :class="bad ? 'border-danger' : 'border-field-line'"><input class="border-0"></div></template>`)).toEqual([{ at: 'div:1', tokens: ['danger', 'field-line'] }])
+    expect(fieldEdges('<template><label class="s"><input></label></template><style scoped>.s { border: 0.5px solid var(--hm-border-subtle); }</style>')).toEqual([{ at: 'label:1', tokens: ['hm-border-subtle'] }])
+  })
+  it('reads a transparent border as no edge, and a border with no token as unresolved', () => {
+    expect(fieldEdges('<template><input class="t"></template><style scoped>.t { border: 0.5px solid transparent; }</style>')).toEqual([{ at: 'input:1', tokens: [] }])
+    expect(fieldEdges('<template><div class="border"><input></div></template>')).toEqual([{ at: 'div:1', tokens: ['?'] }])
+  })
+  it('resolves aliases to the theme hex', () => {
+    expect(tokenHex(light, 'hm-border-subtle')).toBe(light.line)
+    expect(tokenHex(light, 'nope')).toBeUndefined()
+  })
+  it('every text field edge is at least 3:1 on every surface an input sits on, in both themes', () => {
+    const low = Object.entries(templates).flatMap(([f, s]) => fieldEdges(s).flatMap(({ at, tokens }) =>
+      tokens.filter(tk => Object.values(themes).some(t => { const h = tokenHex(t, tk); return !h || INPUT_SURFACES.some(x => contrast(h, t[x]) < 3) }))
+        .map(tk => `${f} ${at.replace(/:\d+$/, '')} --${tk}`)))
+    expect(low.sort()).toEqual([
+      '/src/components/graph/GraphToolbar.vue label --hm-border-subtle',
+      '/src/components/settings/NamespaceRow.vue div --line-strong',
+      '/src/components/shared/TagChip.vue span --hm-border-default',
+    ])
+  })
+})
+
 describe('input focus ring', () => {
   it('.hm-input:focus draws a solid 1px accent ring inside the glow', () => {
     expect(ruleBody(css, '.hm-input:focus')).toMatch(/box-shadow:\s*0 0 0 1px var\(--accent\), 0 0 0 4px var\(--accent-ring\);/)
