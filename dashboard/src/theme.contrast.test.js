@@ -187,6 +187,13 @@ const FULL_BORDER = /^border(?:-\d+|-\[[\d.]+px\])?$/
 const BORDER_COLOR = /^(?:(?:dark|rail|sm|md|lg|xl|2xl):)*!?border-([\w-]+?)!?$/
 const BORDER_DECL = /(?:^|;)\s*border(?:-(?:top|right|bottom|left))?(?:-color)?\s*:([^;]*)/g
 const SHORTHAND = /(?:^|;)\s*border\s*:/
+// An arbitrary border color class (border-(--x), border-[#ddd]); border-[0.5px] is a width.
+const ARBITRARY_BORDER = /^(?:(?:dark|rail|sm|md|lg|xl|2xl):)*!?border-(?:\(|\[(?![\d.]+px\]))/
+// A border value minus its var() tokens, widths and styles: anything left is a color the guard can't read.
+const unreadColor = v => /\S/.test(v.replace(/var\([^)]*\)\)?|!important|[\d.]+[a-z%]*|\b(?:none|hidden|solid|dashed|dotted|double|transparent)\b/g, ''))
+// Every rule for a selector, where ruleBody returns only the first.
+const ruleBodies = (source, selector) => [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .filter(([, s]) => s.split(',').map(x => x.trim()).includes(selector)).map(m => m[2])
 function fieldEdges(source) {
   const { descriptor } = parse(source)
   const scoped = descriptor.styles.map(s => s.content).join('\n')
@@ -198,9 +205,11 @@ function fieldEdges(source) {
   // The element's edge tokens, or null when it draws no full border.
   const edgeOf = el => {
     const cls = classesOf(el)
+    // Static classes only for "no border": a :class 'border-0' is one state, and the others may draw an edge.
+    const own = staticAttr(el, 'class').split(/\s+/).filter(Boolean)
     const style = staticAttr(el, 'style')
-    if (NO_BORDER.test(style) || cls.includes('border-0') || cls.includes('border-none')) return null
-    const rules = staticAttr(el, 'class').split(/\s+/).filter(Boolean).map(c => ruleBody(scoped, `.${c}`) ?? '')
+    const rules = own.flatMap(c => ruleBodies(scoped, `.${c}`))
+    if ([style, ...rules].some(d => NO_BORDER.test(d)) || own.includes('border-0') || own.includes('border-none')) return null
     if (!cls.includes('hm-input') && !cls.some(c => FULL_BORDER.test(c)) && ![style, ...rules].some(d => SHORTHAND.test(d))) return null
     const declared = [style, ...rules].flatMap(d => [...d.matchAll(BORDER_DECL)].map(m => m[1]))
     const tokens = [
@@ -208,6 +217,8 @@ function fieldEdges(source) {
       ...cls.flatMap(c => THEME_COLOR[c.match(BORDER_COLOR)?.[1]] ?? []),
       ...declared.flatMap(v => [...v.matchAll(/var\(--([\w-]+)/g)].map(m => m[1])),
     ]
+    // An unreadable color fails even beside a token: it may override .hm-input's --field-line.
+    if (declared.some(unreadColor) || cls.some(c => ARBITRARY_BORDER.test(c))) tokens.push('?')
     return tokens.length || declared.some(v => /\btransparent\b/.test(v)) ? tokens : ['?']
   }
   const out = []
@@ -244,9 +255,21 @@ describe('field edges (#211)', () => {
     expect(fieldEdges(`<template><div class="border" :class="bad ? 'border-danger' : 'border-field-line'"><input class="border-0"></div></template>`)).toEqual([{ at: 'div:1', tokens: ['danger', 'field-line'] }])
     expect(fieldEdges('<template><label class="s"><input></label></template><style scoped>.s { border: 0.5px solid var(--hm-border-subtle); }</style>')).toEqual([{ at: 'label:1', tokens: ['hm-border-subtle'] }])
   })
+  it('keeps a :class border-0 state from hiding the others, and reads every scoped rule, border: none included', () => {
+    expect(fieldEdges(`<template><input class="border" :class="flat ? 'border-0' : 'border-line'"></template>`)).toEqual([{ at: 'input:1', tokens: ['line'] }])
+    expect(fieldEdges('<template><div class="border border-field-line"><input class="b"></div></template><style scoped>.b { border: none; }</style>')).toEqual([{ at: 'div:1', tokens: ['field-line'] }])
+    expect(fieldEdges('<template><input class="hm-input f"></template><style scoped>.f { color: red; } .f { border-color: var(--line); }</style>')).toEqual([{ at: 'input:1', tokens: ['field-line', 'line'] }])
+  })
   it('reads a transparent border as no edge, and a border with no token as unresolved', () => {
     expect(fieldEdges('<template><input class="t"></template><style scoped>.t { border: 0.5px solid transparent; }</style>')).toEqual([{ at: 'input:1', tokens: [] }])
     expect(fieldEdges('<template><div class="border"><input></div></template>')).toEqual([{ at: 'div:1', tokens: ['?'] }])
+  })
+  it('reads a literal or arbitrary border color as unresolved, even on an .hm-input', () => {
+    for (const el of ['<input class="hm-input" style="border-color:#e5e5e5">', '<input class="hm-input" style="border:1px solid rgba(0,0,0,.1)">',
+      '<input class="hm-input border-(--line)">', '<input class="hm-input border-[#ddd]">']) {
+      expect(fieldEdges(`<template>${el}</template>`), el).toEqual([{ at: 'input:1', tokens: ['field-line', '?'] }])
+    }
+    expect(fieldEdges('<template><input class="hm-input border-[0.5px]" style="border-bottom:1px solid var(--line) !important"></template>')).toEqual([{ at: 'input:1', tokens: ['field-line', 'line'] }])
   })
   it('resolves aliases to the theme hex', () => {
     expect(tokenHex(light, 'hm-border-subtle')).toBe(light.line)

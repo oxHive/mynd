@@ -1,9 +1,11 @@
 import { test, expect, createMemory, ratio } from './fixtures.js'
 
 // A field's edge (width, style), its color, and the first opaque background behind it.
-// Waits for transitions, since fields fade border-color for 0.15s after a theme flip.
+// Waits for transitions, since fields fade border-color for 0.15s after a theme flip; not for
+// infinite ones (the .hm-skeleton shimmer), whose finished never settles.
 const edgeOnSurface = loc => loc.evaluate(async el => {
-  await Promise.allSettled(document.getAnimations().map(a => a.finished))
+  await Promise.allSettled(document.getAnimations()
+    .filter(a => a.effect?.getComputedTiming().endTime !== Infinity).map(a => a.finished))
   let p = el.parentElement
   while (p && !getComputedStyle(p).backgroundColor.startsWith('rgb(')) p = p.parentElement
   const s = getComputedStyle(el)
@@ -26,7 +28,8 @@ test.describe('text field edges (#211)', () => {
       expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
     }
     await input.focus()
-    await expect(wrapper).toHaveCSS('box-shadow', /rgb/)
+    // A solid 1px ring, then the 4px glow (after Tailwind's empty shadows); a bare /rgb/ also matches the glow's color(srgb …).
+    await expect(wrapper).toHaveCSS('box-shadow', /rgb\(\d+, \d+, \d+\) 0px 0px 0px 1px, color\(srgb [^)]+\) 0px 0px 0px 4px$/)
   })
 
   test('the graph search edge is at least 3:1 on the toolbar', async ({ page }) => {
