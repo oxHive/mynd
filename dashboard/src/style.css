@@ -81,6 +81,8 @@
   --color-personal-soft: var(--personal-soft);
   --color-workspace: var(--workspace);
   --color-workspace-soft: var(--workspace-soft);
+  --color-org: var(--org);
+  --color-org-soft: var(--org-soft);
   --color-gold: var(--gold);
   --color-gold-soft: var(--gold-soft);
   --color-gold-line: var(--gold-line);
@@ -143,10 +145,9 @@
   --danger-soft: #fbe4e2;
   --ok: #44704f;
 
-  /* Not in the handoff (org layer isn't designed yet); kept distinct from
-     the personal blue. */
-  --org: #8a6bbf;
-  --org-soft: #ece5f7;
+  /* Org layer (MYND-014): 4.9:1 on --org-soft, 6.0:1 for white text on it. */
+  --org: #6b5a8e;
+  --org-soft: #ebe6f3;
 }
 
 :root[data-theme="dark"] {
@@ -178,8 +179,8 @@
   --danger-soft: #321e1e;
   --ok: #74b186;
 
-  --org: #b49ae0;
-  --org-soft: #2a2238;
+  --org: #a796c9;
+  --org-soft: #2a2438;
 }
 
 /* Derived tints, declared on both so they follow the theme. */

@@ -3,18 +3,25 @@ import { mount } from '@vue/test-utils'
 import FilterChip from './FilterChip.vue'
 
 describe('FilterChip', () => {
-  it('applies org styling when active and layer="org"', () => {
-    const wrapper = mount(FilterChip, {
-      props: { label: 'org', value: 'org', active: true, layer: 'org' },
-    })
-    expect(wrapper.attributes('style')).toContain('--hm-org')
+  const classes = props => mount(FilterChip, { props: { label: 'x', ...props } }).classes()
+
+  it.each(['personal', 'workspace', 'org'])('an active %s chip is a solid layer fill with --on-fill text', layer => {
+    expect(classes({ active: true, layer })).toEqual(expect.arrayContaining([`bg-${layer}`, `border-${layer}`, 'text-on-fill']))
   })
 
-  it('does not apply org styling when inactive', () => {
-    const wrapper = mount(FilterChip, {
-      props: { label: 'org', value: 'org', active: false, layer: 'org' },
-    })
-    expect(wrapper.attributes('style')).not.toContain('--hm-org')
+  it('an active chip without a layer is --fg-strong with white text, and --accent with --accent-fg in dark', () => {
+    expect(classes({ active: true })).toEqual(expect.arrayContaining(
+      ['bg-fg-strong', 'border-fg-strong', 'text-white', 'dark:bg-accent', 'dark:border-accent', 'dark:text-accent-fg']))
+  })
+
+  it('an inactive chip is outlined on --panel, whatever its layer', () => {
+    const c = classes({ active: false, layer: 'org' })
+    expect(c).toEqual(expect.arrayContaining(['border-line-strong', 'bg-panel', 'text-fg-muted', 'hover:border-fg-faint', 'hover:text-fg']))
+    expect(c.filter(k => k.includes('org'))).toEqual([])
+  })
+
+  it('sets no inline colors', () => {
+    expect(mount(FilterChip, { props: { label: 'x', active: true, layer: 'org' } }).attributes('style')).toBeUndefined()
   })
 
   it('reports its state with aria-pressed', () => {
