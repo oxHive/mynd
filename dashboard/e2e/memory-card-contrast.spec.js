@@ -20,12 +20,16 @@ test.describe('selected memory card (#154)', () => {
       await page.mouse.move(0, 0) // off the card: hover has its own surface
       for (const theme of ['light', 'dark']) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
-        // Polled: the card transitions background over 0.1s.
-        await expect.poll(() => card.evaluate(el =>
-          [getComputedStyle(el.querySelector('.memory-card__date')).color, getComputedStyle(el).backgroundColor])
-          .then(([fg, bg]) => ratio(fg, bg)), `${layer}, ${theme}`).toBeGreaterThanOrEqual(4.5)
+        // Read once the card's 0.1s transitions end: a sample mid-fade from the
+        // hover surface (4.78:1) could pass for a failing selected surface.
+        const [fg, bg, shadow] = await card.evaluate(async el => {
+          await Promise.allSettled(el.getAnimations().map(a => a.finished))
+          return [getComputedStyle(el.querySelector('.memory-card__date')).color,
+            getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]
+        })
+        expect(ratio(fg, bg), `${layer}, ${theme}`).toBeGreaterThanOrEqual(4.5)
         // 'none' here would mean --shadow-sm is undefined and the edge is gone.
-        expect(await card.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset')
+        expect(shadow).toContain('inset')
       }
     })
   }

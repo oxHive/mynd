@@ -145,8 +145,11 @@ describe('text on colored fills (MYND-004)', () => {
 // #154: --fg-faint is below 4.5:1 on tinted fills (4.31:1 on --personal-soft in
 // both themes), so faint text stays on TEXT_SURFACES. --fg-muted is the floor on tints.
 const SOFT_SURFACES = ['personal-soft', 'workspace-soft', 'org-soft', 'gold-soft', 'danger-soft']
-// Follows one var() alias (hm-bg-elevated -> chip); a token with a value is itself.
-const surfaceOf = name => css.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1] ?? name
+// Follows var() aliases (hm-bg-elevated -> chip); a token with a value is itself.
+const surfaceOf = name => {
+  const alias = css.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1]
+  return alias ? surfaceOf(alias) : name
+}
 const memoryCard = templates['/src/components/memories/MemoryCard.vue']
 
 describe('text on tinted backgrounds (#154)', () => {
@@ -155,14 +158,15 @@ describe('text on tinted backgrounds (#154)', () => {
   })
   // The card carries the faint date, so each of its states sits on a text surface.
   it('every MemoryCard background is a surface faint text passes on', () => {
-    const bgs = [...memoryCard.matchAll(/background:\s*var\(--([\w-]+)\)/g)].map(m => surfaceOf(m[1]))
+    const bgs = [...memoryCard.matchAll(/background(?:-color)?:\s*var\(--([\w-]+)/g)].map(m => surfaceOf(m[1]))
     expect(bgs.length).toBeGreaterThan(0)
     expect(bgs.filter(s => !TEXT_SURFACES.includes(s))).toEqual([])
   })
   it('a selected MemoryCard shows its layer as a 3px edge with the small shadow, as in the design', () => {
     expect(['personal', 'workspace', 'org'].filter(l =>
       !new RegExp(`box-shadow:\\s*var\\(--shadow-sm\\),\\s*inset 3px 0 0 var\\(--hm-${l}\\);`)
-        .test(ruleBody(memoryCard, `.memory-card--selected-${l}`) ?? ''))).toEqual([])
+        // The <style> block alone: on the whole file the first rule's selector swallows the template.
+        .test(ruleBody(memoryCard.split(/<style[^>]*>/)[1], `.memory-card--selected-${l}`) ?? ''))).toEqual([])
   })
   for (const [name, t] of Object.entries(themes)) {
     it(`${name}: --fg-muted is at least 4.5:1 on every soft surface`, () => {

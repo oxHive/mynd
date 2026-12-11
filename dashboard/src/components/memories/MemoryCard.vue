@@ -38,6 +38,7 @@ const displayTags = computed(() => {
     @click="$emit('select', mem)"
     tabindex="0"
     role="button"
+    :aria-current="selected || undefined"
     class="memory-card"
     :class="{
       'memory-card--selected-personal': selected && mem.layer === 'personal',
