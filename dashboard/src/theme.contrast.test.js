@@ -257,7 +257,6 @@ describe('field edges (#211)', () => {
       tokens.filter(tk => Object.values(themes).some(t => { const h = tokenHex(t, tk); return !h || INPUT_SURFACES.some(x => contrast(h, t[x]) < 3) }))
         .map(tk => `${f} ${at.replace(/:\d+$/, '')} --${tk}`)))
     expect(low.sort()).toEqual([
-      '/src/components/graph/GraphToolbar.vue label --hm-border-subtle',
       '/src/components/shared/TagChip.vue span --hm-border-default',
     ])
   })

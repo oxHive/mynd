@@ -28,4 +28,15 @@ test.describe('text field edges (#211)', () => {
     await input.focus()
     await expect(wrapper).toHaveCSS('box-shadow', /rgb/)
   })
+
+  test('the graph search edge is at least 3:1 on the toolbar', async ({ page }) => {
+    await page.goto('/#/graph')
+    const input = page.getByLabel('Find a memory in the graph')
+    for (const theme of ['light', 'dark']) {
+      await setTheme(page, theme)
+      const { edge, color, surface } = await edgeOnSurface(input)
+      expect(edge, theme).toBe('1px solid')
+      expect(ratio(color, surface), theme).toBeGreaterThanOrEqual(3)
+    }
+  })
 })
