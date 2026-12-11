@@ -22,15 +22,33 @@ test.describe('selected memory card (#154)', () => {
         await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
         // Read once the card's 0.1s transitions end: a sample mid-fade from the
         // hover surface (4.78:1) could pass for a failing selected surface.
-        const [fg, bg, shadow] = await card.evaluate(async el => {
+        const [fg, bg, shadow, edge] = await card.evaluate(async el => {
           await Promise.allSettled(el.getAnimations().map(a => a.finished))
+          const s = getComputedStyle(el)
           return [getComputedStyle(el.querySelector('.memory-card__date')).color,
-            getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow]
+            s.backgroundColor, s.boxShadow, `${s.borderLeftWidth} ${s.borderLeftColor}`]
         })
         expect(ratio(fg, bg), `${layer}, ${theme}`).toBeGreaterThanOrEqual(4.5)
-        // 'none' here would mean --shadow-sm is undefined and the edge is gone.
-        expect(shadow).toContain('inset')
+        // 'none' here would mean --shadow-sm is undefined.
+        expect(shadow).not.toBe('none')
+        // The layer edge: 3px and colored (transparent on a card that isn't selected).
+        expect(edge).toMatch(/^3px rgb\(/)
       }
     })
   }
+
+  // Forced colors paint every border one color, the transparent edge included.
+  test('in forced-colors mode a selected card keeps a distinct edge', async ({ page, api }) => {
+    await createMemory(api, { title: 'Forced selected', layer: 'personal' })
+    await createMemory(api, { title: 'Forced other', layer: 'personal' })
+    await page.emulateMedia({ forcedColors: 'active' })
+    await page.goto('/#/memories')
+    await page.getByRole('button', { name: /Forced selected/ }).first().click()
+    await page.mouse.move(0, 0)
+    const edge = name => page.getByRole('button', { name }).first().evaluate(async el => {
+      await Promise.allSettled(el.getAnimations().map(a => a.finished))
+      return getComputedStyle(el).borderLeftColor
+    })
+    expect(await edge(/Forced selected/)).not.toBe(await edge(/Forced other/))
+  })
 })

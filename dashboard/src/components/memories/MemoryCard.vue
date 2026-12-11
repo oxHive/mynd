@@ -81,6 +81,8 @@ const displayTags = computed(() => {
   padding: 12px 13px;
   cursor: pointer;
   border: 0.5px solid var(--hm-border-subtle);
+  /* The layer edge when selected; transparent keeps every card the same width. */
+  border-left: 3px solid transparent;
   border-radius: 6px;
   background: var(--hm-bg-surface);
   transition: background 0.1s, border-color 0.1s, box-shadow 0.1s;
@@ -89,24 +91,37 @@ const displayTags = computed(() => {
 .memory-card:hover,
 .memory-card:focus-visible {
   background: var(--hm-bg-elevated);
-  border-color: var(--hm-border-default);
+  /* Not the left side: that is the layer edge, as in the design. */
+  border-top-color: var(--hm-border-default);
+  border-right-color: var(--hm-border-default);
+  border-bottom-color: var(--hm-border-default);
 }
 
 /* The design's .memcard--active: a neutral card, not a layer tint, so the faint
-   date keeps 4.5:1 (#154). Hover and focus keep their own surface, as there. */
+   date keeps 4.5:1 (#154). Hover keeps its own surface, as there. */
 .memory-card--selected-personal {
   background: var(--card);
-  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-personal);
+  border-left-color: var(--hm-personal);
+  box-shadow: var(--shadow-sm);
 }
 
 .memory-card--selected-workspace {
   background: var(--card);
-  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-workspace);
+  border-left-color: var(--hm-workspace);
+  box-shadow: var(--shadow-sm);
 }
 
 .memory-card--selected-org {
   background: var(--card);
-  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--hm-org);
+  border-left-color: var(--hm-org);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Forced colors paint every border CanvasText, the transparent edge too;
+   system colors keep the selected card's edge apart. */
+@media (forced-colors: active) {
+  .memory-card { border-left-color: Canvas; }
+  .memory-card[aria-current] { border-left-color: Highlight; }
 }
 
 .draft-label {

@@ -151,6 +151,8 @@ const surfaceOf = name => {
   return alias ? surfaceOf(alias) : name
 }
 const memoryCard = templates['/src/components/memories/MemoryCard.vue']
+// The <style> block alone: on the whole file the first rule's selector swallows the template.
+const cardStyle = memoryCard.split(/<style[^>]*>/)[1]
 
 describe('text on tinted backgrounds (#154)', () => {
   it('declares every checked token as #rrggbb', () => {
@@ -162,11 +164,17 @@ describe('text on tinted backgrounds (#154)', () => {
     expect(bgs.length).toBeGreaterThan(0)
     expect(bgs.filter(s => !TEXT_SURFACES.includes(s))).toEqual([])
   })
-  it('a selected MemoryCard shows its layer as a 3px edge with the small shadow, as in the design', () => {
-    expect(['personal', 'workspace', 'org'].filter(l =>
-      !new RegExp(`box-shadow:\\s*var\\(--shadow-sm\\),\\s*inset 3px 0 0 var\\(--hm-${l}\\);`)
-        // The <style> block alone: on the whole file the first rule's selector swallows the template.
-        .test(ruleBody(memoryCard.split(/<style[^>]*>/)[1], `.memory-card--selected-${l}`) ?? ''))).toEqual([])
+  // A border, not an inset shadow: forced-colors mode drops box-shadows.
+  it('a selected MemoryCard shows its layer as a 3px left border with the small shadow, as in the design', () => {
+    expect(ruleBody(cardStyle, '.memory-card')).toMatch(/border-left:\s*3px solid transparent;/)
+    expect(['personal', 'workspace', 'org'].filter(l => {
+      const body = ruleBody(cardStyle, `.memory-card--selected-${l}`) ?? ''
+      return !body.includes(`border-left-color: var(--hm-${l});`) || !/box-shadow:\s*var\(--shadow-sm\);/.test(body)
+    })).toEqual([])
+  })
+  // The handoff keeps the edge on hover (hover:border-l-personal): hover recolors the other sides only.
+  it('hovering or focusing a MemoryCard keeps its left edge', () => {
+    expect(ruleBody(cardStyle, '.memory-card:hover')).not.toMatch(/border(-left)?(-color)?:/)
   })
   for (const [name, t] of Object.entries(themes)) {
     it(`${name}: --fg-muted is at least 4.5:1 on every soft surface`, () => {
