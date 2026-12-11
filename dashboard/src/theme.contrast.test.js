@@ -221,3 +221,44 @@ describe('text on colored fills (MYND-004)', () => {
     })
   }
 })
+
+// #154: --fg-faint is below 4.5:1 on tinted fills (4.31:1 on --personal-soft in
+// both themes), so faint text stays on TEXT_SURFACES. --fg-muted is the floor on tints.
+const SOFT_SURFACES = ['personal-soft', 'workspace-soft', 'org-soft', 'gold-soft', 'danger-soft']
+// Follows var() aliases (hm-bg-elevated -> chip); a token with a value is itself.
+const surfaceOf = name => {
+  const alias = css.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1]
+  return alias ? surfaceOf(alias) : name
+}
+const memoryCard = templates['/src/components/memories/MemoryCard.vue']
+// The <style> block alone: on the whole file the first rule's selector swallows the template.
+const cardStyle = memoryCard.split(/<style[^>]*>/)[1]
+
+describe('text on tinted backgrounds (#154)', () => {
+  it('declares every checked token as #rrggbb', () => {
+    expect([...SOFT_SURFACES, 'fg-muted'].filter(n => odd.includes(n))).toEqual([])
+  })
+  // The card carries the faint date, so each of its states sits on a text surface.
+  it('every MemoryCard background is a surface faint text passes on', () => {
+    const bgs = [...memoryCard.matchAll(/background(?:-color)?:\s*var\(--([\w-]+)/g)].map(m => surfaceOf(m[1]))
+    expect(bgs.length).toBeGreaterThan(0)
+    expect(bgs.filter(s => !TEXT_SURFACES.includes(s))).toEqual([])
+  })
+  // A border, not an inset shadow: forced-colors mode drops box-shadows.
+  it('a selected MemoryCard shows its layer as a 3px left border with the small shadow, as in the design', () => {
+    expect(ruleBody(cardStyle, '.memory-card')).toMatch(/border-left:\s*3px solid transparent;/)
+    expect(['personal', 'workspace', 'org'].filter(l => {
+      const body = ruleBody(cardStyle, `.memory-card--selected-${l}`) ?? ''
+      return !body.includes(`border-left-color: var(--hm-${l});`) || !/box-shadow:\s*var\(--shadow-sm\);/.test(body)
+    })).toEqual([])
+  })
+  // The handoff keeps the edge on hover (hover:border-l-personal): hover recolors the other sides only.
+  it('hovering or focusing a MemoryCard keeps its left edge', () => {
+    expect(ruleBody(cardStyle, '.memory-card:hover')).not.toMatch(/border(-left)?(-color)?:/)
+  })
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: --fg-muted is at least 4.5:1 on every soft surface`, () => {
+      expect(SOFT_SURFACES.filter(s => contrast(t['fg-muted'], t[s]) < 4.5)).toEqual([])
+    })
+  }
+})

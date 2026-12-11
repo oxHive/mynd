@@ -15,9 +15,9 @@ export const test = base.extend({
 
 export { expect, API_BASE }
 
-export async function createMemory(request, { title, content = 'e2e test content', tags = [] } = {}) {
+export async function createMemory(request, { title, content = 'e2e test content', tags = [], layer } = {}) {
   const resp = await request.post(`${API_BASE}/api/v1/memories`, {
-    data: { title, content, tags },
+    data: { title, content, tags, layer },
   })
   expect(resp.ok()).toBeTruthy()
   return resp.json()
