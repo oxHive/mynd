@@ -10,9 +10,11 @@ const LAYER_CLASS = {
   workspace: 'border-workspace bg-workspace text-on-fill',
   org: 'border-org bg-org text-on-fill',
 }
+// Forced colors paint every chip alike; system colors keep the active one apart.
+const FORCED_ACTIVE = 'forced-colors:border-[color:Highlight] forced-colors:bg-[color:Highlight] forced-colors:text-[color:HighlightText]'
 const chipClass = computed(() => {
   if (!props.active) return 'border-line-strong bg-panel text-fg-muted hover:border-fg-faint hover:text-fg'
-  return LAYER_CLASS[props.layer] ?? 'border-fg-strong bg-fg-strong text-white dark:border-accent dark:bg-accent dark:text-accent-fg'
+  return `${LAYER_CLASS[props.layer] ?? 'border-fg-strong bg-fg-strong text-white dark:border-accent dark:bg-accent dark:text-accent-fg'} ${FORCED_ACTIVE}`
 })
 </script>
 

@@ -19,3 +19,21 @@ test('active memory filter chips are solid fills with readable text in light and
     }
   }
 })
+
+// Forced colors paint every chip alike; system colors keep the active one apart.
+test('in forced-colors mode the active chip stands apart, in light and dark (#190)', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.goto('/#/memories')
+  const fill = label => page.getByRole('button', { name: label, exact: true }).evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(a => a.finished))
+    return getComputedStyle(el).backgroundColor
+  })
+  for (const [on, off] of [['all', 'personal'], ['personal', 'all']]) {
+    await page.getByRole('button', { name: on, exact: true }).click()
+    await page.mouse.move(0, 0)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+      expect(await fill(on), `${on} active, ${theme}`).not.toBe(await fill(off))
+    }
+  }
+})
