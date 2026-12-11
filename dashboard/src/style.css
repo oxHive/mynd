@@ -82,6 +82,7 @@
   --color-workspace: var(--workspace);
   --color-workspace-soft: var(--workspace-soft);
   --color-org: var(--org);
+  --color-org-soft: var(--org-soft);
   --color-gold: var(--gold);
   --color-gold-soft: var(--gold-soft);
   --color-gold-line: var(--gold-line);

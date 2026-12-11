@@ -25,7 +25,9 @@ export async function createMemory(request, { title, content = 'e2e test content
 
 // WCAG 2.x contrast ratio of two computed `rgb(r, g, b)` colors.
 export function ratio(a, b) {
-  const lum = s => s.match(/\d+/g).slice(0, 3).map(n => n / 255)
+  // rgba() drops its alpha here, so a transparent fill would read as black.
+  const opaque = s => { if (!s.startsWith('rgb(')) throw new Error(`ratio needs an opaque rgb() color, got ${s}`); return s }
+  const lum = s => opaque(s).match(/\d+/g).slice(0, 3).map(n => n / 255)
     .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
     .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)

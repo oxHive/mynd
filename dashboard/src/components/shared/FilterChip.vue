@@ -17,7 +17,7 @@ const chipClass = computed(() => {
 </script>
 
 <template>
-  <button @click="$emit('select', value)" class="hm-btn hm-btn-sm" :class="chipClass" :aria-pressed="active">
+  <button type="button" @click="$emit('select', value)" class="hm-btn hm-btn-sm" :class="chipClass" :aria-pressed="active">
     {{ label }}
   </button>
 </template>
