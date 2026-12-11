@@ -215,9 +215,14 @@ describe('text on colored fills (MYND-004)', () => {
     it(`${name}: --on-fill is at least 4.5:1 on --danger`, () => {
       expect(contrast(t['on-fill'], t.danger)).toBeGreaterThanOrEqual(4.5)
     })
-    // Active layer chips are a soft fill with colored text, not a solid fill.
-    it(`${name}: active personal and workspace chip text is at least 4.5:1 on its soft fill`, () => {
-      expect(['personal', 'workspace'].filter(l => contrast(t[l], t[`${l}-soft`]) < 4.5)).toEqual([])
+    // Layer badges (LayerBadge.vue) are a soft fill with colored text.
+    it(`${name}: layer badge text is at least 4.5:1 on its soft fill`, () => {
+      expect(['personal', 'workspace', 'org'].filter(l => contrast(t[l], t[`${l}-soft`]) < 4.5)).toEqual([])
+    })
+    // The selected memory card's layer edge (non-text) on the surfaces it sits on.
+    it(`${name}: layer edges are at least 3:1 on --card and --chip`, () => {
+      expect(['personal', 'workspace', 'org'].flatMap(l => ['card', 'chip'].map(s => [l, s]))
+        .filter(([l, s]) => contrast(t[l], t[s]) < 3)).toEqual([])
     })
   }
 })
@@ -261,4 +266,14 @@ describe('text on tinted backgrounds (#154)', () => {
       expect(SOFT_SURFACES.filter(s => contrast(t['fg-muted'], t[s]) < 4.5)).toEqual([])
     })
   }
+})
+
+describe('org layer tokens (MYND-014)', () => {
+  it('declares --org and --org-soft as #rrggbb', () => {
+    expect(['org', 'org-soft'].filter(n => odd.includes(n))).toEqual([])
+  })
+  it('uses the MYND-014 values', () => {
+    expect(light).toMatchObject({ org: '#6b5a8e', 'org-soft': '#ebe6f3' })
+    expect(dark).toMatchObject({ org: '#a796c9', 'org-soft': '#2a2438' })
+  })
 })
