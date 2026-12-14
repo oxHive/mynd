@@ -28,7 +28,9 @@ const LAYER_FILTERS = computed(() =>
 function jumpToMatch() {
   const q = graph.searchQuery.trim().toLowerCase()
   if (!q) return
-  const match = memories.all.find(m => m.title.toLowerCase().includes(q))
+  // The canvas's own match test (GraphCanvas), so Enter never picks a node the filters dim.
+  const match = memories.all.find(m => m.title.toLowerCase().includes(q) &&
+    (graph.layerFilter === 'all' || m.layer === graph.layerFilter) && graph.matchesTagFilter(m.tags))
   if (match) graph.selectedNodeId = match.id
 }
 
@@ -41,10 +43,11 @@ function resetZoom() {
   <div class="flex items-center gap-3 px-4 shrink-0"
     style="height:52px; border-bottom:0.5px solid var(--hm-border-subtle); background:var(--hm-bg-surface)">
 
-    <label class="toolbar-search">
-      <PhMagnifyingGlass :size="14" weight="bold" />
-      <input placeholder="Find node…" aria-label="Find a memory in the graph" v-model="graph.searchQuery" @keyup.enter="jumpToMatch" />
-    </label>
+    <div class="relative w-[220px] shrink-0">
+      <PhMagnifyingGlass :size="13" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
+        style="color:var(--hm-text-tertiary)" />
+      <input class="hm-input pl-7" placeholder="Find node…" aria-label="Find a memory in the graph" v-model="graph.searchQuery" @keyup.enter="jumpToMatch" />
+    </div>
 
     <div class="layer-switch" role="group" aria-label="Filter by layer">
       <button v-for="f in LAYER_FILTERS" :key="f.value" type="button" class="layer-switch__item"
@@ -82,39 +85,6 @@ function resetZoom() {
 </template>
 
 <style scoped>
-.toolbar-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 190px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 0.5px solid var(--hm-border-subtle);
-  background: var(--hm-bg-elevated);
-  color: var(--hm-text-tertiary);
-}
-
-.toolbar-search:focus-within {
-  border-color: var(--hm-accent);
-  color: var(--hm-text-secondary);
-}
-
-.toolbar-search input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: var(--fs-caption);
-  font-family: var(--hm-font-sans);
-  color: var(--hm-text-primary);
-}
-
-.toolbar-search input::placeholder {
-  color: var(--hm-text-tertiary);
-}
-
 .layer-switch {
   display: flex;
   align-items: center;
