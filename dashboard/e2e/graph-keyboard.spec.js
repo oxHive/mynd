@@ -159,4 +159,70 @@ test.describe('graph keyboard (MYND-007)', () => {
     await expect(hint(page)).toHaveCount(0)
     await expect.poll(() => ringPixels(page, cx, cy)).toBe(0)
   })
+
+  test('escape on the canvas closes the panel and keeps focus', async ({ page, api }) => {
+    await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(panel(page)).toBeHidden()
+    await expect(page.locator('canvas')).toBeFocused()
+  })
+
+  test('closing with × returns focus to the canvas on that node', async ({ page, api }) => {
+    const { a } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    const close = page.getByRole('button', { name: 'Close details' })
+    await tabTo(page, close)
+    await page.keyboard.press('Enter')
+    await expect(close).toBeHidden()
+    await expect(page.locator('canvas')).toBeFocused()
+    await expect.poll(() => live(page)).toContain(a.title)
+  })
+
+  test('escape in the flag menu closes only the menu', async ({ page, api }) => {
+    await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    const flag = page.getByRole('button', { name: 'Flag for review' })
+    await tabTo(page, flag)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(flag).toBeFocused()
+    await expect(panel(page)).toBeVisible()
+    await page.keyboard.press('Escape')   // from the flag button, menu closed
+    await expect(panel(page)).toBeHidden()
+    await expect(page.locator('canvas')).toBeFocused()
+  })
+
+  test('escape in the search box keeps the panel', async ({ page, api }) => {
+    await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'Find a memory in the graph' }).focus()
+    await page.keyboard.press('Escape')
+    await expect(panel(page)).toBeVisible()
+  })
+
+  test('escape in another view leaves the graph panel open', async ({ page, api }) => {
+    await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    await page.locator('aside > nav button', { hasText: /memories/i }).click()
+    await page.keyboard.press('Escape')
+    await page.locator('aside > nav button', { hasText: /graph/i }).click()
+    await expect(panel(page)).toBeVisible()
+  })
+
+  test('following a connection keeps focus in the panel', async ({ page, api }) => {
+    const { b } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    const row = page.locator('.conn-row', { hasText: b.title })
+    await tabTo(page, row)
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toContainText(b.title)
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  })
 })
