@@ -116,6 +116,24 @@ test.describe('graph keyboard (MYND-007)', () => {
     await page.keyboard.press(' ')
     await expect(panel(page)).toContainText(b.title)
     await expect(page.locator('canvas')).toBeFocused()
+    // That Space opened B without also toggling pan mode (which would swallow node clicks).
+    const box = await page.locator('canvas').boundingBox()
+    await page.mouse.move(box.x + 40, box.y + 40)
+    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).not.toBe('grab')
+  })
+
+  test('tabbing back in after a search jump starts on the selected node', async ({ page, api }) => {
+    const { a, c } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toContain(a.title)     // cursor on A
+    const search = page.getByRole('textbox', { name: 'Find a memory in the graph' })
+    await search.fill('gamma')
+    await search.press('Enter')
+    await expect(panel(page)).toContainText(c.title)
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toContain(c.title)
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toContainText(c.title)
   })
 
   test('a mouse click shows no ring until a key is pressed', async ({ page, api }) => {
@@ -141,7 +159,9 @@ test.describe('graph keyboard (MYND-007)', () => {
   })
 
   test('the cursor skips nodes the layer filter dims', async ({ page, api }) => {
-    const { c } = await seedGraph(page, api)
+    const { a, c } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toContain(a.title)     // cursor on A, which the filter is about to dim
     await page.getByRole('button', { name: 'Workspace' }).click()
     await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex') })
     await tabTo(page, page.locator('canvas'))
@@ -170,9 +190,11 @@ test.describe('graph keyboard (MYND-007)', () => {
   })
 
   test('closing with × returns focus to the canvas on that node', async ({ page, api }) => {
-    const { a } = await seedGraph(page, api)
+    const { a, b } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')               // the panel shows A
+    await page.keyboard.press('ArrowRight')          // the cursor moves on to B; the panel still shows A
+    await expect.poll(() => live(page)).toContain(b.title)
     const close = page.getByRole('button', { name: 'Close details' })
     await tabTo(page, close)
     await page.keyboard.press('Enter')

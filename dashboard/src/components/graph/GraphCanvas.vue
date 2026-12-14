@@ -965,6 +965,9 @@ onUnmounted(() => {
 
 watch([nodeData, linkData], () => startSimulation())
 watch(() => graph.relayoutSeq, relayout)
+// The keyboard cursor follows the selection (clicks, search jumps, followed
+// connections), so tabbing back in starts on the selected node.
+watch(() => graph.selectedNodeId, id => { if (id) cursorId = id })
 watch([() => graph.zoom, () => graph.searchQuery, () => graph.layerFilter, () => graph.tagFilter, () => graph.selectedNodeId, () => graph.selectedEdgeId], scheduleDraw)
 </script>
 
