@@ -53,7 +53,7 @@ async function flag(signal) {
 
 <template>
   <Transition name="panel">
-    <div v-show="graph.selectedNodeId" class="flex flex-col h-full shrink-0"
+    <div v-show="graph.selectedNodeId" role="region" aria-label="Memory details" class="flex flex-col h-full shrink-0"
       style="width:280px; background:var(--hm-bg-surface); border-left:0.5px solid var(--hm-border-subtle)">
 
       <div class="flex items-center justify-between px-5 py-2.5"

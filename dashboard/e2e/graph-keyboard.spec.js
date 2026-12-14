@@ -1,0 +1,162 @@
+import { test, expect, createMemory, API_BASE } from './fixtures.js'
+
+// GraphCanvas.vue's localStorage keys (CAMERA_KEY / PINNED_KEY). Pinning every
+// node and zeroing the camera makes world space == canvas px, as in graph-drag.spec.js.
+const CAMERA_KEY = 'mynd.graph.camera'
+const PINNED_KEY = 'mynd.graph.pinned'
+
+// A at the canvas center, B right of it (linked to A), C below it (workspace),
+// D 3000px off to the right, so moving to it has to pan.
+async function seedGraph(page, api) {
+  // The create response doesn't echo the title, so keep it alongside the id.
+  const mk = async (title, opts) => ({ ...(await createMemory(api, { title, ...opts })), title })
+  const a = await mk('Kbd alpha', { tags: ['project:kbd'], layer: 'personal' })
+  const b = await mk('Kbd beta', { layer: 'personal' })
+  const c = await mk('Kbd gamma', { layer: 'workspace' })
+  const d = await mk('Kbd delta', { layer: 'personal' })
+  const resp = await api.post(`${API_BASE}/api/v1/edges`, { data: { source_id: a.id, target_id: b.id, relationship: 'sibling' } })
+  expect(resp.ok()).toBeTruthy()
+
+  await page.goto('/#/graph')
+  const canvas = page.locator('canvas')
+  await expect(canvas).toBeVisible()
+  const { cx, cy } = await canvas.evaluate(el => ({ cx: el.clientWidth / 2, cy: el.clientHeight / 2 }))
+  await page.evaluate(({ cameraKey, pinnedKey, pins }) => {
+    localStorage.setItem(cameraKey, JSON.stringify({ x: 0, y: 0, k: 1 }))
+    localStorage.setItem(pinnedKey, JSON.stringify(pins))
+  }, {
+    cameraKey: CAMERA_KEY,
+    pinnedKey: PINNED_KEY,
+    pins: { [a.id]: { x: cx, y: cy }, [b.id]: { x: cx + 120, y: cy }, [c.id]: { x: cx, y: cy + 120 }, [d.id]: { x: cx + 3000, y: cy } },
+  })
+  await page.reload()
+  await expect(canvas).toBeVisible()
+  return { a, b, c, d, cx, cy }
+}
+
+// Presses Tab until `locator` has focus (as in focus.spec.js).
+async function tabTo(page, locator, max = 80) {
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab')
+    if (await locator.evaluate(el => el === document.activeElement)) return
+  }
+  throw new Error(`Tab never reached ${locator} in ${max} presses`)
+}
+
+// The canvas's own live region (the toast has another one).
+const live = page => page.locator('canvas ~ [aria-live="polite"]').textContent()
+const hint = page => page.locator('.kbhint')
+const panel = page => page.getByRole('region', { name: 'Memory details' })
+
+// Counts --accent pixels along row y, across the hex ring's left flat side
+// (8px outside a node of radius ~11 centered at x).
+async function ringPixels(page, x, y) {
+  return page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas')
+    const dpr = window.devicePixelRatio || 1
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+    const [ar, ag, ab] = [1, 3, 5].map(i => parseInt(accent.slice(i, i + 2), 16))
+    const ctx = canvas.getContext('2d')
+    let n = 0
+    for (let px = x - 21; px <= x - 15; px += 0.5) {
+      const [r, g, b, a] = ctx.getImageData(Math.round(px * dpr), Math.round(y * dpr), 1, 1).data
+      if (a > 200 && Math.hypot(r - ar, g - ag, b - ab) <= 40) n++
+    }
+    return n
+  }, { x, y })
+}
+
+test.describe('graph keyboard (MYND-007)', () => {
+  test('the canvas is a named, described Tab stop', async ({ page, api }) => {
+    await seedGraph(page, api)
+    const canvas = page.locator('canvas')
+    await expect(canvas).toHaveAttribute('role', 'application')
+    await expect(canvas).toHaveAttribute('aria-roledescription', 'memory graph')
+    await expect(canvas).toHaveAccessibleName('Memory graph')
+    await expect(canvas).toHaveAccessibleDescription('Use the arrow keys to move between memories, Enter to open one, and Escape to close it.')
+    await tabTo(page, canvas)
+    expect(await canvas.evaluate(el => getComputedStyle(el).outlineOffset)).toBe('-3px')
+  })
+
+  test('tabbing in starts on the node nearest the center and announces it', async ({ page, api }) => {
+    const { a, cx, cy } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toBe(`${a.title}. personal memory, 1 connection, cluster kbd.`)
+    expect(await ringPixels(page, cx, cy)).toBeGreaterThan(0)
+    await expect(hint(page)).toBeVisible()
+    await expect(hint(page)).toHaveAttribute('aria-hidden', 'true')
+    await expect(page.getByText('1 connection', { exact: true })).toBeVisible()             // mini-card
+  })
+
+  test('arrows move to the best node ahead', async ({ page, api }) => {
+    const { b, c } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => live(page)).toContain(b.title)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => live(page)).toContain(c.title)
+  })
+
+  test('a node near the edge is panned to the center', async ({ page, api }) => {
+    const { cx, cy } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('ArrowRight')   // B
+    await page.keyboard.press('ArrowRight')   // D, 3000px off-screen
+    // translateTo puts D (cx+3000, cy) at the center (cx, cy): camera x = -3000.
+    await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))).x).toBeCloseTo(-3000, 0)
+  })
+
+  test('enter and space open the cursor node', async ({ page, api }) => {
+    const { a, b } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toContainText(a.title)
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press(' ')
+    await expect(panel(page)).toContainText(b.title)
+    await expect(page.locator('canvas')).toBeFocused()
+  })
+
+  test('a mouse click shows no ring until a key is pressed', async ({ page, api }) => {
+    await seedGraph(page, api)
+    const box = await page.locator('canvas').boundingBox()
+    await page.mouse.click(box.x + 40, box.y + 40)   // empty canvas
+    await expect(page.locator('canvas')).toBeFocused()
+    expect(await page.locator('canvas').evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none')
+    await expect(hint(page)).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(hint(page)).toBeVisible()
+  })
+
+  test('space after a mouse click still toggles pan mode', async ({ page, api }) => {
+    await seedGraph(page, api)
+    const box = await page.locator('canvas').boundingBox()
+    await page.mouse.click(box.x + 40, box.y + 40)
+    await page.keyboard.press(' ')
+    await page.mouse.move(box.x + 50, box.y + 50)
+    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).toBe('grab')
+    await expect(panel(page)).toBeHidden()
+    await expect(hint(page)).toHaveCount(0)
+  })
+
+  test('the cursor skips nodes the layer filter dims', async ({ page, api }) => {
+    const { c } = await seedGraph(page, api)
+    await page.getByRole('button', { name: 'Workspace' }).click()
+    await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex') })
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toContain(c.title)     // C is the only workspace node
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => live(page)).toContain(c.title)     // A is above but dimmed
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toContainText(c.title)
+  })
+
+  test('blur hides the ring and the hint', async ({ page, api }) => {
+    const { cx, cy } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Shift+Tab')
+    await expect(hint(page)).toHaveCount(0)
+    await expect.poll(() => ringPixels(page, cx, cy)).toBe(0)
+  })
+})

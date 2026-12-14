@@ -36,6 +36,17 @@ function onCanvasMouseMove(e) {
   }
 }
 
+// Hover from the mouse, or from the keyboard cursor, which passes the node's
+// canvas position (`at`) since there's no mouse position to place the card by.
+function onNodeHover(node, at) {
+  hoveredNode.value = node
+  if (at) {
+    wrapX.value = at.x
+    wrapY.value = at.y
+    wrapBounds.value = { w: canvasWrap.value.offsetWidth, h: canvasWrap.value.offsetHeight }
+  }
+}
+
 const hoveredMemory = computed(() =>
   hoveredNode.value ? memories.all.find(m => m.id === hoveredNode.value.id) : null
 )
@@ -64,7 +75,7 @@ const tooltipText = computed(() => {
             message="No connections to display."
             hint="Store some memories first; edges appear as they share tags or get linked."
           />
-          <GraphCanvas v-else @node-hover="hoveredNode = $event" @edge-hover="hoveredEdge = $event" />
+          <GraphCanvas v-else @node-hover="onNodeHover" @edge-hover="hoveredEdge = $event" />
 
           <MiniCard
             v-if="hoveredNode && hoveredMemory"
