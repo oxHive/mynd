@@ -16,6 +16,7 @@
     outline-offset: 2px;
   }
   .memory-card:focus-visible, .conn-row:focus-visible { outline-offset: 1px; }
+  .graph-canvas:focus-visible { outline-offset: -3px; }
 }
 
 /* OxHive Design System tokens (dashboard handoff). Theme colors are CSS

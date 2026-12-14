@@ -4,6 +4,7 @@ import * as d3 from 'd3'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
 import { readStored } from '../../lib/localStore.js'
+import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
 
 const emit = defineEmits(['node-click', 'node-hover', 'edge-hover'])
 const memories = useMemoriesStore()
@@ -78,6 +79,7 @@ function getThemeColors() {
       workspace: cs.getPropertyValue('--workspace').trim(),
       org: cs.getPropertyValue('--org').trim(),
       pending: cs.getPropertyValue('--gold').trim(),
+      accent: cs.getPropertyValue('--accent').trim(),
     }
   }
   return themeColors
@@ -110,6 +112,8 @@ function isEditableTarget(el) {
 }
 
 function handleKeydown(e) {
+  // The canvas already used this key (Space opens the keyboard cursor's node).
+  if (e.defaultPrevented) return
   if (isEditableTarget(document.activeElement)) return
   if (e.code === 'Space') {
     // Space activates a focused control (button, select, link); don't steal it for pan mode.
@@ -368,7 +372,8 @@ function draw() {
   // Neighbor highlight: hovering (falling back to the selected node) dims
   // every node/edge outside that node's 1-hop neighborhood, so the
   // relationship it participates in reads clearly against the rest of the graph.
-  const activeId = hoveredNodeId.value || graph.selectedNodeId
+  const kbId = kbActive.value ? validCursor() : null
+  const activeId = hoveredNodeId.value || kbId || graph.selectedNodeId
   let activeNeighbors = null
   if (activeId) {
     activeNeighbors = new Set([activeId])
@@ -465,6 +470,16 @@ function draw() {
     ctx.globalAlpha = !isMatch ? 0.15 : !isNeighbor ? 0.12 : isSelected ? 1 : 0.72
     ctx.fill()
     ctx.globalAlpha = 1
+
+    // Keyboard cursor ring (MYND-007): 2.5px --accent, 8px outside the node, at
+    // full opacity even when search dims the node. Divided by k so it stays that
+    // size on screen at every zoom.
+    if (node.id === kbId) {
+      traceHex(ctx, node.x, node.y, r + 8 / transform.k)
+      ctx.strokeStyle = getThemeColors().accent
+      ctx.lineWidth = 2.5 / transform.k
+      ctx.stroke()
+    }
 
     // Label at zoom >= 2, always for the selected node — suppressed once
     // the camera is zoomed out far enough that text would be illegible.
@@ -624,6 +639,8 @@ function relayout() {
 }
 
 function handleClick(e) {
+  // A click leaves keyboard mode: no ring, and Space toggles pan mode again.
+  if (kbActive.value) { kbActive.value = false; scheduleDraw() }
   if (panMode.value) return
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
   const node = hitTestNode(mx, my)
@@ -642,6 +659,92 @@ function ptSegDist(px, py, ax, ay, bx, by) {
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
   return Math.hypot(px - ax - t * dx, py - ay - t * dy)
 }
+
+// ── Keyboard cursor (MYND-007) ──
+// Arrows move a cursor between nodes the layer and tag filters don't dim;
+// Enter (and Space, once in keyboard mode) opens it like a click.
+const kbActive = ref(false)
+const kbMsg = ref('')
+let cursorId = null
+let requestedId = null   // focus(nodeId)'s node: where the next placeCursor starts
+const EDGE_MARGIN = 70
+
+function isVisible(node) {
+  return (graph.layerFilter === 'all' || node.layer === graph.layerFilter) && graph.matchesTagFilter(node.tags)
+}
+
+function visiblePoints() {
+  return nodes.filter(n => n.x != null && isVisible(n)).map(n => ({ id: n.id, x: n.x, y: n.y }))
+}
+
+function validCursor() {
+  const node = cursorId && nodes.find(n => n.id === cursorId)
+  return node && isVisible(node) ? cursorId : null
+}
+
+function focusNode(id) {
+  const node = nodes.find(n => n.id === id)
+  const canvas = canvasEl.value
+  if (!node || !canvas) return
+  cursorId = id
+  const w = canvas.clientWidth, h = canvas.clientHeight
+  let at = { x: node.x * transform.k + transform.x, y: node.y * transform.k + transform.y }
+  if (at.x < EDGE_MARGIN || at.x > w - EDGE_MARGIN || at.y < EDGE_MARGIN || at.y > h - EDGE_MARGIN) {
+    d3.select(canvas).call(zoomBehavior.translateTo, node.x, node.y)
+    at = { x: w / 2, y: h / 2 }
+  }
+  emit('node-hover', node, at)
+  kbMsg.value = announceNode({ title: node.title, layer: node.layer, connections: graph.edgesFor(id).length, cluster: projectOf(node) })
+  scheduleDraw()
+}
+
+// The start rule (MYND-007): the node focus() asked for, else the selection,
+// else the node nearest the center; never a cursor left over from before.
+function placeCursor() {
+  const canvas = canvasEl.value
+  const [x, y] = toWorld(canvas.clientWidth / 2, canvas.clientHeight / 2)
+  const id = startNode(visiblePoints(), requestedId ?? graph.selectedNodeId, { x, y })
+  requestedId = null
+  if (id) focusNode(id)
+}
+
+function handleCanvasKeydown(e) {
+  const arrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown'
+  // After a mouse click Space keeps toggling pan mode (handleKeydown); it opens nodes only in keyboard mode.
+  if (!arrow && e.key !== 'Enter' && !(e.key === ' ' && kbActive.value)) return
+  e.preventDefault()
+  // The first key press after a mouse focus places the cursor; it doesn't move or open.
+  const cur = kbActive.value ? validCursor() : null
+  kbActive.value = true
+  if (!cur) { placeCursor(); return }
+  if (arrow) { focusNode(nextInDirection(visiblePoints(), cur, e.key) ?? cur); return }
+  graph.selectedNodeId = cur
+  emit('node-click', cur)
+}
+
+function handleFocus() {
+  // A mouse click focuses the canvas too: no cursor or ring until a key is pressed.
+  if (!canvasEl.value.matches(':focus-visible')) return
+  kbActive.value = true
+  placeCursor()
+}
+
+function handleBlur() {
+  // Switching windows leaves focus on the canvas: resume on the same node on return.
+  requestedId = kbActive.value && document.activeElement === canvasEl.value ? validCursor() : null
+  kbActive.value = false
+  if (!hoveredNodeId.value) emit('node-hover', null)
+  scheduleDraw()
+}
+
+// Focuses the canvas, optionally with the cursor on `nodeId` (GraphView uses
+// this so closing the detail panel never drops focus).
+function focus(nodeId) {
+  requestedId = nodeId || null
+  canvasEl.value?.focus()
+}
+// panMode lets GraphView leave an Escape that exits pan mode to handleKeydown.
+defineExpose({ focus, panMode })
 
 function handleMouseLeave() {
   if (hoveredNodeId.value !== null) {
@@ -742,6 +845,9 @@ onMounted(() => {
       startSimulation(true)
       return
     }
+    // Opening the detail panel narrows the canvas: keep the keyboard cursor in view.
+    const id = kbActive.value && validCursor()
+    if (id) focusNode(id)
     scheduleDraw()
   })
   ro.observe(canvasEl.value.parentElement)
@@ -876,10 +982,38 @@ watch([() => graph.zoom, () => graph.searchQuery, () => graph.layerFilter, () =>
 </script>
 
 <template>
-  <canvas ref="canvasEl" class="w-full h-full block"
+  <canvas ref="canvasEl" class="graph-canvas w-full h-full block"
     style="background:var(--hm-bg-base)"
+    tabindex="0" role="application" aria-roledescription="memory graph"
+    aria-label="Memory graph" aria-describedby="graph-kb-help"
     @click="handleClick"
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave"
+    @keydown="handleCanvasKeydown"
+    @focus="handleFocus"
+    @blur="handleBlur"
   ></canvas>
+  <span id="graph-kb-help" class="sr-only">Use the arrow keys to move between memories, Enter to open one, and Escape to close it.</span>
+  <div class="sr-only" aria-live="polite">{{ kbMsg }}</div>
+  <div v-if="kbActive" class="kbhint" aria-hidden="true">
+    <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> move</span>
+    <span><kbd>Enter</kbd> open</span>
+    <span><kbd>Esc</kbd> close</span>
+  </div>
 </template>
+
+<style scoped>
+/* Keyboard hint pill (MYND-007), shown only while the canvas has keyboard focus. */
+.kbhint {
+  position: absolute; left: 16px; bottom: 16px; z-index: 5;
+  display: flex; align-items: center; gap: 14px; padding: 6px 12px;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: 9999px;
+  font-size: var(--fs-caption); color: var(--fg-muted); pointer-events: none; box-shadow: var(--shadow-sm);
+}
+.kbhint span { display: inline-flex; align-items: center; gap: 3px; }
+.kbhint kbd {
+  font-family: var(--font-mono); font-size: var(--fs-micro); line-height: 1;
+  padding: 3px 5px; min-width: 18px; text-align: center;
+  color: var(--fg); background: var(--chip); border: 1px solid var(--line-strong); border-radius: 3px;
+}
+</style>

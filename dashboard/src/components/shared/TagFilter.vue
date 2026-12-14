@@ -86,6 +86,15 @@ function clear() {
   toggleBtn.value?.focus()
 }
 
+// Escape closes the open menu and stops there (GraphView closes its detail
+// panel on an Escape that reaches it); once closed, Escape bubbles as usual.
+function onEscape(e) {
+  if (!open.value) return
+  e.stopPropagation()
+  open.value = false
+  toggleBtn.value?.focus()
+}
+
 function toggle() {
   open.value = !open.value
   if (open.value) query.value = ''
@@ -93,7 +102,7 @@ function toggle() {
 </script>
 
 <template>
-  <div class="relative w-fit max-w-full" ref="root">
+  <div class="relative w-fit max-w-full" ref="root" @keydown.esc="onEscape">
     <!-- The clear × is a sibling, not a child: a button inside a button can't be reached by Tab. -->
     <button ref="toggleBtn" class="hm-btn hm-btn-sm" :class="modelValue ? 'hm-btn-default' : 'hm-btn-ghost'"
       :style="`font-family:var(--hm-font-mono); max-width:100%${modelValue ? '; padding-right:28px' : ''}`" @click="toggle">

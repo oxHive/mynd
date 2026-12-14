@@ -11,6 +11,7 @@ import CopyIdButton from '../shared/CopyIdButton.vue'
 import { createFeedback } from '../../api/feedback.js'
 import { ref } from 'vue'
 
+const emit = defineEmits(['close'])
 const graph = useGraphStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
@@ -44,6 +45,13 @@ function closeFlag() {
   flagOpen.value = false
   flagBtn.value?.focus()
 }
+// Escape closes the open menu only; once it's closed, Escape bubbles up to
+// GraphView and closes the panel.
+function onFlagEscape(e) {
+  if (!flagOpen.value) return
+  e.stopPropagation()
+  closeFlag()
+}
 async function flag(signal) {
   closeFlag()
   await createFeedback({ memory_id: node.value.id, signal })
@@ -53,13 +61,13 @@ async function flag(signal) {
 
 <template>
   <Transition name="panel">
-    <div v-show="graph.selectedNodeId" class="flex flex-col h-full shrink-0"
+    <div v-show="graph.selectedNodeId" role="region" aria-label="Memory details" class="flex flex-col h-full shrink-0"
       style="width:280px; background:var(--hm-bg-surface); border-left:0.5px solid var(--hm-border-subtle)">
 
       <div class="flex items-center justify-between px-5 py-2.5"
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
         <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Memory</span>
-        <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close details" @click="graph.selectedNodeId = null">
+        <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close details" @click="emit('close')">
           <PhX :size="14" weight="bold" />
         </button>
       </div>
@@ -106,7 +114,7 @@ async function flag(signal) {
         </button>
         <div class="flex items-center gap-2">
           <CopyButton :command="`/memory-edit ${node.id}`" label="/memory-edit" />
-          <div class="relative ml-auto" @keydown.esc="closeFlag">
+          <div class="relative ml-auto" @keydown.esc="onFlagEscape">
             <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
               @click="flagOpen = !flagOpen">
               <PhFlag :size="14" />
