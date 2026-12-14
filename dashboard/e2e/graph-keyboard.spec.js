@@ -158,6 +158,45 @@ test.describe('graph keyboard (MYND-007)', () => {
     await expect(hint(page)).toHaveCount(0)
   })
 
+  test('a click ends keyboard mode: Space pans, and Escape leaves pan mode before it closes the panel', async ({ page, api }) => {
+    const { cx, cy } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')                       // the panel shows A
+    const box = await page.locator('canvas').boundingBox()
+    await page.mouse.click(box.x + cx, box.y + cy)           // click A
+    await expect(hint(page)).toHaveCount(0)
+    await page.keyboard.press(' ')
+    await page.mouse.move(box.x + 40, box.y + 40)
+    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).toBe('grab')
+    await page.keyboard.press('Escape')                      // pan mode only
+    await expect(panel(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel(page)).toBeHidden()
+  })
+
+  test('opening a node near the right edge keeps it in view beside the panel', async ({ page, api }) => {
+    const { cx } = await seedGraph(page, api)
+    // Camera so A sits 220px from the right edge: inside the 70px margin now, under the 280px panel once it opens.
+    await page.evaluate(x => localStorage.setItem('mynd.graph.camera', JSON.stringify({ x, y: 0, k: 1 })), cx - 220)
+    await page.reload()
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')
+    await expect(panel(page)).toBeVisible()
+    // translateTo centers A in the narrowed canvas: camera x = (2cx - 280) / 2 - cx.
+    await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))).x).toBeCloseTo(-140, 0)
+  })
+
+  test('tabbing back in starts on the selection, not where the cursor was left', async ({ page, api }) => {
+    const { a, b } = await seedGraph(page, api)
+    await tabTo(page, page.locator('canvas'))
+    await page.keyboard.press('Enter')                       // select A
+    await page.keyboard.press('ArrowRight')                  // cursor on B
+    await expect.poll(() => live(page)).toContain(b.title)
+    await page.keyboard.press('Shift+Tab')
+    await tabTo(page, page.locator('canvas'))
+    await expect.poll(() => live(page)).toContain(a.title)
+  })
+
   test('the cursor skips nodes the layer filter dims', async ({ page, api }) => {
     const { a, c } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))

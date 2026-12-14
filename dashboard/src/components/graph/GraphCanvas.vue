@@ -639,6 +639,8 @@ function relayout() {
 }
 
 function handleClick(e) {
+  // A click leaves keyboard mode: no ring, and Space toggles pan mode again.
+  if (kbActive.value) { kbActive.value = false; scheduleDraw() }
   if (panMode.value) return
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
   const node = hitTestNode(mx, my)
@@ -664,6 +666,7 @@ function ptSegDist(px, py, ax, ay, bx, by) {
 const kbActive = ref(false)
 const kbMsg = ref('')
 let cursorId = null
+let requestedId = null   // focus(nodeId)'s node: where the next placeCursor starts
 const EDGE_MARGIN = 70
 
 function isVisible(node) {
@@ -695,10 +698,13 @@ function focusNode(id) {
   scheduleDraw()
 }
 
+// The start rule (MYND-007): the node focus() asked for, else the selection,
+// else the node nearest the center; never a cursor left over from before.
 function placeCursor() {
   const canvas = canvasEl.value
   const [x, y] = toWorld(canvas.clientWidth / 2, canvas.clientHeight / 2)
-  const id = validCursor() ?? startNode(visiblePoints(), graph.selectedNodeId, { x, y })
+  const id = startNode(visiblePoints(), requestedId ?? graph.selectedNodeId, { x, y })
+  requestedId = null
   if (id) focusNode(id)
 }
 
@@ -707,8 +713,9 @@ function handleCanvasKeydown(e) {
   // After a mouse click Space keeps toggling pan mode (handleKeydown); it opens nodes only in keyboard mode.
   if (!arrow && e.key !== 'Enter' && !(e.key === ' ' && kbActive.value)) return
   e.preventDefault()
+  // The first key press after a mouse focus places the cursor; it doesn't move or open.
+  const cur = kbActive.value ? validCursor() : null
   kbActive.value = true
-  const cur = validCursor()
   if (!cur) { placeCursor(); return }
   if (arrow) { focusNode(nextInDirection(visiblePoints(), cur, e.key) ?? cur); return }
   graph.selectedNodeId = cur
@@ -723,6 +730,8 @@ function handleFocus() {
 }
 
 function handleBlur() {
+  // Switching windows leaves focus on the canvas: resume on the same node on return.
+  requestedId = kbActive.value && document.activeElement === canvasEl.value ? validCursor() : null
   kbActive.value = false
   if (!hoveredNodeId.value) emit('node-hover', null)
   scheduleDraw()
@@ -731,10 +740,11 @@ function handleBlur() {
 // Focuses the canvas, optionally with the cursor on `nodeId` (GraphView uses
 // this so closing the detail panel never drops focus).
 function focus(nodeId) {
-  if (nodeId) cursorId = nodeId
+  requestedId = nodeId || null
   canvasEl.value?.focus()
 }
-defineExpose({ focus })
+// panMode lets GraphView leave an Escape that exits pan mode to handleKeydown.
+defineExpose({ focus, panMode })
 
 function handleMouseLeave() {
   if (hoveredNodeId.value !== null) {
@@ -835,6 +845,9 @@ onMounted(() => {
       startSimulation(true)
       return
     }
+    // Opening the detail panel narrows the canvas: keep the keyboard cursor in view.
+    const id = kbActive.value && validCursor()
+    if (id) focusNode(id)
     scheduleDraw()
   })
   ro.observe(canvasEl.value.parentElement)
@@ -965,9 +978,6 @@ onUnmounted(() => {
 
 watch([nodeData, linkData], () => startSimulation())
 watch(() => graph.relayoutSeq, relayout)
-// The keyboard cursor follows the selection (clicks, search jumps, followed
-// connections), so tabbing back in starts on the selected node.
-watch(() => graph.selectedNodeId, id => { if (id) cursorId = id })
 watch([() => graph.zoom, () => graph.searchQuery, () => graph.layerFilter, () => graph.tagFilter, () => graph.selectedNodeId, () => graph.selectedEdgeId], scheduleDraw)
 </script>
 

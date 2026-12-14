@@ -63,6 +63,8 @@ function closeDetail() {
 function onEscape(e) {
   const t = e.target
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
+  // One thing per Escape: this one exits pan mode (GraphCanvas's window handler).
+  if (canvasRef.value?.panMode) return
   if (graph.selectedNodeId) closeDetail()
 }
 
