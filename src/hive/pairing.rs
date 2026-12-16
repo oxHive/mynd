@@ -22,6 +22,17 @@ pub fn generate_pairing_code(now: i64) -> PairingCode {
     }
 }
 
+/// The invite QR the dashboard shows next to the code: `{"code","public_key"}`
+/// as JSON, rendered as SVG.
+pub fn pairing_qr_svg(code: &str, public_key: &str) -> String {
+    let payload = serde_json::json!({ "code": code, "public_key": public_key }).to_string();
+    // An 8-char code plus a 64-hex key is far below QR capacity.
+    qrcode::QrCode::new(payload)
+        .expect("pairing payload fits a QR code")
+        .render::<qrcode::render::svg::Color>()
+        .build()
+}
+
 pub struct PairingCodeStore {
     outstanding: Mutex<HashMap<String, i64>>,
 }
@@ -66,6 +77,15 @@ impl Default for PairingCodeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_qr_svg_encodes_code_and_public_key_as_json() {
+        let expected = qrcode::QrCode::new(br#"{"code":"ABCD2345","public_key":"ab12"}"#)
+            .unwrap()
+            .render::<qrcode::render::svg::Color>()
+            .build();
+        assert_eq!(pairing_qr_svg("ABCD2345", "ab12"), expected);
+    }
 
     #[test]
     fn generated_code_has_expected_length_and_charset() {

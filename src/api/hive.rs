@@ -215,10 +215,12 @@ pub(super) async fn hive_issue_pairing_code(
     // this device's own screen) so the joiner can pin the pairing TLS
     // connection to it instead of blindly trusting whatever cert answers on
     // `peer_address` -- see issue #26 / `JoinHiveBody::peer_public_key`.
+    let public_key = crate::hive::identity::public_key_hex(&identity);
     Json(json!({
+        "qr_svg": crate::hive::pairing::pairing_qr_svg(&pairing.code, &public_key),
         "code": pairing.code,
         "expires_at": pairing.expires_at,
-        "public_key": crate::hive::identity::public_key_hex(&identity),
+        "public_key": public_key,
     }))
 }
 
