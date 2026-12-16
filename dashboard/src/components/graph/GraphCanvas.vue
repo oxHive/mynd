@@ -1,6 +1,10 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
-import * as d3 from 'd3'
+import { forceSimulation, forceLink, forceManyBody, forceCollide, forceX, forceY } from 'd3-force'
+import { zoom, zoomIdentity } from 'd3-zoom'
+import { select } from 'd3-selection'
+import { drag } from 'd3-drag'
+import { packSiblings } from 'd3-hierarchy'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
 import { readStored } from '../../lib/localStore.js'
@@ -193,7 +197,7 @@ function computeClusterCenters(nodeList, w, h) {
     key,
     r: CLUSTER_NODE_SPACING * Math.sqrt(count) + 80,
   }))
-  d3.packSiblings(circles)
+  packSiblings(circles)
   const centers = new Map()
   for (const c of circles) centers.set(c.key, { x: w / 2 + c.x, y: h / 2 + c.y })
   return centers
@@ -611,19 +615,19 @@ function startSimulation(force = false) {
     l.target.__degree++
   }
 
-  sim = d3.forceSimulation(nodes)
-    .force('link', d3.forceLink(links).id(d => d.id).distance(130).strength(0.3))
+  sim = forceSimulation(nodes)
+    .force('link', forceLink(links).id(d => d.id).distance(130).strength(0.3))
     // distanceMax bounds charge to nearby nodes so repulsion stays local to
     // a cluster instead of pushing whole clusters apart from the packing
     // centers they were assigned.
-    .force('charge', d3.forceManyBody().strength(-350).distanceMax(350))
+    .force('charge', forceManyBody().strength(-350).distanceMax(350))
     // Per-node pull toward the node's packed cluster center — this is what
     // holds each project's nodes inside its own non-overlapping circle.
-    .force('x', d3.forceX(d => centerFor(d).x).strength(0.08))
-    .force('y', d3.forceY(d => centerFor(d).y).strength(0.08))
+    .force('x', forceX(d => centerFor(d).x).strength(0.08))
+    .force('y', forceY(d => centerFor(d).y).strength(0.08))
     // Collision reserves label width, not just the hex — labels were the
     // thing actually overlapping at nodeRadius + 8.
-    .force('collision', d3.forceCollide().radius(collideRadius))
+    .force('collision', forceCollide().radius(collideRadius))
     .on('tick', scheduleDraw)
     .on('end', freezeLayout)
 }
@@ -690,7 +694,7 @@ function focusNode(id) {
   const w = canvas.clientWidth, h = canvas.clientHeight
   let at = { x: node.x * transform.k + transform.x, y: node.y * transform.k + transform.y }
   if (at.x < EDGE_MARGIN || at.x > w - EDGE_MARGIN || at.y < EDGE_MARGIN || at.y > h - EDGE_MARGIN) {
-    d3.select(canvas).call(zoomBehavior.translateTo, node.x, node.y)
+    select(canvas).call(zoomBehavior.translateTo, node.x, node.y)
     at = { x: w / 2, y: h / 2 }
   }
   emit('node-hover', node, at)
@@ -799,7 +803,7 @@ function handleWheel(e) {
   e.preventDefault()
   const newX = transform.x - e.deltaX
   const newY = transform.y - e.deltaY
-  d3.select(canvasEl.value).call(zoomBehavior.transform, d3.zoomIdentity.translate(newX, newY).scale(transform.k))
+  select(canvasEl.value).call(zoomBehavior.transform, zoomIdentity.translate(newX, newY).scale(transform.k))
 }
 
 // Middle-mouse-button drag pans regardless of pan-mode state — matches the
@@ -820,7 +824,7 @@ function handleWindowMouseMove(e) {
   lastMid = [e.clientX, e.clientY]
   const newX = transform.x + dx
   const newY = transform.y + dy
-  d3.select(canvasEl.value).call(zoomBehavior.transform, d3.zoomIdentity.translate(newX, newY).scale(transform.k))
+  select(canvasEl.value).call(zoomBehavior.transform, zoomIdentity.translate(newX, newY).scale(transform.k))
 }
 
 function handleWindowMouseUp(e) {
@@ -862,7 +866,7 @@ onMounted(() => {
   themeObserver = new MutationObserver(() => { themeColors = null; scheduleDraw() })
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
-  zoomBehavior = d3.zoom()
+  zoomBehavior = zoom()
     .scaleExtent([0.2, 5])
     // In pan mode, a plain wheel event (trackpad two-finger scroll) is
     // handled by handleWheel instead — only a ctrlKey wheel (pinch-zoom)
@@ -890,14 +894,14 @@ onMounted(() => {
         if (panMode.value) canvasEl.value.style.cursor = 'grab'
       }
     })
-  const sel = d3.select(canvasEl.value)
+  const sel = select(canvasEl.value)
   sel.call(zoomBehavior)
-  sel.call(zoomBehavior.transform, d3.zoomIdentity.translate(transform.x, transform.y).scale(transform.k))
+  sel.call(zoomBehavior.transform, zoomIdentity.translate(transform.x, transform.y).scale(transform.k))
 
   // Dragging never restarts the simulation: after freezeLayout every other
   // node is fixed, so moving one node just moves that node — its edges follow
   // in draw(), and nothing else can drift.
-  const dragBehavior = d3.drag()
+  const dragBehavior = drag()
     .filter(() => !panMode.value)
     .subject(event => {
       const [mx, my] = clientToWorld(event.sourceEvent.clientX, event.sourceEvent.clientY)
