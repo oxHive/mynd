@@ -1,6 +1,5 @@
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue'
-import { PhX } from '@phosphor-icons/vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useTagSettingsStore } from '../../stores/tagSettings.js'
 import TagChip from './TagChip.vue'
@@ -109,7 +108,7 @@ function toggle() {
       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">{{ activeLabel }}</span>
     </button>
     <button v-if="modelValue" type="button" class="tag-filter-clear inline-flex items-center" aria-label="Clear tag filter" @click="clear">
-      <PhX :size="11" weight="bold" />
+      <span class="material-symbols-outlined text-[13px]!" aria-hidden="true">close</span>
     </button>
 
     <div v-if="open" class="tag-filter-menu">

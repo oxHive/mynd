@@ -1,6 +1,5 @@
 <script setup>
 import { computed } from 'vue'
-import { PhX, PhArrowSquareOut, PhFlag } from '@phosphor-icons/vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
@@ -68,7 +67,7 @@ async function flag(signal) {
         style="border-bottom:0.5px solid var(--hm-border-subtle)">
         <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Memory</span>
         <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close details" @click="emit('close')">
-          <PhX :size="14" weight="bold" />
+          <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">close</span>
         </button>
       </div>
 
@@ -110,14 +109,14 @@ async function flag(signal) {
       <div v-if="node" class="flex flex-col gap-2 px-5 py-3"
         style="border-top:0.5px solid var(--hm-border-subtle)">
         <button class="hm-btn hm-btn-sm connect-btn w-full justify-center" @click="openInMemories">
-          <PhArrowSquareOut :size="13" weight="bold" /> Go to memory detail
+          <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">open_in_new</span> Go to memory detail
         </button>
         <div class="flex items-center gap-2">
           <CopyButton :command="`/memory-edit ${node.id}`" label="/memory-edit" />
           <div class="relative ml-auto" @keydown.esc="onFlagEscape">
             <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
               @click="flagOpen = !flagOpen">
-              <PhFlag :size="14" />
+              <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">flag</span>
             </button>
             <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
             <div v-if="flagOpen" class="absolute right-0 bottom-full mb-1 rounded-md py-1"

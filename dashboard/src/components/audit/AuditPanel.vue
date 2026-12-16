@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
-import { PhX } from '@phosphor-icons/vue'
 import { useAuditStore } from '../../stores/audit.js'
 import { useGraphStore } from '../../stores/graph.js'
 import { useMemoriesStore } from '../../stores/memories.js'
@@ -79,7 +78,7 @@ const legacyRows = computed(() => graph.pendingEdges.map(e => ({
       style="height:52px; border-bottom:0.5px solid var(--hm-border-subtle)">
       <span style="font-size:var(--fs-ui); font-weight:500; color:var(--hm-text-primary)">Audit</span>
       <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Close" @click="audit.closePanel()">
-        <PhX :size="14" weight="bold" />
+        <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">close</span>
       </button>
     </div>
 

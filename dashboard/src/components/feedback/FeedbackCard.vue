@@ -1,5 +1,4 @@
 <script setup>
-import { PhX } from '@phosphor-icons/vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useFeedbackStore } from '../../stores/feedback.js'
 import { useMemoriesStore } from '../../stores/memories.js'
@@ -40,7 +39,7 @@ function navToMemory() {
         </button>
       </div>
       <button class="hm-btn hm-btn-ghost hm-btn-sm" aria-label="Dismiss feedback" @click="fb.dismissFeedback(item.id)">
-        <PhX :size="14" weight="bold" />
+        <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">close</span>
       </button>
     </div>
 

@@ -1,6 +1,5 @@
 <script setup>
 import { computed, ref, nextTick } from 'vue'
-import { PhX } from '@phosphor-icons/vue'
 import { useTagSettingsStore } from '../../stores/tagSettings.js'
 
 const props = defineProps({
@@ -68,7 +67,7 @@ async function refocus() {
     <button v-if="removable" type="button" @click.stop="$emit('remove')" :aria-label="`Remove tag ${tag}`"
       class="inline-flex items-center tag-remove-btn"
       :style="color ? `color:${color}` : 'color:var(--hm-text-tertiary)'">
-      <PhX :size="size === 'md' ? 12 : 10" weight="bold" />
+      <span class="material-symbols-outlined" :class="size === 'md' ? 'text-[14px]!' : 'text-[12px]!'" aria-hidden="true">close</span>
     </button>
   </span>
 </template>

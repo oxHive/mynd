@@ -1,6 +1,5 @@
 <script setup>
 import { computed } from 'vue'
-import { PhSparkle } from '@phosphor-icons/vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
 const graph = useGraphStore()
@@ -14,7 +13,7 @@ const edges = computed(() => graph.pendingEdges.length)
     class="flex items-center justify-between px-4 py-2 shrink-0"
     style="background:var(--hm-warning-bg); border-bottom:0.5px solid var(--hm-warning-border)">
     <span class="flex items-center gap-1.5" style="font-size:var(--fs-caption); color:var(--hm-warning)">
-      <PhSparkle :size="13" weight="fill" />
+      <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">auto_awesome</span>
       <template v-if="fixes">{{ fixes }} audit {{ fixes === 1 ? 'fix' : 'fixes' }}</template>
       <template v-if="fixes && edges"> and </template>
       <template v-if="edges">{{ edges }} connection {{ edges === 1 ? 'suggestion' : 'suggestions' }}</template>

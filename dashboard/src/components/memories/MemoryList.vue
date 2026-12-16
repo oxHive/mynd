@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { PhMagnifyingGlass, PhPlus } from '@phosphor-icons/vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 import MemoryCard from './MemoryCard.vue'
@@ -56,8 +55,8 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
     <div class="px-4 pt-4 pb-3" style="border-bottom:0.5px solid var(--hm-border-subtle)">
       <div class="flex items-center gap-2 mb-3">
         <div class="relative flex-1">
-          <PhMagnifyingGlass :size="13" class="absolute left-2.5 top-1/2 -translate-y-1/2"
-            style="color:var(--hm-text-tertiary)" />
+          <span class="material-symbols-outlined text-[15px]! absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true"
+            style="color:var(--hm-text-tertiary)">search</span>
           <input
             ref="searchEl"
             class="hm-input pl-7"
@@ -69,7 +68,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
         </div>
         <button class="hm-btn hm-btn-primary hm-btn-sm shrink-0 gap-1" title="New memory"
           @click="memories.startNew()">
-          <PhPlus :size="13" weight="bold" />
+          <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">add</span>
           New
           <span v-if="memories.hasNewDraft" class="font-mono rounded-sm px-1"
             style="font-size:var(--fs-micro); background:var(--hm-warning-bg); color:var(--hm-warning)">DRAFT</span>

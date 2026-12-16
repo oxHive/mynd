@@ -1,7 +1,3 @@
-<script setup>
-import { PhArrowRight } from '@phosphor-icons/vue'
-</script>
-
 <template>
   <div class="flex items-center gap-5 px-4 shrink-0 font-mono"
     style="height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
@@ -16,7 +12,7 @@ import { PhArrowRight } from '@phosphor-icons/vue'
     </span>
     <span class="flex items-center gap-1.5">
       <span class="inline-block w-5 h-0 border-t-2" style="border-color:#ff7a45"></span>
-      parent<PhArrowRight :size="11" weight="bold" color="#ff7a45" />child
+      parent<span class="material-symbols-outlined text-[13px]!" style="color:#ff7a45" aria-hidden="true">arrow_forward</span>child
     </span>
     <span class="flex items-center gap-1.5">
       <span class="inline-block w-5 h-0 border-t-2" style="border-color:#c084fc"></span>sibling
