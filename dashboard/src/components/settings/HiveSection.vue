@@ -1,6 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import QRCode from 'qrcode'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useHiveStore } from '../../stores/hive.js'
 import { useUiStore } from '../../stores/ui.js'
 import { useConfigFileStore } from '../../stores/configFile.js'
@@ -20,9 +19,8 @@ const loading = ref(true)
 const restarting = ref(false)
 const toggleError = ref('')
 
-const pairing = ref(null) // { code, expires_at, public_key }
+const pairing = ref(null) // { code, expires_at, public_key, qr_svg }
 const pairingLoading = ref(false)
-const qrCanvas = ref(null)
 
 const revokeTarget = ref(null) // { device_id, name } | null
 
@@ -96,24 +94,11 @@ async function showPairingCode() {
   pairingLoading.value = true
   try {
     pairing.value = await issuePairingCode()
-    await nextTick()
-    drawQr()
   } catch {
     ui.showToast('Could not issue a pairing code — server error.')
   } finally {
     pairingLoading.value = false
   }
-}
-
-function drawQr() {
-  if (!qrCanvas.value || !pairing.value) return
-  const payload = JSON.stringify({
-    code: pairing.value.code,
-    public_key: pairing.value.public_key,
-  })
-  QRCode.toCanvas(qrCanvas.value, payload, { width: 200 }, (err) => {
-    if (err) ui.showToast('Could not render invite QR code.')
-  })
 }
 
 function relativeTime(unixSeconds) {
@@ -193,7 +178,7 @@ async function addAndRefresh(id, label) {
               <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">qr_code_2</span>{{ pairingLoading ? 'Issuing…' : 'Show pairing code' }}
             </button>
             <div v-else class="flex flex-wrap items-center gap-4">
-              <canvas ref="qrCanvas" class="rounded-lg border border-line"></canvas>
+              <img :src="'data:image/svg+xml,' + encodeURIComponent(pairing.qr_svg)" alt="Pairing QR code" width="200" height="200" class="rounded-lg border border-line" />
               <div class="flex flex-col gap-1.5">
                 <span class="hm-label mb-0">Code</span>
                 <span class="font-headline text-lg font-bold tracking-[0.04em] tabular-nums text-fg-strong">{{ pairing.code }}</span>
