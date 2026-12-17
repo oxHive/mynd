@@ -59,6 +59,7 @@ x509-parser = "0.18.1"
 whichnet = "0.2"
 rustls = { version = "0.23.42", features = ["ring"] }
 rustls-pki-types = "1"
+qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
 
 # Concrete keyring-core credential stores, chosen directly (see
 # src/secure_store.rs) instead of via the `keyring` crate's v1 facade, which

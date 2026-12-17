@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
-import { PhDownloadSimple, PhFlag, PhShareNetwork } from '@phosphor-icons/vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 import { useGraphStore } from '../../stores/graph.js'
@@ -264,18 +263,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         </span>
         <div v-if="memories.selected" class="flex shrink-0 gap-1">
           <button v-if="!memories.creatingNew" class="hm-btn hm-btn-ghost hm-btn-sm" title="View in graph" @click="openInGraph">
-            <PhShareNetwork :size="14" /> Go to graph
+            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">graph_3</span> Go to graph
           </button>
           <button class="hm-btn hm-btn-ghost hm-btn-sm"
             :disabled="!canDownload"
             :title="memories.dirty ? 'Save changes before downloading' : 'Download as Markdown'"
             @click="downloadMarkdown">
-            <PhDownloadSimple :size="14" /> Download
+            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">download</span> Download
           </button>
           <div class="relative" @keydown.esc="closeFlag">
             <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
               @click="flagOpen = !flagOpen">
-              <PhFlag :size="14" />
+              <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">flag</span>
             </button>
             <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
             <div v-if="flagOpen" class="absolute right-0 mt-1 rounded-md py-1"

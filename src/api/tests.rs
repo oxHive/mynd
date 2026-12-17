@@ -2137,6 +2137,10 @@ async fn hive_pairing_code_endpoint_issues_a_redeemable_code() {
     let code = body["code"].as_str().unwrap().to_string();
     assert_eq!(code.len(), 8);
     assert_eq!(body["public_key"].as_str().unwrap(), identity_public_key);
+    assert_eq!(
+        body["qr_svg"].as_str().unwrap(),
+        crate::hive::pairing::pairing_qr_svg(&code, &identity_public_key)
+    );
 
     let pair_app = hive_pairing_router(store, pairing_codes);
     let identity = crate::hive::identity::generate();

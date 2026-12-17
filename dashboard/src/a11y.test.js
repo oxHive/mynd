@@ -52,15 +52,11 @@ function silent(k) {
       !k.props.some(p => p.type === DIRECTIVE && (p.name === 'text' || p.name === 'html'))))
 }
 
-// Phosphor icons (<PhX />) are SVG components: they read nothing, so they need
-// no aria-hidden, but a control holding only them still needs a name.
-const isPhosphor = node => node.type === ELEMENT && /^Ph[A-Z]/.test(node.tag)
-
 // Nothing but icons, looking through plain wrapper elements. Other components
 // (tagType != 0) are opaque here, so they count as content.
 function iconOnly(el) {
   const kids = visibleChildren(el).filter(k => !silent(k))
-  return kids.length > 0 && kids.every(k => isIcon(k) || isPhosphor(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
+  return kids.length > 0 && kids.every(k => isIcon(k) || (k.type === ELEMENT && k.tagType === 0 && iconOnly(k)))
 }
 
 function findIconA11yViolations(source, file) {
@@ -196,18 +192,6 @@ it('no dashboard template reads icons aloud or leaves icon-only controls unnamed
   expect(Object.entries(sources).flatMap(([f, s]) => findIconA11yViolations(s, f))).toEqual([])
 })
 
-describe('findIconA11yViolations with Phosphor icons', () => {
-  it('flags a button holding only a Phosphor icon', () => {
-    expect(findIconA11yViolations(sfc('<button title="Flag"><PhFlag :size="14" /></button>'), 'A.vue')).toEqual(['A.vue:1 icon-only button without aria-label'])
-  })
-  it('accepts a Phosphor icon next to text, and a labelled one', () => {
-    expect(findIconA11yViolations(sfc('<button><PhPlus /> New</button><button aria-label="Close"><PhX /></button>'), 'A.vue')).toEqual([])
-  })
-  it('does not ask Phosphor icons for aria-hidden', () => {
-    expect(findIconA11yViolations(sfc('<p><PhX /></p>'), 'A.vue')).toEqual([])
-  })
-})
-
 describe('findControlA11yViolations', () => {
   const v = t => findControlA11yViolations(sfc(t), 'A.vue')
   it('flags a clickable div or span', () => {
@@ -226,7 +210,7 @@ describe('findControlA11yViolations', () => {
     expect(v('<div class="fixed inset-0" @click="close"></div><div @click.self="close"><p>x</p></div>')).toEqual([])
   })
   it('accepts a mouse-only duplicate marked aria-hidden', () => {
-    expect(v('<span aria-hidden="true" @click="clear"><PhX /></span>')).toEqual([])
+    expect(v('<span aria-hidden="true" @click="clear"><span class="material-symbols-outlined">close</span></span>')).toEqual([])
   })
   it('flags fields without a name', () => {
     expect(v('<input placeholder="Search…" />\n<select><option>a</option></select>\n<textarea aria-label=" "></textarea>')).toEqual(['A.vue:1 input without a name', 'A.vue:2 select without a name', 'A.vue:3 textarea without a name'])
