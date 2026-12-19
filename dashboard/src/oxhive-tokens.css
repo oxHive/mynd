@@ -1,7 +1,7 @@
 /* OxHive Design System tokens the dashboard shares (MYND-008), copied as they are from the
    design artifact's project/_ds/.../colors_and_type.css. Change a value there first.
    Left out: --radius-lg/-full (same names as Tailwind's scale, other values), --space-*, --text-*
-   and the element styles. static: emits every token, since Vue <style> blocks compile apart. */
+   and the element styles. static: emits the whole set, used or not. */
 @theme static {
   /* Primary scale: slate blue */
   --color-primary:                   #455f88;

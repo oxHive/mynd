@@ -420,16 +420,25 @@ describe('design system tokens (MYND-008)', () => {
     expect(names).toContain('shadow-2xl')
     expect(names.filter(n => new RegExp(`^\\s*--${n}:`, 'm').test(own))).toEqual([])
   })
-  it('aliases resolve to the MYND-008 values', () => {
-    expect(light).toMatchObject({ 'fg-faint': '#5f6a70', workspace: '#44704f', ok: '#44704f', 'workspace-soft': '#e1efe5',
-      gold: '#a9791f', 'gold-soft': '#f5ecd6', 'danger-soft': '#fbe4e2' })
-    expect(dark).toMatchObject({ panel: '#0f1517', accent: '#7da0d4', personal: '#7da0d4', gold: '#d6b25f' })
-    const side = Object.fromEntries([...own.matchAll(/--color-(side[\w-]*):\s*var\(--([\w-]+)\);/g)].map(m => [m[1], DS[m[2]]]))
-    expect(side).toEqual({ side: '#0b0f10', 'side-hover': '#161c1e', 'side-active': '#1d2528', 'side-raised': '#0f1517',
-      'side-border': '#1e2629', 'side-border-raised': '#20292c', 'side-border-strong': '#5a676c', 'side-fg': '#e7ecee', 'side-muted': '#9a9d9f' })
+  // A misspelled or missing token drops the color without an error, so every reference is checked.
+  it('style.css imports the tokens and every design system color it uses exists', () => {
+    expect(own).toMatch(/^@import "\.\/oxhive-tokens\.css";/m)
+    expect([...own.matchAll(/var\(--(color-[\w-]+)/g)].map(m => m[1]).filter(n => !DS[n])).toEqual([])
   })
-  // The design system's own --radius-lg is 8px; rounded-lg is 4px here and in the handoff.
-  it('rounded-lg stays 4px', () => {
+  it('aliases resolve to the MYND-008 values', () => {
+    expect(light).toMatchObject({ bg: '#f0f4f7', panel: '#f7f9fb', card: '#ffffff', 'card-hover': '#f7f9fb', line: '#d9e4ea', 'line-strong': '#a9b4b9',
+      'fg-strong': '#254067', fg: '#2a3439', 'fg-muted': '#566166', 'fg-faint': '#5f6a70', accent: '#455f88', 'accent-fg': '#f6f7ff',
+      field: '#ffffff', 'field-line': '#717c82', chip: '#e8eff3', personal: '#455f88', 'personal-soft': '#d6e3ff',
+      workspace: '#44704f', 'workspace-soft': '#e1efe5', gold: '#a9791f', 'gold-soft': '#f5ecd6', danger: '#9f403d', 'danger-soft': '#fbe4e2', ok: '#44704f' })
+    expect(dark).toMatchObject({ panel: '#0f1517', accent: '#7da0d4', 'accent-fg': '#0b0f10', 'on-fill': '#0b0f10', personal: '#7da0d4', gold: '#d6b25f' })
+    const theme = Object.fromEntries([...own.matchAll(/--color-([\w-]+):\s*var\(--(color-[\w-]+)\);/g)].map(m => [m[1], DS[m[2]]]))
+    expect(theme).toEqual({ 'primary-dark': '#7da0d4', 'gold-dark': '#d6b25f', 'ok-dot': '#5fb87a', 'err-dot': '#e0706c',
+      side: '#0b0f10', 'side-hover': '#161c1e', 'side-active': '#1d2528', 'side-raised': '#0f1517', 'side-border': '#1e2629',
+      'side-border-raised': '#20292c', 'side-border-strong': '#5a676c', 'side-fg': '#e7ecee', 'side-muted': '#9a9d9f' })
+  })
+  // The design system's own --radius-lg is 8px and -full 12px; here and in the handoff they are 4px and a circle.
+  it('rounded-lg stays 4px and rounded-full a circle', () => {
+    expect(strip(dsCss)).not.toMatch(/--radius-(?:lg|full)\s*:/)
     expect(dsCss).toMatch(/--radius-md:\s*0\.25rem;/)
     expect(own).toMatch(/--radius-lg:\s*var\(--radius-md\);/)
   })
