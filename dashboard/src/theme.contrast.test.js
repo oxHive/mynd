@@ -407,8 +407,12 @@ describe('org layer tokens (MYND-014)', () => {
 describe('design system tokens (MYND-008)', () => {
   const strip = source => source.replace(/\/\*[\s\S]*?\*\//g, '')
   const own = strip(css)
-  it('oxhive-tokens.css is one static @theme block: no @import, font or element styles', () => {
-    expect(strip(dsCss)).toMatch(/^\s*@theme static\s*\{[^{}]*\}\s*$/)
+  it('oxhive-tokens.css holds tokens only: no @import, font or element styles', () => {
+    expect(strip(dsCss)).toMatch(/^\s*:root\s*\{[^{}]*\}\s*@theme\s*\{[^{}]*\}\s*$/)
+  })
+  // In @theme they would become classes like text-error, which keep their light value in dark mode.
+  it('design system colors stay out of @theme', () => {
+    expect(ruleBody(dsCss, '@theme')).not.toMatch(/--color-/)
   })
   it('style.css repeats no design system color', () => {
     const copies = [...own.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)]
@@ -425,16 +429,24 @@ describe('design system tokens (MYND-008)', () => {
     expect(own).toMatch(/^@import "\.\/oxhive-tokens\.css";/m)
     expect([...own.matchAll(/var\(--(color-[\w-]+)/g)].map(m => m[1]).filter(n => !DS[n])).toEqual([])
   })
-  it('aliases resolve to the MYND-008 values', () => {
-    expect(light).toMatchObject({ bg: '#f0f4f7', panel: '#f7f9fb', card: '#ffffff', 'card-hover': '#f7f9fb', line: '#d9e4ea', 'line-strong': '#a9b4b9',
-      'fg-strong': '#254067', fg: '#2a3439', 'fg-muted': '#566166', 'fg-faint': '#5f6a70', accent: '#455f88', 'accent-fg': '#f6f7ff',
-      field: '#ffffff', 'field-line': '#717c82', chip: '#e8eff3', personal: '#455f88', 'personal-soft': '#d6e3ff',
-      workspace: '#44704f', 'workspace-soft': '#e1efe5', gold: '#a9791f', 'gold-soft': '#f5ecd6', danger: '#9f403d', 'danger-soft': '#fbe4e2', ok: '#44704f' })
-    expect(dark).toMatchObject({ panel: '#0f1517', accent: '#7da0d4', 'accent-fg': '#0b0f10', 'on-fill': '#0b0f10', personal: '#7da0d4', gold: '#d6b25f' })
-    const theme = Object.fromEntries([...own.matchAll(/--color-([\w-]+):\s*var\(--(color-[\w-]+)\);/g)].map(m => [m[1], DS[m[2]]]))
-    expect(theme).toEqual({ 'primary-dark': '#7da0d4', 'gold-dark': '#d6b25f', 'ok-dot': '#5fb87a', 'err-dot': '#e0706c',
-      side: '#0b0f10', 'side-hover': '#161c1e', 'side-active': '#1d2528', 'side-raised': '#0f1517', 'side-border': '#1e2629',
-      'side-border-raised': '#20292c', 'side-border-strong': '#5a676c', 'side-fg': '#e7ecee', 'side-muted': '#9a9d9f' })
+  // Names, not values: a color the design changes needs no edit here.
+  it('each alias points at its design system color', () => {
+    const aliases = body => Object.fromEntries([...body.matchAll(/--([\w-]+):\s*var\(--color-([\w-]+)\);/g)].map(m => [m[1], m[2]]))
+    expect(aliases(ruleBody(css, ':root'))).toMatchObject({
+      bg: 'surface-container-low', panel: 'surface', card: 'surface-container-lowest', 'card-hover': 'surface',
+      line: 'surface-container-highest', 'line-strong': 'outline-variant',
+      'fg-strong': 'on-primary-fixed', fg: 'on-surface', 'fg-muted': 'on-surface-variant', 'fg-faint': 'on-surface-faint',
+      accent: 'primary', 'accent-fg': 'on-primary', field: 'surface-container-lowest', 'field-line': 'outline', chip: 'surface-container',
+      personal: 'primary', 'personal-soft': 'primary-fixed', workspace: 'success', 'workspace-soft': 'success-container',
+      gold: 'warning', 'gold-soft': 'warning-container', danger: 'error', 'danger-soft': 'error-container-subtle', ok: 'success' })
+    expect(aliases(ruleBody(css, ':root[data-theme="dark"]'))).toMatchObject({
+      panel: 'inverse-surface-raised', accent: 'inverse-accent', 'accent-fg': 'inverse-surface', 'on-fill': 'inverse-surface',
+      personal: 'inverse-accent', gold: 'inverse-warning' })
+    expect(aliases(own.match(/@theme\s*\{([^}]*)/)[1])).toMatchObject({
+      'color-primary-dark': 'inverse-accent', 'color-gold-dark': 'inverse-warning', 'color-ok-dot': 'inverse-success', 'color-err-dot': 'inverse-error',
+      'color-side': 'inverse-surface', 'color-side-hover': 'inverse-surface-hover', 'color-side-active': 'inverse-surface-active',
+      'color-side-raised': 'inverse-surface-raised', 'color-side-border': 'inverse-outline', 'color-side-border-raised': 'inverse-outline-raised',
+      'color-side-border-strong': 'inverse-outline-strong', 'color-side-fg': 'inverse-on-surface-strong', 'color-side-muted': 'inverse-on-surface' })
   })
   // The design system's own --radius-lg is 8px and -full 12px; here and in the handoff they are 4px and a circle.
   it('rounded-lg stays 4px and rounded-full a circle', () => {

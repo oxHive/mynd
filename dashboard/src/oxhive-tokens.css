@@ -1,8 +1,11 @@
 /* OxHive Design System tokens the dashboard shares (MYND-008), copied as they are from the
    design artifact's project/_ds/.../colors_and_type.css. Change a value there first.
    Left out: --radius-lg/-full (same names as Tailwind's scale, other values), --space-*, --text-*
-   and the element styles. static: emits the whole set, used or not. */
-@theme static {
+   and the element styles. */
+
+/* Colors are light values only. In :root, not @theme, so Tailwind makes no classes of them: a
+   text-error would not follow dark mode. Use the dashboard's own names from style.css. */
+:root {
   /* Primary scale: slate blue */
   --color-primary:                   #455f88;
   --color-primary-dim:               #39537c;
@@ -88,8 +91,9 @@
   /* Warning (attention, "waiting on you") */
   --color-warning:                   #a9791f;
   --color-warning-container:         #f5ecd6;
+}
 
-  /* Radius, fonts, shadows */
+@theme {
   --radius-sm:   0.125rem;   /* 2px */
   --radius-md:   0.25rem;    /* 4px */
   --font-headline: 'Hanken Grotesk', sans-serif;
