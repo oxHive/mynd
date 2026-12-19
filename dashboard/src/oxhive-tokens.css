@@ -1,0 +1,107 @@
+/* OxHive Design System tokens the dashboard shares (MYND-008), copied as they are from the
+   design artifact's project/_ds/.../colors_and_type.css. Change a value there first.
+   Left out: --radius-lg/-full (same names as Tailwind's scale, other values), --space-*, --text-*
+   and the element styles. */
+
+/* Colors are light values only. In :root, not @theme, so Tailwind makes no classes of them: a
+   text-error would not follow dark mode. Use the dashboard's own names from style.css. */
+:root {
+  /* Primary scale: slate blue */
+  --color-primary:                   #455f88;
+  --color-primary-dim:               #39537c;
+  --color-primary-fixed:             #d6e3ff;
+  --color-primary-fixed-dim:         #bfd5ff;
+  --color-on-primary:                #f6f7ff;
+  --color-on-primary-fixed:          #254067;
+  --color-on-primary-fixed-variant:  #425c85;
+  --color-primary-container:         #d6e3ff;
+  --color-on-primary-container:      #38527b;
+  --color-inverse-primary:           #b3cdfd;
+
+  /* Secondary scale: slate grey */
+  --color-secondary:                 #526074;
+  --color-secondary-dim:             #465468;
+  --color-secondary-fixed:           #d5e3fc;
+  --color-secondary-fixed-dim:       #c7d5ed;
+  --color-on-secondary:              #f8f8ff;
+  --color-on-secondary-fixed:        #324053;
+  --color-on-secondary-fixed-variant:#4e5c71;
+  --color-secondary-container:       #d5e3fc;
+  --color-on-secondary-container:    #455367;
+
+  /* Tertiary scale: sky steel */
+  --color-tertiary:                  #526073;
+  --color-tertiary-dim:              #465467;
+  --color-tertiary-fixed:            #cfdef5;
+  --color-tertiary-fixed-dim:        #c1d0e6;
+  --color-on-tertiary:               #f7f9ff;
+  --color-on-tertiary-fixed:         #2e3d4e;
+  --color-on-tertiary-fixed-variant: #4a596c;
+  --color-tertiary-container:        #cfdef5;
+  --color-on-tertiary-container:     #414f62;
+
+  /* Surface scale */
+  --color-background:                #f7f9fb;
+  --color-surface:                   #f7f9fb;
+  --color-surface-bright:            #f7f9fb;
+  --color-surface-dim:               #cfdce3;
+  --color-surface-container-lowest:  #ffffff;
+  --color-surface-container-low:     #f0f4f7;
+  --color-surface-container:         #e8eff3;
+  --color-surface-container-high:    #e1e9ee;
+  --color-surface-container-highest: #d9e4ea;
+  --color-surface-variant:           #d9e4ea;
+  --color-on-surface:                #2a3439;
+  --color-on-surface-variant:        #566166;
+  --color-on-background:             #2a3439;
+  --color-on-surface-faint:          #5f6a70;   /* faintest text that still meets 4.5:1 on surface-container-low */
+
+  /* Inverse (dark chrome on light pages: sidebars, tooltips) */
+  --color-inverse-surface:           #0b0f10;
+  --color-inverse-surface-raised:    #0f1517;   /* cards on inverse */
+  --color-inverse-surface-hover:     #161c1e;
+  --color-inverse-surface-active:    #1d2528;
+  --color-inverse-on-surface:        #9a9d9f;
+  --color-inverse-on-surface-strong: #e7ecee;
+  --color-inverse-outline:           #1e2629;   /* dividers */
+  --color-inverse-outline-raised:    #20292c;   /* tooltip / popover edge */
+  --color-inverse-outline-strong:    #5a676c;   /* control edges, 3.3:1 on inverse-surface */
+  --color-inverse-accent:            #7da0d4;   /* links, focus, selection on inverse (7.2:1) */
+  --color-inverse-success:           #5fb87a;
+  --color-inverse-warning:           #d6b25f;
+  --color-inverse-error:             #e0706c;
+  --color-inverse-info:              #6fa0d8;
+
+  /* Outline */
+  --color-outline:                   #717c82;
+  --color-outline-variant:           #a9b4b9;
+
+  /* Error */
+  --color-error:                     #9f403d;
+  --color-error-dim:                 #4e0309;
+  --color-error-container:           #fe8983;
+  --color-on-error:                  #fff7f6;
+  --color-on-error-container:        #752121;
+  --color-error-container-subtle:    #fbe4e2;
+
+  /* Success */
+  --color-success:                   #44704f;   /* 4.8:1 on success-container */
+  --color-success-container:         #e1efe5;
+
+  /* Warning (attention, "waiting on you") */
+  --color-warning:                   #a9791f;
+  --color-warning-container:         #f5ecd6;
+}
+
+@theme {
+  --radius-sm:   0.125rem;   /* 2px */
+  --radius-md:   0.25rem;    /* 4px */
+  --font-headline: 'Hanken Grotesk', sans-serif;
+  --font-body:     'Lato', sans-serif;
+  --font-mono:     'Hanken Grotesk', sans-serif;
+  --shadow-sm:  0 1px 2px 0 rgba(11, 15, 16, 0.05);
+  --shadow-md:  0 4px 6px -1px rgba(11, 15, 16, 0.08), 0 2px 4px -1px rgba(11, 15, 16, 0.04);
+  --shadow-lg:  0 10px 15px -3px rgba(11, 15, 16, 0.10), 0 4px 6px -2px rgba(11, 15, 16, 0.05);
+  --shadow-xl:  0 20px 25px -5px rgba(11, 15, 16, 0.12), 0 10px 10px -5px rgba(11, 15, 16, 0.06);
+  --shadow-2xl: 0 25px 50px -12px rgba(11, 15, 16, 0.20);
+}

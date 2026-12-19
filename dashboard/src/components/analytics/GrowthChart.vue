@@ -93,9 +93,9 @@ const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(ho
 .growth-wrap { position: relative; min-width: 0; overflow: hidden; }
 .growth-tip {
   position: absolute; top: 4px; transform: translateX(-50%);
-  background: #0b0f10; border: 1px solid #20292c; border-radius: 4px;
+  background: var(--color-side); border: 1px solid var(--color-side-border-raised); border-radius: 4px;
   padding: 7px 10px; pointer-events: none; z-index: 3;
-  box-shadow: 0 10px 15px -3px rgba(11,15,16,.10), 0 4px 6px -2px rgba(11,15,16,.05);
+  box-shadow: var(--shadow-lg);
 }
 .growth-tip-row { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: #fff; white-space: nowrap; }
 .sw { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; display: inline-block; }

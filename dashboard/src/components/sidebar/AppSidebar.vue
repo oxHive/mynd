@@ -114,7 +114,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
         :aria-current="ui.activeView === it.id ? 'page' : undefined"
         class="group relative flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2 rail:justify-center rail:gap-0 rail:px-0"
         :class="ui.activeView === it.id
-          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-primary before:content-[\'\'] dark:before:bg-primary-dark rail:before:-left-2.5'
+          ? 'bg-side-active text-white before:absolute before:-left-3 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-r-[2px] before:bg-accent before:content-[\'\'] rail:before:-left-2.5'
           : 'text-side-muted hover:bg-side-hover hover:text-side-fg'"
         @click="ui.requestActiveView(it.id)"
         @keydown.esc="hiddenTip = it.id"
@@ -147,7 +147,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
     </button>
 
     <!-- Status footer -->
-    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
+    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-raised p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
       <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
       <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
         <span

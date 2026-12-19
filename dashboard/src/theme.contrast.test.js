@@ -8,7 +8,8 @@ import { parse } from 'vue/compiler-sfc'
 // Hex tokens per theme, names without "--". Dark starts from light, as in the
 // browser, since :root[data-theme="dark"] only overrides. `odd` lists tokens
 // declared with any other value, so a check never silently reads a fallback.
-function themeTokens(source) {
+// An alias of a design system token (`ds`, name to hex) counts as its hex.
+function themeTokens(source, ds = {}) {
   const own = { ':root': {}, ':root[data-theme="dark"]': {} }
   const odd = new Set()
   const text = source.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -16,7 +17,8 @@ function themeTokens(source) {
     for (const sel of selectors.split(',').map(s => s.trim())) {
       if (!own[sel]) continue
       for (const [, name, raw] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+)(?:;|$)/g)) {
-        const v = raw.trim().toLowerCase()
+        const value = raw.trim().toLowerCase()
+        const v = ds[value.match(/^var\(--([\w-]+)\)$/)?.[1]] ?? value
         if (/^#[0-9a-f]{6}$/.test(v)) own[sel][name] = v
         else odd.add(name)
       }
@@ -38,7 +40,9 @@ function contrast(a, b) {
 }
 
 const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
-const { light, dark, odd } = themeTokens(css)
+const dsCss = readFileSync(new URL('./oxhive-tokens.css', import.meta.url), 'utf8')
+const DS = Object.fromEntries([...dsCss.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map(m => [m[1], m[2]]))
+const { light, dark, odd } = themeTokens(css, DS)
 const themes = { light, dark }
 const TEXT_SURFACES = ['bg', 'panel', 'card', 'card-hover', 'chip', 'field']
 // --chip fills hovers, segmented controls, code snippets and some cards; fields on it are guarded below.
@@ -351,6 +355,7 @@ describe('text on colored fills (MYND-004)', () => {
 const SOFT_SURFACES = ['personal-soft', 'workspace-soft', 'org-soft', 'gold-soft', 'danger-soft']
 // Follows var() aliases (hm-bg-elevated -> chip); a token with a value is itself.
 const surfaceOf = name => {
+  if (light[name]) return name
   const alias = css.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1]
   return alias ? surfaceOf(alias) : name
 }
@@ -394,5 +399,59 @@ describe('org layer tokens (MYND-014)', () => {
   it('uses the MYND-014 values', () => {
     expect(light).toMatchObject({ org: '#6b5a8e', 'org-soft': '#ebe6f3' })
     expect(dark).toMatchObject({ org: '#a796c9', 'org-soft': '#2a2438' })
+  })
+})
+
+// MYND-008: a value the design system has is an alias here, never a second copy.
+// --on-fill is plain white text on dark fills, not a surface, so it stays a literal.
+describe('design system tokens (MYND-008)', () => {
+  const strip = source => source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const own = strip(css)
+  it('oxhive-tokens.css holds tokens only: no @import, font or element styles', () => {
+    expect(strip(dsCss)).toMatch(/^\s*:root\s*\{[^{}]*\}\s*@theme\s*\{[^{}]*\}\s*$/)
+  })
+  // In @theme they would become classes like text-error, which keep their light value in dark mode.
+  it('design system colors stay out of @theme', () => {
+    expect(ruleBody(dsCss, '@theme')).not.toMatch(/--color-/)
+  })
+  it('style.css repeats no design system color', () => {
+    const copies = [...own.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)]
+      .filter(([, , v]) => Object.values(DS).includes(v.toLowerCase())).map(m => `${m[1]}: ${m[2]}`)
+    expect(copies).toEqual(['on-fill: #ffffff'])
+  })
+  it('style.css redeclares no design system token', () => {
+    const names = [...strip(dsCss).matchAll(/--([\w-]+)\s*:/g)].map(m => m[1])
+    expect(names).toContain('shadow-2xl')
+    expect(names.filter(n => new RegExp(`^\\s*--${n}:`, 'm').test(own))).toEqual([])
+  })
+  // A misspelled or missing token drops the color without an error, so every reference is checked.
+  it('style.css imports the tokens and every design system color it uses exists', () => {
+    expect(own).toMatch(/^@import "\.\/oxhive-tokens\.css";/m)
+    expect([...own.matchAll(/var\(--(color-[\w-]+)/g)].map(m => m[1]).filter(n => !DS[n])).toEqual([])
+  })
+  // Names, not values: a color the design changes needs no edit here.
+  it('each alias points at its design system color', () => {
+    const aliases = body => Object.fromEntries([...body.matchAll(/--([\w-]+):\s*var\(--color-([\w-]+)\);/g)].map(m => [m[1], m[2]]))
+    expect(aliases(ruleBody(css, ':root'))).toMatchObject({
+      bg: 'surface-container-low', panel: 'surface', card: 'surface-container-lowest', 'card-hover': 'surface',
+      line: 'surface-container-highest', 'line-strong': 'outline-variant',
+      'fg-strong': 'on-primary-fixed', fg: 'on-surface', 'fg-muted': 'on-surface-variant', 'fg-faint': 'on-surface-faint',
+      accent: 'primary', 'accent-fg': 'on-primary', field: 'surface-container-lowest', 'field-line': 'outline', chip: 'surface-container',
+      personal: 'primary', 'personal-soft': 'primary-fixed', workspace: 'success', 'workspace-soft': 'success-container',
+      gold: 'warning', 'gold-soft': 'warning-container', danger: 'error', 'danger-soft': 'error-container-subtle', ok: 'success' })
+    expect(aliases(ruleBody(css, ':root[data-theme="dark"]'))).toMatchObject({
+      panel: 'inverse-surface-raised', accent: 'inverse-accent', 'accent-fg': 'inverse-surface', 'on-fill': 'inverse-surface',
+      personal: 'inverse-accent', gold: 'inverse-warning' })
+    expect(aliases(own.match(/@theme\s*\{([^}]*)/)[1])).toMatchObject({
+      'color-primary-dark': 'inverse-accent', 'color-gold-dark': 'inverse-warning', 'color-ok-dot': 'inverse-success', 'color-err-dot': 'inverse-error',
+      'color-side': 'inverse-surface', 'color-side-hover': 'inverse-surface-hover', 'color-side-active': 'inverse-surface-active',
+      'color-side-raised': 'inverse-surface-raised', 'color-side-border': 'inverse-outline', 'color-side-border-raised': 'inverse-outline-raised',
+      'color-side-border-strong': 'inverse-outline-strong', 'color-side-fg': 'inverse-on-surface-strong', 'color-side-muted': 'inverse-on-surface' })
+  })
+  // The design system's own --radius-lg is 8px and -full 12px; here and in the handoff they are 4px and a circle.
+  it('rounded-lg stays 4px and rounded-full a circle', () => {
+    expect(strip(dsCss)).not.toMatch(/--radius-(?:lg|full)\s*:/)
+    expect(dsCss).toMatch(/--radius-md:\s*0\.25rem;/)
+    expect(own).toMatch(/--radius-lg:\s*var\(--radius-md\);/)
   })
 })
