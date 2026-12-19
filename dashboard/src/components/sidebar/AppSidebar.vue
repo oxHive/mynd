@@ -147,7 +147,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
     </button>
 
     <!-- Status footer -->
-    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-card p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
+    <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-raised p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
       <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
       <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
         <span

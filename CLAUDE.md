@@ -12,5 +12,6 @@ The dashboard design lives in https://claude.ai/artifact/S7Z4Bnzfcscc1Du9nBmPya.
 
 - Prototype page: "Mynd Dashboard" (`project/hivemind/HiveMind Dashboard.html`).
 - Changes made after the Vue handoff: `project/design_handoff_dashboard/CHANGELOG.md` (also the "Changelog" page), entries `MYND-###`. Each entry is tracked as a GitHub issue titled `dashboard: ... (MYND-###)`. Put the entry ID in the commit message when you apply one.
+- Shared tokens come from the OxHive design system: `dashboard/src/oxhive-tokens.css` copies `project/_ds/.../colors_and_type.css`. Change a value in the design first, then copy it here; `dashboard/src/style.css` only refers to it.
 - The handoff's Vue files use TypeScript, Tailwind v3 and `components/ui/`, `views/<area>/`. This repo uses JS, Tailwind v4 (`dashboard/src/style.css`) and `components/shared/`, `components/<area>/`. Map the paths; don't copy the structure.
 - Read the artifact with the Artifact tool (`action: "read"`, `path: "project/..."`), never a web fetch.

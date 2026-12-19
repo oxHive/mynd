@@ -8,7 +8,8 @@ import { parse } from 'vue/compiler-sfc'
 // Hex tokens per theme, names without "--". Dark starts from light, as in the
 // browser, since :root[data-theme="dark"] only overrides. `odd` lists tokens
 // declared with any other value, so a check never silently reads a fallback.
-function themeTokens(source) {
+// An alias of a design system token (`ds`, name to hex) counts as its hex.
+function themeTokens(source, ds = {}) {
   const own = { ':root': {}, ':root[data-theme="dark"]': {} }
   const odd = new Set()
   const text = source.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -16,7 +17,8 @@ function themeTokens(source) {
     for (const sel of selectors.split(',').map(s => s.trim())) {
       if (!own[sel]) continue
       for (const [, name, raw] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+)(?:;|$)/g)) {
-        const v = raw.trim().toLowerCase()
+        const value = raw.trim().toLowerCase()
+        const v = ds[value.match(/^var\(--([\w-]+)\)$/)?.[1]] ?? value
         if (/^#[0-9a-f]{6}$/.test(v)) own[sel][name] = v
         else odd.add(name)
       }
@@ -38,7 +40,9 @@ function contrast(a, b) {
 }
 
 const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
-const { light, dark, odd } = themeTokens(css)
+const dsCss = readFileSync(new URL('./oxhive-tokens.css', import.meta.url), 'utf8')
+const DS = Object.fromEntries([...dsCss.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map(m => [m[1], m[2]]))
+const { light, dark, odd } = themeTokens(css, DS)
 const themes = { light, dark }
 const TEXT_SURFACES = ['bg', 'panel', 'card', 'card-hover', 'chip', 'field']
 // --chip fills hovers, segmented controls, code snippets and some cards; fields on it are guarded below.
@@ -351,6 +355,7 @@ describe('text on colored fills (MYND-004)', () => {
 const SOFT_SURFACES = ['personal-soft', 'workspace-soft', 'org-soft', 'gold-soft', 'danger-soft']
 // Follows var() aliases (hm-bg-elevated -> chip); a token with a value is itself.
 const surfaceOf = name => {
+  if (light[name]) return name
   const alias = css.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1]
   return alias ? surfaceOf(alias) : name
 }
@@ -394,5 +399,38 @@ describe('org layer tokens (MYND-014)', () => {
   it('uses the MYND-014 values', () => {
     expect(light).toMatchObject({ org: '#6b5a8e', 'org-soft': '#ebe6f3' })
     expect(dark).toMatchObject({ org: '#a796c9', 'org-soft': '#2a2438' })
+  })
+})
+
+// MYND-008: a value the design system has is an alias here, never a second copy.
+// --on-fill is plain white text on dark fills, not a surface, so it stays a literal.
+describe('design system tokens (MYND-008)', () => {
+  const strip = source => source.replace(/\/\*[\s\S]*?\*\//g, '')
+  const own = strip(css)
+  it('oxhive-tokens.css is one static @theme block: no @import, font or element styles', () => {
+    expect(strip(dsCss)).toMatch(/^\s*@theme static\s*\{[^{}]*\}\s*$/)
+  })
+  it('style.css repeats no design system color', () => {
+    const copies = [...own.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)]
+      .filter(([, , v]) => Object.values(DS).includes(v.toLowerCase())).map(m => `${m[1]}: ${m[2]}`)
+    expect(copies).toEqual(['on-fill: #ffffff'])
+  })
+  it('style.css redeclares no design system token', () => {
+    const names = [...strip(dsCss).matchAll(/--([\w-]+)\s*:/g)].map(m => m[1])
+    expect(names).toContain('shadow-2xl')
+    expect(names.filter(n => new RegExp(`^\\s*--${n}:`, 'm').test(own))).toEqual([])
+  })
+  it('aliases resolve to the MYND-008 values', () => {
+    expect(light).toMatchObject({ 'fg-faint': '#5f6a70', workspace: '#44704f', ok: '#44704f', 'workspace-soft': '#e1efe5',
+      gold: '#a9791f', 'gold-soft': '#f5ecd6', 'danger-soft': '#fbe4e2' })
+    expect(dark).toMatchObject({ panel: '#0f1517', accent: '#7da0d4', personal: '#7da0d4', gold: '#d6b25f' })
+    const side = Object.fromEntries([...own.matchAll(/--color-(side[\w-]*):\s*var\(--([\w-]+)\);/g)].map(m => [m[1], DS[m[2]]]))
+    expect(side).toEqual({ side: '#0b0f10', 'side-hover': '#161c1e', 'side-active': '#1d2528', 'side-raised': '#0f1517',
+      'side-border': '#1e2629', 'side-border-raised': '#20292c', 'side-border-strong': '#5a676c', 'side-fg': '#e7ecee', 'side-muted': '#9a9d9f' })
+  })
+  // The design system's own --radius-lg is 8px; rounded-lg is 4px here and in the handoff.
+  it('rounded-lg stays 4px', () => {
+    expect(dsCss).toMatch(/--radius-md:\s*0\.25rem;/)
+    expect(own).toMatch(/--radius-lg:\s*var\(--radius-md\);/)
   })
 })

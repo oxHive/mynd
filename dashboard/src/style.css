@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./oxhive-tokens.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 /* Sidebar icon rail (MYND-010). px, not max-xl: rem breakpoints move with the browser's default font size. */
 @custom-variant rail (@media (max-width: 1279px));
@@ -19,17 +20,14 @@
   .graph-canvas:focus-visible { outline-offset: -3px; }
 }
 
-/* OxHive Design System tokens (dashboard handoff). Theme colors are CSS
-   variables (light on :root, dark under data-theme="dark", which the theme
-   store stamps on <html>), so every utility below switches theme on its own.
-   Radii follow OxHive (rounded = 2px, -lg = 4px, -xl = 8px) without
-   resetting Tailwind's scale: -sm/-md stay defined for existing screens and
-   -full stays a true circle. */
+/* Dashboard tokens (dashboard handoff). Values shared with the OxHive Design
+   System are aliases of oxhive-tokens.css, never copies (MYND-008). Theme
+   colors are CSS variables (light on :root, dark under data-theme="dark",
+   which the theme store stamps on <html>), so every utility below switches
+   theme on its own. Radii keep the handoff's Tailwind names (rounded = 2px,
+   -lg = 4px, -xl = 8px), which differ from the design system's own (-md = 4px,
+   -lg = 8px); -full stays a true circle. */
 @theme {
-  --font-headline: "Hanken Grotesk", sans-serif;
-  --font-body: "Lato", sans-serif;
-  /* "Mono" in OxHive is Hanken Grotesk with tabular numerals; no monospace face. */
-  --font-mono: "Hanken Grotesk", sans-serif;
   /* Code, pre and raw content keep a real monospace face for alignment. */
   --default-mono-font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
@@ -44,19 +42,12 @@
   --text-display: var(--fs-display);
   --text-stat: var(--fs-stat);
 
-  --radius: 2px;
-  --radius-xs: 2px;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
+  --radius: var(--radius-sm);
+  --radius-lg: var(--radius-md);
   --radius-xl: 8px;
   --radius-pill: 9999px;
   --radius-circle: 50%;
 
-  --shadow-sm: 0 1px 2px 0 rgba(11,15,16,.05);
-  --shadow-md: 0 4px 6px -1px rgba(11,15,16,.08), 0 2px 4px -1px rgba(11,15,16,.04);
-  --shadow-lg: 0 10px 15px -3px rgba(11,15,16,.10), 0 4px 6px -2px rgba(11,15,16,.05);
-  --shadow-2xl: 0 25px 50px -12px rgba(11,15,16,.20);
 
   --color-bg: var(--bg);
   --color-panel: var(--panel);
@@ -95,21 +86,20 @@
   --color-ok-line: var(--ok-line);
   --color-ok-tint: var(--ok-tint);
 
-  /* Sidebar: always dark, fixed values. */
-  --color-primary: #455f88;
-  --color-primary-dark: #7da0d4;
-  --color-gold-dark: #d6b25f;
-  --color-side: #0b0f10;
-  --color-side-hover: #161c1e;
-  --color-side-active: #1d2528;
-  --color-side-card: #0f1517;
-  --color-side-border: #1e2629;
-  --color-side-border-raised: #20292c; /* dark tooltips (MYND-008) */
-  --color-side-border-strong: #5a676c; /* 3.3:1 on side, for selected states */
-  --color-side-fg: #e7ecee;
-  --color-side-muted: #9a9d9f;
-  --color-ok-dot: #5fb87a;
-  --color-err-dot: #e0706c;
+  /* Sidebar: always dark, the same in both themes. */
+  --color-primary-dark: var(--color-inverse-accent);
+  --color-gold-dark: var(--color-inverse-warning);
+  --color-side: var(--color-inverse-surface);
+  --color-side-hover: var(--color-inverse-surface-hover);
+  --color-side-active: var(--color-inverse-surface-active);
+  --color-side-raised: var(--color-inverse-surface-raised);
+  --color-side-border: var(--color-inverse-outline);
+  --color-side-border-raised: var(--color-inverse-outline-raised); /* dark tooltips (MYND-008) */
+  --color-side-border-strong: var(--color-inverse-outline-strong); /* 3.3:1 on side, for selected states */
+  --color-side-fg: var(--color-inverse-on-surface-strong);
+  --color-side-muted: var(--color-inverse-on-surface);
+  --color-ok-dot: var(--color-inverse-success);
+  --color-err-dot: var(--color-inverse-error);
 
   --animate-fade: fade .18s ease-out;
   --animate-modal-in: modal-in .22s cubic-bezier(.22,1,.36,1);
@@ -118,33 +108,33 @@
 }
 
 :root {
-  --bg: #f0f4f7;
-  --panel: #f7f9fb;
-  --card: #ffffff;
-  --card-hover: #f7f9fb;
-  --line: #d9e4ea;
-  --line-strong: #a9b4b9;
-  --fg-strong: #254067;
-  --fg: #2a3439;
-  --fg-muted: #566166;
-  --fg-faint: #5f6a70;
-  --accent: #455f88;
-  --accent-fg: #f6f7ff;
+  --bg: var(--color-surface-container-low);
+  --panel: var(--color-surface);
+  --card: var(--color-surface-container-lowest);
+  --card-hover: var(--color-surface);
+  --line: var(--color-surface-container-highest);
+  --line-strong: var(--color-outline-variant);
+  --fg-strong: var(--color-on-primary-fixed);
+  --fg: var(--color-on-surface);
+  --fg-muted: var(--color-on-surface-variant);
+  --fg-faint: var(--color-on-surface-faint);
+  --accent: var(--color-primary);
+  --accent-fg: var(--color-on-primary);
   --on-fill: #ffffff;
-  --field: #ffffff;
-  --field-line: #717c82;
-  --chip: #e8eff3;
-  --overlay: rgba(37, 64, 103, .4);
+  --field: var(--color-surface-container-lowest);
+  --field-line: var(--color-outline);
+  --chip: var(--color-surface-container);
+  --overlay: color-mix(in srgb, var(--color-on-primary-fixed) 40%, transparent);
 
-  --personal: #455f88;
-  --personal-soft: #d6e3ff;
-  --workspace: #44704f;
-  --workspace-soft: #e1efe5;
-  --gold: #a9791f;
-  --gold-soft: #f5ecd6;
-  --danger: #9f403d;
-  --danger-soft: #fbe4e2;
-  --ok: #44704f;
+  --personal: var(--color-primary);
+  --personal-soft: var(--color-primary-fixed);
+  --workspace: var(--color-success);
+  --workspace-soft: var(--color-success-container);
+  --gold: var(--color-warning);
+  --gold-soft: var(--color-warning-container);
+  --danger: var(--color-error);
+  --danger-soft: var(--color-error-container-subtle);
+  --ok: var(--color-success);
 
   /* Org layer (MYND-014): 4.9:1 on --org-soft, 6.0:1 for white text on it. */
   --org: #6b5a8e;
@@ -153,7 +143,7 @@
 
 :root[data-theme="dark"] {
   --bg: #0c1112;
-  --panel: #0f1517;
+  --panel: var(--color-inverse-surface-raised);
   --card: #151d20;
   --card-hover: #1a2327;
   --line: #232e32;
@@ -162,19 +152,19 @@
   --fg: #d2dadd;
   --fg-muted: #8d989d;
   --fg-faint: #838e93;
-  --accent: #7da0d4;
-  --accent-fg: #0b0f10;
-  --on-fill: #0b0f10;
+  --accent: var(--color-inverse-accent);
+  --accent-fg: var(--color-inverse-surface);
+  --on-fill: var(--color-inverse-surface);
   --field: #0d1314;
   --field-line: #5f6e74;
   --chip: #1c262a;
   --overlay: rgba(0, 0, 0, .6);
 
-  --personal: #7da0d4;
+  --personal: var(--color-inverse-accent);
   --personal-soft: #1e2a3c;
   --workspace: #74b186;
   --workspace-soft: #182a1f;
-  --gold: #d6b25f;
+  --gold: var(--color-inverse-warning);
   --gold-soft: #2c2614;
   --danger: #e08583;
   --danger-soft: #321e1e;
@@ -245,7 +235,7 @@
   --hm-accent-ring: var(--accent-ring);
 
   --hm-font-sans: "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --hm-font-mono: "Hanken Grotesk", sans-serif;
+  --hm-font-mono: var(--font-mono);
   --hm-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* Type scale (MYND-009): every text size is one of these nine steps. In px,
@@ -292,6 +282,7 @@
   .hm-btn .material-symbols-outlined { font-size: 18px; }
 }
 
+/* "Mono" in OxHive is Hanken Grotesk with tabular numerals; no monospace face. */
 .font-mono { font-variant-numeric: tabular-nums; }
 
 html, body, #app {
