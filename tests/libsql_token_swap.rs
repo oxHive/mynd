@@ -115,6 +115,10 @@ async fn replica(path: &Path, url: &str, token: &Arc<RwLock<String>>) -> libsql:
     let initial = token.read().unwrap().clone();
     let t = token.clone();
     libsql::Builder::new_remote_replica(path, url.to_string(), initial)
+        // The default (Auto) probes GET /info in build() with the builder's token,
+        // bypassing the callback, and switches to a path without it on a 2xx
+        // (libsql builder.rs:389-450). V1 keeps build() offline.
+        .sync_protocol(libsql::SyncProtocol::V1)
         // Overwrites the interceptor's x-authorization (libsql client.rs:197) on every request.
         .http_request_callback(move |req| {
             let bearer = format!("Bearer {}", t.read().unwrap());
@@ -241,9 +245,20 @@ async fn reopened_replica_with_expired_token() {
         within(db.sync()).await.unwrap();
     } // shutdown
 
+    // Restart offline, sqld unreachable too: nothing listens on port 1.
+    {
+        let tok = token(jwt(&key, "rw", now() - 3600));
+        let db = replica(&path, "http://127.0.0.1:1", &tok).await;
+        assert_eq!(
+            count(&db.connect().unwrap(), "SELECT COUNT(*) FROM t").await,
+            1,
+            "org.db opens and reads with sqld down"
+        );
+    }
+
     // Restart while Wardn is unreachable: only an expired token is left.
     let tok = token(jwt(&key, "rw", now() - 3600));
-    let db = replica(&path, &sqld.url, &tok).await; // build needs no network
+    let db = replica(&path, &sqld.url, &tok).await;
     let conn = db.connect().unwrap();
     assert_eq!(
         count(&conn, "SELECT COUNT(*) FROM t").await,
