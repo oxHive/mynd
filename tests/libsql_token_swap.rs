@@ -1,5 +1,6 @@
-//! Can libsql's embedded replica take a new auth token without reopening
-//! `org.db`? (oxHive/mynd#226). Runs against a real sqld in podman:
+//! libsql embedded replicas against a real sqld: can a replica take a new auth
+//! token without reopening `org.db` (oxHive/mynd#226), and does one open and
+//! migrate through `open_database` (oxHive/mynd#236)? Runs sqld in podman:
 //! `cargo test --test libsql_token_swap -- --ignored`
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
@@ -238,14 +239,7 @@ async fn reopened_replica_with_expired_token() {
         let tok = token(jwt(&key, "rw", now() + 3600));
         let db = replica(&path, &sqld.url, &tok).await;
         let conn = db.connect().unwrap();
-        // Observed, not hoped for: run_migrations fails on any replica, even with a
-        // valid token. init_connection's `PRAGMA journal_mode=WAL` is refused by
-        // libsql's replica parser (libsql-0.10.0 src/parser.rs:155,173) before
-        // any network call, so open_store (src/main.rs:99) cannot open org.db.
-        let err = within(oxmynd::db::run_migrations(&conn))
-            .await
-            .expect_err("run_migrations on a replica");
-        assert!(err.to_string().contains("unsupported statement"), "{err:#}");
+        within(oxmynd::db::run_migrations(&conn)).await.unwrap();
         within(conn.execute("CREATE TABLE t (v TEXT)", ()))
             .await
             .unwrap();
@@ -275,19 +269,48 @@ async fn reopened_replica_with_expired_token() {
         1,
         "last synced rows stay readable"
     );
-    // run_migrations' next statements (src/db.rs:106,163), without the refused
-    // PRAGMA: both are writes the replica forwards, so a stale token fails them
-    // even once journal_mode is fixed.
-    let err = within(conn.execute_batch(
-        "PRAGMA foreign_keys=ON; \
-         CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
-    ))
-    .await
-    .expect_err("migrations need a valid token at startup");
+    // run_migrations' first statement is a forwarded write, so a stale token fails it (#226 skips migrations while stale).
+    let err = within(oxmynd::db::run_migrations(&conn))
+        .await
+        .expect_err("migrations need a valid token at startup");
     assert!(err.to_string().contains("JWT has expired"), "{err:#}");
 
     *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
     within(db.sync())
         .await
         .expect("a reopened replica recovers once a fresh token arrives");
+}
+
+#[tokio::test]
+#[ignore = "needs podman and the ghcr.io/tursodatabase/libsql-server image"]
+async fn open_database_and_run_migrations_on_a_replica() {
+    let key = key();
+    let sqld = Sqld::start(&b64(key.verifying_key().as_bytes())).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sync = oxmynd::config::SyncSettings {
+        enabled: true,
+        remote_url: sqld.url.clone(),
+        api_key: jwt(&key, "rw", now() + 3600),
+        ..Default::default()
+    };
+    let path = dir.path().join("memories.db");
+    let db = within(oxmynd::db::open_database(&sync, path.to_str().unwrap()))
+        .await
+        .unwrap();
+    let conn = db.connect().unwrap();
+    within(oxmynd::db::run_migrations(&conn)).await.unwrap();
+    within(oxmynd::db::run_migrations(&conn))
+        .await
+        .expect("idempotent on a replica too");
+
+    // sqld cascades on forwarded writes, as local files do with foreign_keys=ON.
+    within(conn.execute_batch(
+        "INSERT INTO memories (id, title, content, created_at, updated_at) VALUES ('mem_a', 't', 'c', 0, 0); \
+         INSERT INTO memory_tags (memory_id, tag) VALUES ('mem_a', 'topic:x'); \
+         DELETE FROM memories WHERE id = 'mem_a';",
+    ))
+    .await
+    .unwrap();
+    within(db.sync()).await.unwrap();
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM memory_tags").await, 0);
 }
