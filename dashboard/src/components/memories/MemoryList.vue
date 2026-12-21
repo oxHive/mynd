@@ -35,6 +35,10 @@ const ALL_FILTERS = [
 const filters = computed(() =>
   ui.orgInfo?.configured ? ALL_FILTERS : ALL_FILTERS.filter(f => f.value !== 'org')
 )
+// Leaving org mode with the Org filter selected resets it to All (MYND-014).
+watch(filters, fs => {
+  if (!fs.some(f => f.value === memories.layerFilter)) memories.layerFilter = 'all'
+})
 
 const view = ref('list')
 const projects = computed(() => [...new Set(
