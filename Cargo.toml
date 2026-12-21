@@ -82,3 +82,4 @@ linux-keyutils-keyring-store = "1"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+base64 = "0.22"
