@@ -195,17 +195,20 @@ pub async fn run_migrations(conn: &libsql::Connection) -> Result<()> {
                 .await?;
             rows.next().await?.unwrap().get::<i64>(0)? > 0
         };
-        if !skip_execute {
-            conn.execute_batch(sql)
-                .await
-                .with_context(|| format!("failed to apply migration {name}"))?;
-        }
-        conn.execute(
-            "INSERT INTO _migrations (name, applied_at) VALUES (?1, unixepoch())",
-            params![*name],
-        )
-        .await?;
+        apply_migration(conn, name, if skip_execute { "" } else { sql }).await?;
     }
+    Ok(())
+}
+
+/// Runs `sql` and records `name` in one transaction. On a replica both go to the
+/// shared primary: a migration applied there but never recorded would re-run and fail forever.
+async fn apply_migration(conn: &libsql::Connection, name: &str, sql: &str) -> Result<()> {
+    // `name` comes from MIGRATIONS, never from input.
+    let record =
+        format!("INSERT INTO _migrations (name, applied_at) VALUES ('{name}', unixepoch());");
+    conn.execute_transactional_batch(&format!("{sql}\n{record}"))
+        .await
+        .with_context(|| format!("failed to apply migration {name}"))?;
     Ok(())
 }
 
@@ -361,6 +364,37 @@ mod tests {
         assert_eq!(
             pragma(&conn, "PRAGMA foreign_keys").await,
             libsql::Value::Integer(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_migration_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let db = open_database(&SyncSettings::default(), path.to_str().unwrap())
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        run_migrations(&conn).await.unwrap();
+        apply_migration(
+            &conn,
+            "V_bad",
+            "CREATE TABLE half (x); CREATE TABLE half (x);",
+        )
+        .await
+        .unwrap_err();
+        let mut rows = conn
+            .query(
+                "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name = 'half') \
+                      + (SELECT COUNT(*) FROM _migrations WHERE name = 'V_bad')",
+                (),
+            )
+            .await
+            .unwrap();
+        let left: i64 = rows.next().await.unwrap().unwrap().get(0).unwrap();
+        assert_eq!(
+            left, 0,
+            "neither the first statement nor the record survives"
         );
     }
 
