@@ -75,7 +75,9 @@ const orgSyncStatusText = computed(() => {
 })
 const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.last_synced_at))
 const orgSyncDot = computed(() => {
-  if (!orgActive(ui.orgInfo)) return null
+  // No dot before the first sync, or while the server is down (orgInfo is then the last
+  // poll's copy): green would vouch for a sync nobody can see.
+  if (!connected.value || !orgActive(ui.orgInfo) || !ui.orgInfo.last_synced_at) return null
   // The ok dot carries the same halo as the Connected dot (design: dot--ok).
   return orgSyncWarn.value ? 'bg-gold-dark' : 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]'
 })
@@ -102,7 +104,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
 <template>
   <aside class="flex h-full w-[248px] shrink-0 flex-col overflow-y-auto border-r border-side-border bg-side text-side-fg [&_:focus-visible]:outline-primary-dark rail:relative rail:z-40 rail:w-[68px] rail:overflow-visible">
     <!-- overflow-y-auto (full width only): on short windows or large text sizes the status card's theme switcher would be clipped. -->
-    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font), about 440px (630px) with the update row. If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
+    <!-- shortcut: the rail doesn't scroll, so its tooltips and theme flyout aren't clipped; it needs about 400px of height (575px at a 20px base font), about 440px (630px) with the update row, and about 44px (63px) more with the org identity row. If short windows matter, move the overlays out with Teleport and give the labels aria-labels. -->
     <!-- Brand -->
     <div class="flex items-center gap-3 border-b border-side-border py-[18px] pl-5 pr-4 rail:justify-center rail:px-0">
       <img :src="logoUrl" alt="OxHive" class="h-8 w-8 shrink-0" />
@@ -167,7 +169,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
         <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
       </div>
       <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" data-testid="org-sync-line" class="mt-1.5 flex items-center gap-2 font-headline text-caption rail:hidden" :class="[orgSyncWarn ? 'text-gold-dark' : 'text-side-muted', orgSyncDot ? '' : 'ml-[15px]']"><span v-if="orgSyncDot" data-testid="org-sync-dot" class="h-[7px] w-[7px] shrink-0 rounded-full" :class="orgSyncDot"></span>{{ orgSyncStatusText }}</div>
+      <div v-if="orgSyncStatusText" data-testid="org-sync-line" class="mt-1.5 flex items-center gap-[7px] text-caption rail:hidden" :class="[orgSyncWarn ? 'text-gold-dark' : 'text-side-muted', orgSyncDot ? '' : 'ml-[15px]']"><span v-if="orgSyncDot" data-testid="org-sync-dot" class="h-[7px] w-[7px] shrink-0 rounded-full" :class="orgSyncDot"></span>{{ orgSyncStatusText }}</div>
 
       <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border rail:hidden">
         <button

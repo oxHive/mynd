@@ -11,6 +11,11 @@ describe('orgInitials', () => {
     expect(orgInitials('  Northwind   Labs ')).toBe('NL')
     expect(orgInitials('株式会社')).toBe('株式')
   })
+  it('skips punctuation and keeps accented letters whole', () => {
+    expect(orgInitials('Procter & Gamble')).toBe('PG')
+    expect(orgInitials('(Acme) Labs')).toBe('AL')
+    expect(orgInitials('E\u0301mile')).toBe('E\u0301M')
+  })
 })
 
 describe('orgActive', () => {
@@ -27,6 +32,7 @@ describe('orgIdentity', () => {
   const base = { configured: true, enabled: true, name: 'Northwind Labs', account: 'alex@northwind.dev', wardn: { connected: true } }
   it('builds the identity when Wardn is connected', () => {
     expect(orgIdentity(base)).toEqual({ name: 'Northwind Labs', initials: 'NL', account: 'alex@northwind.dev' })
+    expect(orgIdentity({ ...base, name: ' Northwind Labs ' }).name).toBe('Northwind Labs')
   })
   it('is null without the #227 fields or when Wardn is down', () => {
     expect(orgIdentity({ configured: true, enabled: true })).toBeNull()

@@ -26,7 +26,7 @@ const LAYER_FILTERS = computed(() =>
 // Leaving org mode with the Org filter selected resets it to All (MYND-014).
 watch(LAYER_FILTERS, fs => {
   if (!fs.some(f => f.value === graph.layerFilter)) graph.layerFilter = 'all'
-})
+}, { immediate: true })
 
 function jumpToMatch() {
   const q = graph.searchQuery.trim().toLowerCase()

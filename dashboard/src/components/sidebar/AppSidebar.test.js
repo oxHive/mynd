@@ -120,7 +120,10 @@ describe('AppSidebar connection title (MYND-010)', () => {
 })
 
 describe('AppSidebar org identity (MYND-014)', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useUiStore().serverStatus = 'running'
+  })
   const connected = () => ({
     configured: true, enabled: true, last_synced_at: Math.floor(Date.now() / 1000), conflict_count: 0,
     name: 'Northwind Labs', account: 'alex@northwind.dev', wardn: { connected: true },
@@ -142,6 +145,7 @@ describe('AppSidebar org identity (MYND-014)', () => {
     const w = mount(AppSidebar)
     expect(w.find('[data-testid="org-identity"]').exists()).toBe(false)
     expect(w.get('[data-testid="org-sync-line"]').text()).toBe('Org not yet synced')
+    expect(w.find('[data-testid="org-sync-dot"]').exists()).toBe(false) // nothing synced yet, so no green
   })
 
   it('no identity row while Wardn is disconnected (left to MYND-015)', () => {
@@ -168,6 +172,12 @@ describe('AppSidebar org identity (MYND-014)', () => {
     useUiStore().orgInfo = connected()
     const dot = mount(AppSidebar).get('[data-testid="org-sync-dot"]')
     expect(dot.classes()).toContain('shadow-[0_0_0_3px_rgba(95,184,122,0.18)]')
+  })
+
+  it('no ok dot while the server is unreachable', () => {
+    useUiStore().orgInfo = connected()
+    useUiStore().serverStatus = 'unreachable'
+    expect(mount(AppSidebar).find('[data-testid="org-sync-dot"]').exists()).toBe(false)
   })
 
   it('sync disabled has no ok dot', () => {

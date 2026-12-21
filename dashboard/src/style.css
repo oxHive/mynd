@@ -139,7 +139,7 @@
   /* Org layer (MYND-014): 4.9:1 on --org-soft, 6.0:1 for white text on it. */
   --org: #6b5a8e;
   --org-soft: #ebe6f3;
-  /* MYND-014: history moved off violet to teal */
+  /* History memory type in charts (MYND-014): teal, so it reads as neither the org violet nor the personal blue. */
   --type-history: #2f7a78;
 }
 
@@ -174,7 +174,7 @@
 
   --org: #a796c9;
   --org-soft: #2a2438;
-  /* MYND-014: history moved off violet to teal */
+  /* History memory type in charts (MYND-014): teal, so it reads as neither the org violet nor the personal blue. */
   --type-history: #6fbab6;
 }
 
