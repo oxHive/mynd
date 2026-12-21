@@ -103,10 +103,18 @@ fn token(s: String) -> Arc<RwLock<String>> {
     Arc::new(RwLock::new(s))
 }
 
-/// Opens a replica the way `src/db.rs` does.
+/// Opens a replica the way `src/db.rs` does, plus a callback that sends
+/// whatever `token` holds at the time of each request.
 async fn replica(path: &Path, url: &str, token: &Arc<RwLock<String>>) -> libsql::Database {
     let initial = token.read().unwrap().clone();
+    let t = token.clone();
     libsql::Builder::new_remote_replica(path, url.to_string(), initial)
+        // Overwrites the interceptor's x-authorization (libsql client.rs:197) on every request.
+        .http_request_callback(move |req| {
+            let bearer = format!("Bearer {}", t.read().unwrap());
+            req.headers_mut()
+                .insert("x-authorization", bearer.parse().unwrap());
+        })
         .build()
         .await
         .unwrap()
@@ -116,6 +124,11 @@ async fn within<T>(f: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(15), f)
         .await
         .expect("hung for 15 s: libsql retries instead of failing")
+}
+
+async fn count(conn: &libsql::Connection, sql: &str) -> i64 {
+    let mut rows = conn.query(sql, ()).await.unwrap();
+    rows.next().await.unwrap().unwrap().get(0).unwrap()
 }
 
 #[tokio::test]
@@ -143,4 +156,53 @@ async fn sqld_rejects_expired_jwt() {
         .await
         .expect_err("sqld must refuse an expired token, or the swap test proves nothing");
     eprintln!("expired token: {err:#}");
+}
+
+#[tokio::test]
+#[ignore = "needs podman and the ghcr.io/tursodatabase/libsql-server image"]
+async fn live_replica_takes_a_new_token_without_reopening() {
+    let key = key();
+    let sqld = Sqld::start(&b64(key.verifying_key().as_bytes())).await;
+    let dir = tempfile::tempdir().unwrap();
+    let expired = jwt(&key, "rw", now() - 3600);
+
+    // Built with the expired token: only the callback can make it work.
+    let tok = token(expired.clone());
+    let db = replica(&dir.path().join("org.db"), &sqld.url, &tok).await;
+    let conn = db.connect().unwrap();
+    assert!(within(db.sync()).await.is_err(), "expired token refused");
+
+    *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
+    within(db.sync()).await.expect("sync works after the swap");
+    within(conn.execute("CREATE TABLE t (v TEXT)", ()))
+        .await
+        .expect("forwarded write works after the swap");
+    within(conn.execute("INSERT INTO t VALUES ('a')", ()))
+        .await
+        .unwrap();
+
+    *tok.write().unwrap() = expired.clone();
+    assert!(
+        within(db.sync()).await.is_err(),
+        "sqld checks the token on every sync, not once per session"
+    );
+    let err = within(conn.execute("INSERT INTO t VALUES ('b')", ()))
+        .await
+        .expect_err("and on every forwarded write");
+    eprintln!("expired token, write: {err:#}");
+
+    *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
+    within(conn.execute("INSERT INTO t VALUES ('c')", ()))
+        .await
+        .expect("same Connection recovers");
+    within(db.sync()).await.expect("same Database recovers");
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM t").await, 2);
+
+    // wardn#29's premise for #228: an "ro" token syncs but cannot write.
+    *tok.write().unwrap() = jwt(&key, "ro", now() + 3600);
+    within(db.sync()).await.expect("ro token syncs");
+    let err = within(conn.execute("INSERT INTO t VALUES ('d')", ()))
+        .await
+        .expect_err("ro token cannot write");
+    eprintln!("ro token, write: {err:#}");
 }
