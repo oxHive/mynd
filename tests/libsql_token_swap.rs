@@ -1,6 +1,6 @@
 //! Can libsql's embedded replica take a new auth token without reopening
 //! `org.db`? (oxHive/mynd#226). Runs against a real sqld in podman:
-//! `cargo test --test libsql_token_swap -- --ignored --nocapture`
+//! `cargo test --test libsql_token_swap -- --ignored`
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
 use std::future::Future;
@@ -162,10 +162,20 @@ async fn sqld_rejects_expired_jwt() {
         &token(jwt(&key, "rw", now() - 3600)),
     )
     .await;
-    let err = within(stale.sync())
+    // sync() reports any client error, sqld down included, as a handshake timeout
+    // (libsql-0.10.0 src/replication/mod.rs:193): only a forwarded write names the refusal.
+    within(stale.sync())
         .await
-        .expect_err("sqld must refuse an expired token, or the swap test proves nothing");
-    eprintln!("expired token: {err:#}");
+        .expect_err("an expired token does not sync");
+    let err = within(
+        stale
+            .connect()
+            .unwrap()
+            .execute("CREATE TABLE t (v TEXT)", ()),
+    )
+    .await
+    .expect_err("sqld must refuse an expired token, or the swap test proves nothing");
+    assert!(err.to_string().contains("JWT has expired"), "{err:#}");
 }
 
 #[tokio::test]
@@ -199,7 +209,7 @@ async fn live_replica_takes_a_new_token_without_reopening() {
     let err = within(conn.execute("INSERT INTO t VALUES ('b')", ()))
         .await
         .expect_err("and on every forwarded write");
-    eprintln!("expired token, write: {err:#}");
+    assert!(err.to_string().contains("JWT has expired"), "{err:#}");
 
     *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
     within(conn.execute("INSERT INTO t VALUES ('c')", ()))
@@ -214,7 +224,7 @@ async fn live_replica_takes_a_new_token_without_reopening() {
     let err = within(conn.execute("INSERT INTO t VALUES ('d')", ()))
         .await
         .expect_err("ro token cannot write");
-    eprintln!("ro token, write: {err:#}");
+    assert!(err.to_string().contains("PermissionDenied"), "{err:#}");
 }
 
 #[tokio::test]
@@ -274,7 +284,7 @@ async fn reopened_replica_with_expired_token() {
     ))
     .await
     .expect_err("migrations need a valid token at startup");
-    eprintln!("expired token, migrations: {err:#}");
+    assert!(err.to_string().contains("JWT has expired"), "{err:#}");
 
     *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
     within(db.sync())
