@@ -96,15 +96,20 @@ pub async fn open_database(sync: &SyncSettings, path: &str) -> Result<libsql::Da
             .build()
             .await
             .context("failed to open local database")?;
+        // WAL is stored in the file, so once per open is enough; a replica's parser refuses it (#236).
+        db.connect()?
+            .execute_batch("PRAGMA journal_mode=WAL;")
+            .await
+            .context("failed to set WAL mode")?;
         Ok(db)
     }
 }
 
-/// Set WAL mode and enable foreign-key enforcement on a connection.
+/// Enable foreign-key enforcement on a connection. `open_database` sets WAL.
 /// Must be called on every connection obtained from `database.connect()`.
+/// On a replica libsql forwards this to the primary, which enforces foreign keys anyway.
 pub async fn init_connection(conn: &libsql::Connection) -> Result<()> {
-    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-        .await?;
+    conn.execute_batch("PRAGMA foreign_keys=ON;").await?;
     Ok(())
 }
 
@@ -327,6 +332,36 @@ mod tests {
         let result = open_database(&sync, path.to_str().unwrap()).await;
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("remote_url"));
+    }
+
+    #[tokio::test]
+    async fn local_database_gets_wal_and_foreign_keys() {
+        async fn pragma(conn: &libsql::Connection, sql: &str) -> libsql::Value {
+            let mut rows = conn.query(sql, ()).await.unwrap();
+            rows.next().await.unwrap().unwrap().get_value(0).unwrap()
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let db = open_database(&SyncSettings::default(), path.to_str().unwrap())
+            .await
+            .unwrap();
+        // A separate open of the file sees WAL: the mode lives in the file, not the connection.
+        let other = Builder::new_local(&path)
+            .build()
+            .await
+            .unwrap()
+            .connect()
+            .unwrap();
+        assert_eq!(
+            pragma(&other, "PRAGMA journal_mode").await,
+            libsql::Value::Text("wal".into())
+        );
+        let conn = db.connect().unwrap();
+        run_migrations(&conn).await.unwrap();
+        assert_eq!(
+            pragma(&conn, "PRAGMA foreign_keys").await,
+            libsql::Value::Integer(1)
+        );
     }
 
     #[tokio::test]
