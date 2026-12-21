@@ -164,6 +164,12 @@ describe('AppSidebar org identity (MYND-014)', () => {
     expect(w.get('[data-testid="org-sync-dot"]').classes()).toContain('bg-ok-dot')
   })
 
+  it('the org ok dot has the same halo as the Connected dot (MYND-014 dot--ok)', () => {
+    useUiStore().orgInfo = connected()
+    const dot = mount(AppSidebar).get('[data-testid="org-sync-dot"]')
+    expect(dot.classes()).toContain('shadow-[0_0_0_3px_rgba(95,184,122,0.18)]')
+  })
+
   it('sync disabled has no ok dot', () => {
     useUiStore().orgInfo = { ...connected(), enabled: false }
     const w = mount(AppSidebar)

@@ -76,7 +76,8 @@ const orgSyncStatusText = computed(() => {
 const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.last_synced_at))
 const orgSyncDot = computed(() => {
   if (!orgActive(ui.orgInfo)) return null
-  return orgSyncWarn.value ? 'bg-gold-dark' : 'bg-ok-dot'
+  // The ok dot carries the same halo as the Connected dot (design: dot--ok).
+  return orgSyncWarn.value ? 'bg-gold-dark' : 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]'
 })
 
 const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
