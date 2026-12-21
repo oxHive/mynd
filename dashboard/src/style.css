@@ -97,6 +97,7 @@
   --color-side-border-strong: var(--color-inverse-outline-strong); /* 3.3:1 on side, for selected states */
   --color-side-fg: var(--color-inverse-on-surface-strong);
   --color-side-muted: var(--color-inverse-on-surface);
+  --color-side-org: #a796c9; /* MYND-014 org avatar; dark initials 7.2:1 */
   --color-ok-dot: var(--color-inverse-success);
   --color-err-dot: var(--color-inverse-error);
 

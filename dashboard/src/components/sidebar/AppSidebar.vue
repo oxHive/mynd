@@ -6,6 +6,8 @@ import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
 import { useUpdateStore } from '../../stores/update.js'
 import ThemeSwitcher from './ThemeSwitcher.vue'
+import OrgIdentity from './OrgIdentity.vue'
+import { orgActive } from '../../lib/org.js'
 import logoUrl from '../../assets/oxhive-logo-white.png'
 import { BASE } from '../../api/client.js'
 
@@ -65,12 +67,17 @@ const syncWarn = computed(() =>
   ui.serverStatus === 'sync_failed' || (!!ui.syncInfo?.enabled && isStale(ui.syncInfo.last_synced_at))
 )
 
+// MYND-014: "Org synced {time}" with a green dot while the org is active.
 const orgSyncStatusText = computed(() => {
   if (!ui.orgInfo?.configured) return null
-  if (!ui.orgInfo.enabled) return 'sync disabled'
-  return syncedLabel(ui.orgInfo.last_synced_at)
+  if (!ui.orgInfo.enabled) return 'Org sync disabled'
+  return `Org ${syncedLabel(ui.orgInfo.last_synced_at)}`
 })
 const orgSyncWarn = computed(() => !!ui.orgInfo?.enabled && isStale(ui.orgInfo.last_synced_at))
+const orgSyncDot = computed(() => {
+  if (!orgActive(ui.orgInfo)) return null
+  return orgSyncWarn.value ? 'bg-gold-dark' : 'bg-ok-dot'
+})
 
 const conflictCount = computed(() => ui.syncInfo?.conflict_count ?? 0)
 
@@ -104,6 +111,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
       </div>
       <span class="ml-auto rounded-full border border-side-border bg-side-hover px-2 py-1 font-headline text-micro font-medium leading-none tabular-nums text-side-muted rail:hidden">v{{ ui.serverInfo?.version || '—' }}</span>
     </div>
+    <OrgIdentity />
 
     <!-- Nav -->
     <nav class="flex flex-col gap-0.5 px-3 py-2 rail:px-2.5">
@@ -158,7 +166,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
         <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
       </div>
       <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" class="ml-[15px] mt-1 font-headline text-caption rail:hidden" :class="orgSyncWarn ? 'text-gold-dark' : 'text-side-muted'">org · {{ orgSyncStatusText }}</div>
+      <div v-if="orgSyncStatusText" data-testid="org-sync-line" class="mt-1.5 flex items-center gap-2 font-headline text-caption rail:hidden" :class="[orgSyncWarn ? 'text-gold-dark' : 'text-side-muted', orgSyncDot ? '' : 'ml-[15px]']"><span v-if="orgSyncDot" data-testid="org-sync-dot" class="h-[7px] w-[7px] shrink-0 rounded-full" :class="orgSyncDot"></span>{{ orgSyncStatusText }}</div>
 
       <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border rail:hidden">
         <button
