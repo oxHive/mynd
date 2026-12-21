@@ -184,14 +184,14 @@ function openMemory(id) {
 .sw { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; display: inline-block; }
 .sw--preference { background: var(--hm-personal); }
 .sw--project { background: var(--hm-workspace); }
-.sw--history { background: var(--hm-accent); }
+.sw--history { background: var(--type-history); }
 
 .sbrlist { display: flex; flex-direction: column; gap: 7px; }
 
 .compbar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: var(--hm-bg-overlay); }
 .compbar__seg--preference { background: var(--hm-personal); }
 .compbar__seg--project { background: var(--hm-workspace); }
-.compbar__seg--history { background: var(--hm-accent); }
+.compbar__seg--history { background: var(--type-history); }
 .complist { display: flex; flex-direction: column; gap: 6px; margin: 13px 0 16px; }
 .comprow { display: grid; grid-template-columns: 9px 1fr auto 30px; align-items: center; gap: 9px; font-size: var(--fs-caption); }
 .comprow__k { color: var(--hm-text-secondary); }

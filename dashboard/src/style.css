@@ -138,6 +138,8 @@
   /* Org layer (MYND-014): 4.9:1 on --org-soft, 6.0:1 for white text on it. */
   --org: #6b5a8e;
   --org-soft: #ebe6f3;
+  /* MYND-014: history moved off violet to teal */
+  --type-history: #2f7a78;
 }
 
 :root[data-theme="dark"] {
@@ -171,6 +173,8 @@
 
   --org: #a796c9;
   --org-soft: #2a2438;
+  /* MYND-014: history moved off violet to teal */
+  --type-history: #6fbab6;
 }
 
 /* Derived tints, declared on both so they follow the theme. */
