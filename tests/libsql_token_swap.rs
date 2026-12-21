@@ -46,7 +46,10 @@ impl Sqld {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        let logs = Command::new("podman").args(["logs", &sqld.id]).output().unwrap();
+        let logs = Command::new("podman")
+            .args(["logs", &sqld.id])
+            .output()
+            .unwrap();
         panic!(
             "sqld did not answer on {} within 30 s:\n{}{}",
             sqld.url,
@@ -84,7 +87,10 @@ fn b64(bytes: &[u8]) -> String {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 
 /// A token shaped like Wardn's (oxHive/wardn#29): `{"a": "ro" | "rw", "exp": ...}`.
@@ -205,4 +211,58 @@ async fn live_replica_takes_a_new_token_without_reopening() {
         .await
         .expect_err("ro token cannot write");
     eprintln!("ro token, write: {err:#}");
+}
+
+#[tokio::test]
+#[ignore = "needs podman and the ghcr.io/tursodatabase/libsql-server image"]
+async fn reopened_replica_with_expired_token() {
+    let key = key();
+    let sqld = Sqld::start(&b64(key.verifying_key().as_bytes())).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("org.db");
+    {
+        let tok = token(jwt(&key, "rw", now() + 3600));
+        let db = replica(&path, &sqld.url, &tok).await;
+        let conn = db.connect().unwrap();
+        // Observed, not hoped for: run_migrations fails on any replica, even with a
+        // valid token. init_connection's `PRAGMA journal_mode=WAL` is refused by
+        // libsql's replica parser (libsql-0.10.0 src/parser.rs:155,173) before
+        // any network call, so open_store (src/main.rs:99) cannot open org.db.
+        let err = within(oxmynd::db::run_migrations(&conn))
+            .await
+            .expect_err("run_migrations on a replica");
+        assert!(err.to_string().contains("unsupported statement"), "{err:#}");
+        within(conn.execute("CREATE TABLE t (v TEXT)", ()))
+            .await
+            .unwrap();
+        within(conn.execute("INSERT INTO t VALUES ('a')", ()))
+            .await
+            .unwrap();
+        within(db.sync()).await.unwrap();
+    } // shutdown
+
+    // Restart while Wardn is unreachable: only an expired token is left.
+    let tok = token(jwt(&key, "rw", now() - 3600));
+    let db = replica(&path, &sqld.url, &tok).await; // build needs no network
+    let conn = db.connect().unwrap();
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) FROM t").await,
+        1,
+        "last synced rows stay readable"
+    );
+    // run_migrations' next statements (src/db.rs:106,163), without the refused
+    // PRAGMA: both are writes the replica forwards, so a stale token fails them
+    // even once journal_mode is fixed.
+    let err = within(conn.execute_batch(
+        "PRAGMA foreign_keys=ON; \
+         CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);",
+    ))
+    .await
+    .expect_err("migrations need a valid token at startup");
+    eprintln!("expired token, migrations: {err:#}");
+
+    *tok.write().unwrap() = jwt(&key, "rw", now() + 3600);
+    within(db.sync())
+        .await
+        .expect("a reopened replica recovers once a fresh token arrives");
 }
