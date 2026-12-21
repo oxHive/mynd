@@ -55,7 +55,7 @@ describe('AppSidebar org status row', () => {
     const ui = useUiStore()
     ui.orgInfo = { configured: true, enabled: true, last_synced_at: null, conflict_count: 0 }
     const wrapper = mount(AppSidebar)
-    expect(wrapper.text()).toContain('org')
+    expect(wrapper.text()).toContain('Org')
   })
 
   it('does not show an org status row when org is not configured', () => {
@@ -116,5 +116,82 @@ describe('AppSidebar connection title (MYND-010)', () => {
     expect(title()).toBe('Connected to localhost:3456')
     ui.serverStatus = 'unreachable'
     expect(title()).toBe('Disconnected from localhost:3456')
+  })
+})
+
+describe('AppSidebar org identity (MYND-014)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useUiStore().serverStatus = 'running'
+  })
+  const connected = () => ({
+    configured: true, enabled: true, last_synced_at: Math.floor(Date.now() / 1000), conflict_count: 0,
+    name: 'Northwind Labs', account: 'alex@northwind.dev', wardn: { connected: true },
+  })
+
+  it('shows initials, name and account, labelled for screen readers', () => {
+    useUiStore().orgInfo = connected()
+    const row = mount(AppSidebar).get('[data-testid="org-identity"]')
+    expect(row.text()).toContain('NL')
+    expect(row.text()).toContain('Northwind Labs')
+    expect(row.text()).toContain('alex@northwind.dev')
+    expect(row.attributes('title')).toBe('Northwind Labs, signed in with Wardn as alex@northwind.dev')
+    expect(row.get('.sr-only').text()).toBe('Northwind Labs, signed in with Wardn as alex@northwind.dev')
+    expect(row.element.tagName).toBe('DIV') // not interactive
+  })
+
+  it('no identity row on an older server', () => {
+    useUiStore().orgInfo = { configured: true, enabled: true, last_synced_at: null, conflict_count: 0 }
+    const w = mount(AppSidebar)
+    expect(w.find('[data-testid="org-identity"]').exists()).toBe(false)
+    expect(w.get('[data-testid="org-sync-line"]').text()).toBe('Org not yet synced')
+    expect(w.find('[data-testid="org-sync-dot"]').exists()).toBe(false) // nothing synced yet, so no green
+  })
+
+  it('no identity row while Wardn is disconnected (left to MYND-015)', () => {
+    useUiStore().orgInfo = { ...connected(), wardn: { connected: false } }
+    expect(mount(AppSidebar).find('[data-testid="org-identity"]').exists()).toBe(false)
+  })
+
+  it('long names truncate', () => {
+    useUiStore().orgInfo = connected()
+    const row = mount(AppSidebar).get('[data-testid="org-identity"]')
+    const texts = row.findAll('[aria-hidden="true"] span')
+    expect(texts.length).toBe(2)
+    expect(texts.every(s => s.classes().includes('truncate'))).toBe(true)
+  })
+
+  it('says Org synced with a green dot when active', () => {
+    useUiStore().orgInfo = connected()
+    const w = mount(AppSidebar)
+    expect(w.get('[data-testid="org-sync-line"]').text()).toBe('Org synced just now')
+    expect(w.get('[data-testid="org-sync-dot"]').classes()).toContain('bg-ok-dot')
+  })
+
+  it('the org ok dot has the same halo as the Connected dot (MYND-014 dot--ok)', () => {
+    useUiStore().orgInfo = connected()
+    const dot = mount(AppSidebar).get('[data-testid="org-sync-dot"]')
+    expect(dot.classes()).toContain('shadow-[0_0_0_3px_rgba(95,184,122,0.18)]')
+  })
+
+  it('no ok dot while the server is unreachable', () => {
+    useUiStore().orgInfo = connected()
+    useUiStore().serverStatus = 'unreachable'
+    expect(mount(AppSidebar).find('[data-testid="org-sync-dot"]').exists()).toBe(false)
+  })
+
+  it('sync disabled has no ok dot', () => {
+    useUiStore().orgInfo = { ...connected(), enabled: false }
+    const w = mount(AppSidebar)
+    expect(w.get('[data-testid="org-sync-line"]').text()).toBe('Org sync disabled')
+    expect(w.find('[data-testid="org-sync-dot"]').exists()).toBe(false)
+  })
+
+  it('stale org sync warns', () => {
+    useUiStore().orgInfo = { ...connected(), last_synced_at: Math.floor(Date.now() / 1000) - 3600 }
+    const w = mount(AppSidebar)
+    expect(w.get('[data-testid="org-sync-line"]').classes()).toContain('text-gold-dark')
+    expect(w.get('[data-testid="org-sync-dot"]').classes()).not.toContain('bg-ok-dot')
+    expect(w.find('[data-testid="org-identity"]').exists()).toBe(true)
   })
 })

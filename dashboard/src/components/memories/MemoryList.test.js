@@ -46,4 +46,16 @@ describe('MemoryList', () => {
     })
     expect(wrapper.find('input').attributes('aria-label')).toBe('Search memories')
   })
+
+  it('resets the Org filter to All when the org layer goes away (MYND-014)', async () => {
+    setActivePinia(createPinia())
+    useUiStore().orgInfo = { configured: true }
+    const w = mount(MemoryList, {
+      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
+    })
+    useMemoriesStore().layerFilter = 'org'
+    useUiStore().orgInfo = null
+    await w.vm.$nextTick()
+    expect(useMemoriesStore().layerFilter).toBe('all')
+  })
 })

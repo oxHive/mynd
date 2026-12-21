@@ -62,4 +62,14 @@ describe('GraphToolbar', () => {
     await input.trigger('keyup.enter')
     expect(graph.selectedNodeId).toBe('p2')
   })
+
+  it('resets the Org filter to All when the org layer goes away (MYND-014)', async () => {
+    setActivePinia(createPinia())
+    useUiStore().orgInfo = { configured: true }
+    const w = mount(GraphToolbar, { global: { stubs: { TagFilter: true } } })
+    useGraphStore().layerFilter = 'org'
+    useUiStore().orgInfo = null
+    await w.vm.$nextTick()
+    expect(useGraphStore().layerFilter).toBe('all')
+  })
 })

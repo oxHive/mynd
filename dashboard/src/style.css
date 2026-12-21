@@ -97,6 +97,7 @@
   --color-side-border-strong: var(--color-inverse-outline-strong); /* 3.3:1 on side, for selected states */
   --color-side-fg: var(--color-inverse-on-surface-strong);
   --color-side-muted: var(--color-inverse-on-surface);
+  --color-side-org: #a796c9; /* MYND-014 org avatar; dark initials 7.2:1 */
   --color-ok-dot: var(--color-inverse-success);
   --color-err-dot: var(--color-inverse-error);
 
@@ -138,6 +139,8 @@
   /* Org layer (MYND-014): 4.9:1 on --org-soft, 6.0:1 for white text on it. */
   --org: #6b5a8e;
   --org-soft: #ebe6f3;
+  /* History memory type in charts (MYND-014): teal, so it reads as neither the org violet nor the personal blue. */
+  --type-history: #2f7a78;
 }
 
 :root[data-theme="dark"] {
@@ -171,6 +174,8 @@
 
   --org: #a796c9;
   --org-soft: #2a2438;
+  /* History memory type in charts (MYND-014): teal, so it reads as neither the org violet nor the personal blue. */
+  --type-history: #6fbab6;
 }
 
 /* Derived tints, declared on both so they follow the theme. */

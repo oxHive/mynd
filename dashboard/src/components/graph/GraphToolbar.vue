@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useAuditStore } from '../../stores/audit.js'
@@ -23,6 +23,10 @@ const ALL_LAYER_FILTERS = [
 const LAYER_FILTERS = computed(() =>
   ui.orgInfo?.configured ? ALL_LAYER_FILTERS : ALL_LAYER_FILTERS.filter(f => f.value !== 'org')
 )
+// Leaving org mode with the Org filter selected resets it to All (MYND-014).
+watch(LAYER_FILTERS, fs => {
+  if (!fs.some(f => f.value === graph.layerFilter)) graph.layerFilter = 'all'
+}, { immediate: true })
 
 function jumpToMatch() {
   const q = graph.searchQuery.trim().toLowerCase()
