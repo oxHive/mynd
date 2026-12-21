@@ -1,3 +1,9 @@
+<script setup>
+import { useUiStore } from '../../stores/ui.js'
+
+const ui = useUiStore()
+</script>
+
 <template>
   <div class="flex items-center gap-5 px-4 shrink-0 font-mono"
     style="height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
@@ -6,6 +12,9 @@
     </span>
     <span class="flex items-center gap-1.5">
       <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-workspace)"></span>workspace
+    </span>
+    <span v-if="ui.orgInfo?.configured" class="flex items-center gap-1.5">
+      <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-org)"></span>org
     </span>
     <span class="flex items-center gap-1.5">
       <span class="inline-block w-5 h-0 border-t-2 border-dashed" style="border-color:var(--hm-warning)"></span>pending
