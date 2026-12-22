@@ -2119,7 +2119,7 @@ fn parses_update_as_check_only_and_upgrade_with_yes_flag() {
 // at a throwaway temp db and an empty temp config dir so a test run never
 // touches the host's real HiveMind data.
 
-/// Isolates `HIVEMIND_DB_PATH` and `XDG_CONFIG_HOME` for the duration of
+/// Isolates `MYND_DB_PATH` and `XDG_CONFIG_HOME` for the duration of
 /// `f`, so `common::open_store`/`open_org_store` resolve to a fresh temp
 /// database and default (no-file) config instead of the host's real ones.
 fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
@@ -2129,7 +2129,7 @@ fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
     let db_path = db_dir.path().join("test.db");
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::set_var("HIVEMIND_DB_PATH", &db_path);
+        std::env::set_var("MYND_DB_PATH", &db_path);
         std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
         // Keep `mynd status`'s version check off the real GitHub API.
         std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
@@ -2137,7 +2137,7 @@ fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
     let result = f();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::remove_var("HIVEMIND_DB_PATH");
+        std::env::remove_var("MYND_DB_PATH");
         std::env::remove_var("XDG_CONFIG_HOME");
         std::env::remove_var("MYND_UPDATE_CHECK_URL");
     }
@@ -2162,7 +2162,7 @@ fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce(
     .unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::set_var("HIVEMIND_DB_PATH", &db_path);
+        std::env::set_var("MYND_DB_PATH", &db_path);
         std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
         // Keep `mynd status`'s version check off the real GitHub API.
         std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
@@ -2170,7 +2170,7 @@ fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce(
     let result = f();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::remove_var("HIVEMIND_DB_PATH");
+        std::env::remove_var("MYND_DB_PATH");
         std::env::remove_var("XDG_CONFIG_HOME");
         std::env::remove_var("MYND_UPDATE_CHECK_URL");
     }
@@ -3302,7 +3302,7 @@ fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
     .unwrap();
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::set_var("HIVEMIND_DB_PATH", &db_path);
+        std::env::set_var("MYND_DB_PATH", &db_path);
         std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
         // Keep `mynd status`'s version check off the real GitHub API.
         std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
@@ -3312,7 +3312,7 @@ fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
     let result = cmd_status(true);
     // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
     unsafe {
-        std::env::remove_var("HIVEMIND_DB_PATH");
+        std::env::remove_var("MYND_DB_PATH");
         std::env::remove_var("XDG_CONFIG_HOME");
         std::env::remove_var("MYND_UPDATE_CHECK_URL");
     }
