@@ -8,7 +8,7 @@ lab-up:
 lab-restart:
   lab/lab.sh restart
 
-# Check that hive and org sync work and pi is empty. Stores one org memory
+# Check that hive and org sync work and pi is empty. Stores two memories on laptop
 lab-check:
   lab/lab.sh check
 

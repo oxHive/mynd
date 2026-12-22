@@ -34,6 +34,8 @@ wait_ready() {
     wait_for 60 curl -fsS --fail-early "http://127.0.0.1:$port/api/v1/status" "http://127.0.0.1:$((port + 3))/" \
       || { logs; die "${d%:*} did not start within 60 s"; }
   done
+  wait_for 60 curl -fsS http://127.0.0.1:7788/healthz \
+    || { podman logs --tail 30 mynd-lab-wardn >&2 || true; die "wardn did not start within 60 s"; }
 }
 
 build_mynd() {
@@ -121,19 +123,43 @@ pair() {
 }
 
 restart() {
-  podman container exists mynd-lab-laptop || die "no lab is running: use lab-up"
+  local mounted
+  podman container exists mynd-lab-laptop || die "there is no lab: use lab-up"
+  # The containers keep the binary path they were created with.
+  mounted=$(podman inspect mynd-lab-laptop \
+    -f '{{range .Mounts}}{{if eq .Destination "/usr/local/bin/mynd"}}{{.Source}}{{end}}{{end}}')
+  [ "$mounted" = "$PWD/target/debug/mynd" ] \
+    || die "the lab runs $mounted, not this checkout's build: restart from there, or use lab-up here"
   build_mynd
+  podman start mynd-lab-sqld mynd-lab-wardn
   podman restart mynd-lab-laptop mynd-lab-desktop mynd-lab-pi
   wait_ready
 }
 
+leftovers() {
+  podman ps -a --filter name=^mynd-lab- --format '{{.Names}}'
+  podman volume ls -q --filter name=^mynd-lab_
+}
+
 down() {
-  # podman-compose prints an error for everything that isn't there.
-  [ -z "$(podman ps -aq --filter name=^mynd-lab-)$(podman volume ls -q --filter name=^mynd-lab_)" ] \
-    || compose down -v
+  local left
+  # podman-compose prints an error for everything that isn't there, and
+  # succeeds even when it couldn't remove something.
+  [ -n "$(leftovers)" ] || return 0
+  compose down -v
+  left=$(leftovers)
+  [ -z "$left" ] || die "could not remove: $left"
 }
 
 hive_ids() { memories "$1" | jq -r '.memories[] | select(.layer != "org") | .id' | sort; }
+
+# Stores a memory on laptop: title, layer.
+store() {
+  curl -fsS -o /dev/null -H 'content-type: application/json' \
+    -d "{\"title\":\"$1\",\"content\":\"Written by lab-check.\",\"tags\":[],\"layer\":\"$2\"}" \
+    http://127.0.0.1:4456/api/v1/memories \
+    || { logs; die "check failed: laptop refused a memory in layer $2"; }
+}
 
 hive_synced() {
   local laptop desktop
@@ -147,15 +173,14 @@ org_synced() {
 
 check() {
   local title count
+  title="lab-check $(date +%s)-$$"
+  # A new one each time: devices that synced earlier still hold the same ids.
+  store "$title" workspace
   wait_for 90 hive_synced \
     || { logs; die "check failed: laptop and desktop don't hold the same memories after 90 s"; }
   count=$(memories 4656 | jq .count) || { logs; die "check failed: pi does not answer"; }
   [ "$count" = 0 ] || die "check failed: pi should be empty but has $count memories"
-  title="lab-check $(date +%s)-$$"
-  curl -fsS -o /dev/null -H 'content-type: application/json' \
-    -d "{\"title\":\"$title\",\"content\":\"Written by lab-check.\",\"tags\":[],\"layer\":\"org\"}" \
-    http://127.0.0.1:4456/api/v1/memories \
-    || { logs; die "check failed: laptop refused an org memory"; }
+  store "$title" org
   wait_for 60 org_synced "$title" \
     || { logs; die "check failed: an org memory from laptop did not reach desktop within 60 s"; }
   echo "lab-check passed: hive and org sync work, pi is empty"

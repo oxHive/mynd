@@ -12,9 +12,10 @@ Suggest storing any new architectural decisions made during this session.
 After changing Hive, sync, org, storage, server or dashboard code, and once the
 unit tests pass, test the change there before calling it done:
 
-- If a lab is running (`podman ps --filter name=mynd-lab`), use `just lab-restart`:
-  it loads your build and keeps the data. `just lab-up` wipes the lab, so ask
-  first unless you started it. If none is running, use `just lab-up`.
+- If there is a lab, even a stopped one (`podman ps -a --filter name=mynd-lab`),
+  use `just lab-restart`: it loads your build and keeps the data. It refuses if
+  the lab was started from another checkout. `just lab-up` wipes the lab, so ask
+  first unless you started it. If there is none, use `just lab-up`.
 - Run `just lab-check`, then exercise the change itself: REST and MCP (`/mcp`) on
   ports 4456 (laptop), 4556 (desktop) and 4656 (pi), dashboards on 4459, 4559 and
   4659, the CLI through `podman exec mynd-lab-laptop mynd ...`.
