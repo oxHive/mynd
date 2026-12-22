@@ -65,8 +65,9 @@ pub fn relocate_legacy_db_file(legacy_db: &Path, new_dir: &Path) -> Result<Outco
 /// access. Prints a line to stderr for each directory actually moved; failures
 /// are reported and swallowed so a migration hiccup never blocks startup.
 pub fn run_startup_migration() {
-    // Data dir: skipped entirely when the DB path is pinned by env.
-    if crate::db::db_path_override().is_none() {
+    // Data dir: skipped entirely when the DB path is pinned by env. The old name
+    // counts too: the pinned file may live in the directory this would move.
+    if crate::db::db_path_override().is_none() && std::env::var_os("HIVEMIND_DB_PATH").is_none() {
         let new_data = crate::db::xdg_data_dir();
         match relocate_dir(&crate::db::legacy_xdg_data_dir(), &new_data) {
             Ok(Outcome::Migrated) => {
@@ -212,5 +213,38 @@ mod tests {
         assert_eq!(outcome, Outcome::AlreadyPresent);
         assert!(legacy_db.exists());
         assert!(!new_dir.join("memories.db").exists());
+    }
+
+    #[test]
+    fn startup_migration_leaves_a_database_pinned_by_the_old_env_var() {
+        let _lock = crate::test_env_lock::lock_env();
+        let tmp = tempfile::tempdir().unwrap();
+        let vars = ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "MYND_DB_PATH"];
+        let saved = vars.map(|v| (v, std::env::var_os(v)));
+        let pinned = tmp.path().join("data/hivemind/work.db");
+        fs::create_dir_all(pinned.parent().unwrap()).unwrap();
+        fs::write(&pinned, "memories").unwrap();
+        unsafe {
+            std::env::set_var("HOME", tmp.path());
+            std::env::set_var("XDG_DATA_HOME", tmp.path().join("data"));
+            std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config"));
+            std::env::remove_var("MYND_DB_PATH");
+            std::env::set_var("HIVEMIND_DB_PATH", &pinned);
+        }
+
+        run_startup_migration();
+        let kept = pinned.exists();
+        unsafe { std::env::remove_var("HIVEMIND_DB_PATH") };
+        run_startup_migration();
+        let moved = tmp.path().join("data/mynd/work.db").exists();
+
+        for (name, value) in saved {
+            match value {
+                Some(v) => unsafe { std::env::set_var(name, v) },
+                None => unsafe { std::env::remove_var(name) },
+            }
+        }
+        assert!(kept, "the pinned database was moved");
+        assert!(moved, "without the variable the directory should move");
     }
 }

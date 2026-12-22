@@ -44,7 +44,15 @@ pub fn matrix_pidfile_path() -> std::path::PathBuf {
 
 /// `MYND_DB_PATH` pins the database path, checked before the default location.
 pub fn db_path_override() -> Option<String> {
-    std::env::var("MYND_DB_PATH").ok()
+    let path = std::env::var("MYND_DB_PATH").ok();
+    // Ignoring the old name opens a different database, which looks like lost memories.
+    if path.is_none() && std::env::var_os("HIVEMIND_DB_PATH").is_some() {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!("mynd: HIVEMIND_DB_PATH is no longer read; set MYND_DB_PATH instead");
+        });
+    }
+    path
 }
 
 /// PID file written by `mynd discord run` while its daemon is running:
