@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import AppSidebar from './AppSidebar.vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useThemeStore } from '../../stores/theme.js'
+import { useUpdateStore } from '../../stores/update.js'
 
 // jsdom has no matchMedia; the theme store reads it for the System option.
 window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
@@ -193,5 +194,31 @@ describe('AppSidebar org identity (MYND-014)', () => {
     expect(w.get('[data-testid="org-sync-line"]').classes()).toContain('text-gold-dark')
     expect(w.get('[data-testid="org-sync-dot"]').classes()).not.toContain('bg-ok-dot')
     expect(w.find('[data-testid="org-identity"]').exists()).toBe(true)
+  })
+})
+
+describe('AppSidebar update card (MYND-019)', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('is a tinted, bordered card whose pill reacts to the row, and opens the dialog', async () => {
+    const update = useUpdateStore()
+    update.available = true
+    update.latestVersion = '0.26.0'
+    const row = mount(AppSidebar).findAll('button').find(b => b.text().includes('Update available'))
+    expect(row.classes()).toEqual(expect.arrayContaining([
+      'group', 'border', 'text-side-fg', 'hover:text-white', 'hover:border-gold-dark',
+      'bg-[color-mix(in_srgb,var(--color-gold-dark)_18%,var(--color-side))]',
+      'hover:bg-[color-mix(in_srgb,var(--color-gold-dark)_26%,var(--color-side))]',
+      'border-[color-mix(in_srgb,var(--color-gold-dark)_60%,var(--color-side))]',
+    ]))
+    const pill = row.findAll('span').find(s => s.text() === 'v0.26.0')
+    expect(pill.classes()).toEqual(expect.arrayContaining([
+      'bg-gold-dark', 'transition-colors', 'duration-150',
+      'group-hover:bg-[color-mix(in_srgb,var(--color-gold-dark)_70%,#fff)]',
+      'group-focus-visible:bg-[color-mix(in_srgb,var(--color-gold-dark)_70%,#fff)]',
+    ]))
+    expect(pill.classes()).not.toContain('bg-gold')
+    await row.trigger('click')
+    expect(update.changelogOpen).toBe(true)
   })
 })
