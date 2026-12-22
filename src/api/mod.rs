@@ -215,6 +215,7 @@ pub fn router(
         )
         .route("/api/v1/session-logs", get(list_session_logs))
         .route("/api/v1/status", get(server_status))
+        .route("/api/v1/org/members", get(org::org_members))
         .route("/api/v1/events", get(sse_events))
         .route("/api/v1/update", get(get_update_state))
         .route("/api/v1/update/apply", post(apply_update))
@@ -463,6 +464,7 @@ mod feedback;
 pub mod guard;
 mod hive;
 mod memories;
+mod org;
 mod settings;
 mod status;
 #[cfg(test)]
