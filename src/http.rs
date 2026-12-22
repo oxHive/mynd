@@ -372,6 +372,19 @@ pub async fn run_up(
             events_tx.clone(),
         ));
     }
+    // Org identity for /status and the org members list (#227).
+    let mut wardn = None;
+    if let Some(org_sync) = &settings.org_sync
+        && let Some(url) = org_sync.wardn_url.clone()
+    {
+        let key = crate::wardn::load_key_bounded(&url).await;
+        let handle = crate::wardn::Wardn::new(url, key, crate::wardn::cache_path());
+        tokio::spawn(crate::wardn::run_refresh_loop(
+            handle.clone(),
+            org_sync.interval_seconds,
+        ));
+        wardn = Some(handle);
+    }
     let mcp_host = match settings.host.as_str() {
         "0.0.0.0" | "::" => "127.0.0.1",
         h => h,
@@ -478,6 +491,10 @@ pub async fn run_up(
         api::guard::GuardConfig::from_settings(settings),
         shutdown_rx.clone(),
     );
+    let app = match wardn {
+        Some(wardn) => app.layer(axum::Extension(wardn)),
+        None => app,
+    };
 
     if !matches!(settings.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
         tracing::warn!(

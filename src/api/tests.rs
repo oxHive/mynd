@@ -218,6 +218,7 @@ async fn test_router_with_org() -> (Router, TempDir, TempDir) {
             interval_seconds: 60,
             sync_on_store: true,
             sync_on_startup: true,
+            wardn_url: None,
         }),
         "http://127.0.0.1:3457",
         events,
@@ -3880,4 +3881,150 @@ async fn audit_session_requires_a_project() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+// --- #227: org identity and Wardn state on /status, and org members ---
+
+fn wardn_for(
+    fake: &crate::wardn::fake::FakeWardn,
+    dir: &TempDir,
+    key: Option<&str>,
+) -> crate::wardn::SharedWardn {
+    crate::wardn::Wardn::new(
+        fake.url.clone(),
+        key.map(String::from),
+        dir.path().join("wardn-cache.json"),
+    )
+}
+
+fn recent(t: &Value) -> bool {
+    t.as_i64()
+        .is_some_and(|t| (chrono::Utc::now().timestamp() - t).abs() <= 5)
+}
+
+#[tokio::test]
+async fn status_has_no_wardn_fields_without_wardn() {
+    let (app, _dir, _org_dir) = test_router_with_org().await;
+    let (status, json) = req(app, "GET", "/api/v1/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["org"]["configured"], true);
+    for k in ["id", "name", "account", "role", "wardn"] {
+        assert!(json["org"].get(k).is_none(), "{k} should be absent");
+    }
+}
+
+#[tokio::test]
+async fn status_reports_wardn_identity() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, Some(crate::wardn::fake::KEY));
+    assert!(wardn.refresh().await);
+    let (app, _dir, _org_dir) = test_router_with_org().await;
+    let (status, json) = req(app.layer(Extension(wardn)), "GET", "/api/v1/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let org = &json["org"];
+    assert_eq!(org["configured"], true);
+    assert_eq!(org["count"], 0);
+    assert_eq!(org["id"], "org_1");
+    assert_eq!(org["name"], "Northwind Labs");
+    assert_eq!(org["account"], "a@n.dev");
+    assert_eq!(org["role"], "writer");
+    assert_eq!(org["wardn"]["connected"], true);
+    assert_eq!(org["wardn"]["url"], fake.url.as_str());
+    assert!(!json.to_string().contains(crate::wardn::fake::KEY));
+}
+
+#[tokio::test]
+async fn status_reports_last_values_when_wardn_down() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, Some(crate::wardn::fake::KEY));
+    assert!(wardn.refresh().await);
+    fake.answer_me(503, "down");
+    assert!(!wardn.refresh().await);
+    let (app, _dir, _org_dir) = test_router_with_org().await;
+    let (_, json) = req(app.layer(Extension(wardn)), "GET", "/api/v1/status", None).await;
+    assert_eq!(json["org"]["name"], "Northwind Labs");
+    assert_eq!(json["org"]["wardn"]["connected"], false);
+}
+
+#[tokio::test]
+async fn status_without_org_store_ignores_wardn() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, Some(crate::wardn::fake::KEY));
+    assert!(wardn.refresh().await);
+    let (app, _dir) = test_router().await;
+    let (_, json) = req(app.layer(Extension(wardn)), "GET", "/api/v1/status", None).await;
+    assert_eq!(json["org"], json!({ "configured": false }));
+}
+
+#[tokio::test]
+async fn org_members_404_without_wardn() {
+    let (app, _dir) = test_router().await;
+    let (status, json) = req(app, "GET", "/api/v1/org/members", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(json["error"], "org is not connected to Wardn");
+}
+
+#[tokio::test]
+async fn org_members_lists_members() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, Some(crate::wardn::fake::KEY));
+    let (app, _dir) = test_router().await;
+    let (status, json) = req(
+        app.layer(Extension(wardn)),
+        "GET",
+        "/api/v1/org/members",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let members = json["members"].as_array().unwrap();
+    assert_eq!(members.len(), 3);
+    let roles: Vec<_> = members.iter().map(|m| m["role"].clone()).collect();
+    assert_eq!(roles, [json!("writer"), json!("admin"), json!("reader")]);
+    assert_eq!(members[1]["email"], "mira@n.dev");
+    assert_eq!(members[0]["joined_at"], 1797000000);
+    assert!(recent(&json["as_of"]));
+    assert!(!json.to_string().contains(crate::wardn::fake::KEY));
+}
+
+#[tokio::test]
+async fn org_members_serves_cache_when_wardn_down() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, Some(crate::wardn::fake::KEY));
+    assert!(wardn.refresh().await);
+    let (_, as_of) = wardn.members().await.unwrap();
+    fake.answer_me(503, "down");
+    let (app, _dir) = test_router().await;
+    let (status, json) = req(
+        app.layer(Extension(wardn)),
+        "GET",
+        "/api/v1/org/members",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["members"].as_array().unwrap().len(), 3);
+    assert_eq!(json["as_of"], as_of);
+}
+
+#[tokio::test]
+async fn org_members_503_when_never_fetched() {
+    let fake = crate::wardn::fake::FakeWardn::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let wardn = wardn_for(&fake, &dir, None);
+    let (app, _dir) = test_router().await;
+    let (status, json) = req(
+        app.layer(Extension(wardn)),
+        "GET",
+        "/api/v1/org/members",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json["error"], "Wardn has not answered yet");
 }

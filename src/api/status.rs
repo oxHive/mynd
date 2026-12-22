@@ -22,6 +22,7 @@ pub(super) async fn server_status(
     Extension(sync): Extension<SyncSettings>,
     Extension(org_sync): Extension<Option<SyncSettings>>,
     Extension(agent): Extension<crate::config::AgentSettings>,
+    wardn: Option<Extension<crate::wardn::SharedWardn>>,
 ) -> Result<Json<Value>, ApiError> {
     let count = store.count().await?;
     let last_synced_at = store
@@ -53,13 +54,17 @@ pub(super) async fn server_status(
                     0
                 }
             };
-            json!({
+            let mut org = json!({
                 "configured": true,
                 "enabled": org_sync.as_ref().is_some_and(|s| s.enabled),
                 "last_synced_at": org_last_synced_at,
                 "conflict_count": org_conflict_count,
                 "count": org_count,
-            })
+            });
+            if let (Some(Extension(wardn)), Some(fields)) = (&wardn, org.as_object_mut()) {
+                fields.extend(wardn.status_fields().await);
+            }
+            org
         }
         None => json!({ "configured": false }),
     };

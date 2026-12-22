@@ -122,6 +122,8 @@ struct RawSync {
     interval_seconds: Option<u64>,
     sync_on_store: Option<bool>,
     sync_on_startup: Option<bool>,
+    /// `[org_sync]` only; ignored under `[sync]`.
+    wardn_url: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -196,6 +198,8 @@ pub struct SyncSettings {
     pub interval_seconds: u64,
     pub sync_on_store: bool,
     pub sync_on_startup: bool,
+    /// The team's Wardn server (`[org_sync] wardn_url`); `None` under `[sync]`.
+    pub wardn_url: Option<String>,
 }
 
 impl Default for SyncSettings {
@@ -207,6 +211,7 @@ impl Default for SyncSettings {
             interval_seconds: 300,
             sync_on_store: true,
             sync_on_startup: true,
+            wardn_url: None,
         }
     }
 }
@@ -818,6 +823,7 @@ fn server_settings_from_raw(raw: RawGlobal) -> Result<ServerSettings> {
         interval_seconds: raw.sync.interval_seconds.unwrap_or(300),
         sync_on_store: raw.sync.sync_on_store.unwrap_or(true),
         sync_on_startup: raw.sync.sync_on_startup.unwrap_or(true),
+        wardn_url: None,
     };
     let org_sync = {
         let enabled = raw.org_sync.enabled.unwrap_or(false);
@@ -831,6 +837,11 @@ fn server_settings_from_raw(raw: RawGlobal) -> Result<ServerSettings> {
                 interval_seconds: raw.org_sync.interval_seconds.unwrap_or(300),
                 sync_on_store: raw.org_sync.sync_on_store.unwrap_or(true),
                 sync_on_startup: raw.org_sync.sync_on_startup.unwrap_or(true),
+                wardn_url: raw
+                    .org_sync
+                    .wardn_url
+                    .map(|u| u.trim().trim_end_matches('/').to_string())
+                    .filter(|u| !u.is_empty()),
             })
         } else {
             None
@@ -1268,6 +1279,40 @@ mod tests {
             "org-file",
             "a blank env var does not blank out the file value"
         );
+    }
+
+    #[test]
+    fn org_sync_reads_wardn_url() {
+        let _lock = crate::test_env_lock::lock_env();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(
+            &path,
+            "[sync]\nenabled = true\nremote_url = \"http://s\"\n\
+             [org_sync]\nenabled = true\nremote_url = \"http://o\"\n\
+             wardn_url = \"https://wardn.northwind.dev/\"\n",
+        )
+        .unwrap();
+        let settings = load_server_settings(&path).unwrap();
+        assert_eq!(
+            settings.org_sync.unwrap().wardn_url.as_deref(),
+            Some("https://wardn.northwind.dev")
+        );
+        assert_eq!(settings.sync.wardn_url, None);
+    }
+
+    #[test]
+    fn org_sync_blank_wardn_url_is_none() {
+        let _lock = crate::test_env_lock::lock_env();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(
+            &path,
+            "[org_sync]\nenabled = true\nremote_url = \"http://o\"\nwardn_url = \"   \"\n",
+        )
+        .unwrap();
+        let settings = load_server_settings(&path).unwrap();
+        assert_eq!(settings.org_sync.unwrap().wardn_url, None);
     }
 
     fn write(dir: &std::path::Path, name: &str, body: &str) {
