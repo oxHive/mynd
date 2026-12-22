@@ -24,3 +24,4 @@ pub mod tag_query;
 mod test_env_lock;
 pub mod tui;
 pub mod update;
+pub mod wardn;
