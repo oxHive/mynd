@@ -74,4 +74,9 @@ describe('buildBuckets follows the local calendar (MYND-012)', () => {
     expect(buckets.reduce((n, b) => n + b.count, 0)).toBe(2)
     expect(buckets.at(-1).cum).toBe(3)
   })
+
+  it.each(RANGES)('counts memories from a clock that runs ahead under today (range %s)', range => {
+    const { buckets } = buildBuckets(created(now + DAY, now + 3 * DAY), range, now)
+    expect(buckets.at(-1)).toMatchObject({ count: 2, cum: 2 })
+  })
 })

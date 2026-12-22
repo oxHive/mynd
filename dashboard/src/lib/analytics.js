@@ -30,7 +30,9 @@ function emptyLayerCounts() {
 // calendar month.
 export function buildBuckets(memories, rangeDays, now) {
   if (!memories.length) return { buckets: [], step: 1 }
-  const earliest = memories.reduce((a, m) => Math.min(a, m.created_at), Infinity)
+  // A synced device's clock can run ahead: count its memories today, so the total stays complete.
+  const times = memories.map((m) => Math.min(m.created_at, now))
+  const earliest = times.reduce((a, t) => Math.min(a, t), Infinity)
   const start = rangeDays ? now - rangeDays * DAY : earliest - DAY
   const first = new Date(start * 1000), today = new Date(now * 1000)
   // Local midnights by date, not by adding 86400 s: days are 23 or 25 hours at clock changes.
@@ -46,10 +48,10 @@ export function buildBuckets(memories, rangeDays, now) {
   for (let i = 0; i < n; i++) {
     const s = edge(i), e = edge(i + 1)
     let count = 0, cum = 0
-    for (const m of memories) {
-      if (m.created_at < e) cum++
+    for (const t of times) {
+      if (t < e) cum++
       // The first period can begin before the range does; count only what's in both.
-      if (m.created_at >= s && m.created_at < e && m.created_at > start) count++
+      if (t >= s && t < e && t > start) count++
     }
     buckets.push({ s, e, count, cum })
   }
