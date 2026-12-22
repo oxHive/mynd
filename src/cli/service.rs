@@ -5,8 +5,7 @@ use std::process::Command;
 
 // ── service management ────────────────────────────────────────────────────────
 // Unit / agent names carry the `mynd` name (launchd labels use reverse-DNS of
-// oxhive.dev). Older names are kept only so `install` / `uninstall` can tear
-// down units left behind by a previous build (see remove_legacy_units_* below).
+// oxhive.dev).
 //
 // Structured the same way as wardn's `service` module: each unit-level
 // operation is a pure function returning `Result<String>` — a hard error on
@@ -20,8 +19,6 @@ const CURRENT_UNIT: &str = "mynd";
 const CURRENT_MATRIX_UNIT: &str = "mynd-matrix";
 #[cfg(target_os = "linux")]
 const CURRENT_DISCORD_UNIT: &str = "mynd-discord";
-#[cfg(target_os = "linux")]
-const LEGACY_UNITS: [&str; 2] = ["hivemind", "hivemind-matrix"];
 
 pub fn cmd_service_install(
     dashboard: bool,
@@ -297,17 +294,6 @@ fn service_status_unit_linux(unit_name: &str) -> Result<String> {
     ))
 }
 
-/// Best-effort teardown of units written by a pre-rename (`hivemind`) build, so
-/// an upgraded machine does not end up with two competing services.
-#[cfg(target_os = "linux")]
-fn remove_legacy_units_linux() {
-    for unit in LEGACY_UNITS {
-        if systemd_unit_path(unit).exists() {
-            let _ = service_uninstall_unit_linux(unit);
-        }
-    }
-}
-
 /// Whether `loginctl enable-linger` ran, and how it went — mirrors wardn's
 /// `service::LingerOutcome`, kept the same shape across both products since
 /// the underlying systemd behavior (and the message a user reads) is
@@ -389,7 +375,6 @@ fn service_install_linux(
     discord: bool,
     enable_linger: bool,
 ) -> Result<String> {
-    remove_legacy_units_linux();
     let (args, desc): (&[&str], &str) = if dashboard {
         (&["up"], "Mynd server (API + dashboard)")
     } else {
@@ -482,7 +467,6 @@ fn service_install_linux(
 
 #[cfg(target_os = "linux")]
 fn service_uninstall_linux() -> Result<String> {
-    remove_legacy_units_linux();
     let messages = [
         service_uninstall_unit_linux(CURRENT_UNIT)?,
         service_uninstall_unit_linux(CURRENT_MATRIX_UNIT)?,
@@ -616,7 +600,7 @@ mod matrix_service_tests {
     }
 
     #[test]
-    fn unit_names_carry_the_mynd_name_and_legacy_names_are_the_hivemind_ones() {
+    fn unit_names_carry_the_mynd_name() {
         assert_eq!(CURRENT_UNIT, "mynd");
         assert_eq!(CURRENT_MATRIX_UNIT, "mynd-matrix");
         assert_eq!(CURRENT_DISCORD_UNIT, "mynd-discord");
@@ -625,7 +609,6 @@ mod matrix_service_tests {
             "unit path: {}",
             systemd_unit_path(CURRENT_UNIT).display()
         );
-        assert_eq!(LEGACY_UNITS, ["hivemind", "hivemind-matrix"]);
     }
 }
 
@@ -729,7 +712,7 @@ mod service_restart_tests {
         );
     }
 
-    // A legacy unit from an old build is not a mynd unit; `mynd service install` removes it.
+    // A unit from a pre-rename build is not a mynd unit.
     #[cfg(target_os = "linux")]
     #[test]
     fn nothing_installed_runs_nothing() {
@@ -843,17 +826,6 @@ const LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd";
 
 #[cfg(any(target_os = "macos", test))]
 const MATRIX_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-matrix";
-
-/// Labels written by older builds, torn down on install/uninstall so an
-/// upgraded machine does not keep an orphaned LaunchAgent loaded. Covers the
-/// pre-rename name and the earlier `com.oxhive.*` prefix.
-#[cfg(target_os = "macos")]
-const LEGACY_LAUNCH_AGENT_LABELS: [&str; 4] = [
-    "com.oxhive.hivemind",
-    "com.oxhive.hivemind-matrix",
-    "com.oxhive.mynd",
-    "com.oxhive.mynd-matrix",
-];
 
 #[cfg(any(target_os = "macos", test))]
 const DISCORD_LAUNCH_AGENT_LABEL: &str = "dev.oxhive.mynd-discord";
@@ -1004,17 +976,6 @@ fn service_status_unit_macos(label: &str) -> Result<String> {
     }
 }
 
-/// Best-effort teardown of LaunchAgents written by a pre-rename (`hivemind`)
-/// build, so an upgraded machine does not run two competing agents.
-#[cfg(target_os = "macos")]
-fn remove_legacy_units_macos() {
-    for label in LEGACY_LAUNCH_AGENT_LABELS {
-        if launch_agent_path(label).exists() {
-            let _ = service_uninstall_unit_macos(label);
-        }
-    }
-}
-
 #[cfg(target_os = "macos")]
 fn service_install_macos(
     dashboard: bool,
@@ -1022,7 +983,6 @@ fn service_install_macos(
     hive: bool,
     discord: bool,
 ) -> Result<String> {
-    remove_legacy_units_macos();
     let (args, desc): (&[&str], &str) = if dashboard {
         (&["up"], "Mynd server (API + dashboard)")
     } else {
@@ -1104,7 +1064,6 @@ fn service_install_macos(
 
 #[cfg(target_os = "macos")]
 fn service_uninstall_macos() -> Result<String> {
-    remove_legacy_units_macos();
     let messages = [
         service_uninstall_unit_macos(LAUNCH_AGENT_LABEL)?,
         service_uninstall_unit_macos(MATRIX_LAUNCH_AGENT_LABEL)?,
