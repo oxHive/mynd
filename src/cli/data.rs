@@ -57,6 +57,8 @@ struct ImportMemory {
     #[serde(default)]
     tags: Vec<String>,
     #[serde(default)]
+    created_at: Option<i64>,
+    #[serde(default)]
     token_count: Option<i64>,
     #[serde(default = "default_layer")]
     layer: String,
@@ -151,15 +153,18 @@ fn cmd_import(input: PathBuf) -> Result<()> {
         let mut mem_count = 0usize;
         for m in &body.memories {
             store
-                .restore(&crate::store::NewMemoryRow {
-                    id: &m.id,
-                    title: &m.title,
-                    content: &m.content,
-                    tags: &m.tags,
-                    token_count: m.token_count,
-                    layer: &m.layer,
-                    memory_type: &m.memory_type,
-                })
+                .restore(
+                    &crate::store::NewMemoryRow {
+                        id: &m.id,
+                        title: &m.title,
+                        content: &m.content,
+                        tags: &m.tags,
+                        token_count: m.token_count,
+                        layer: &m.layer,
+                        memory_type: &m.memory_type,
+                    },
+                    m.created_at,
+                )
                 .await?;
             mem_count += 1;
         }

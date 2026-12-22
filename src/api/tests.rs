@@ -1695,6 +1695,57 @@ async fn export_import_roundtrip() {
     assert_eq!(list["memories"][0]["title"], "m1");
 }
 
+/// Imports one memory (`mem_x`) and returns it as the API then shows it.
+async fn import_one(app: &Router, created_at: Option<i64>) -> Value {
+    let mut memory = json!({ "id": "mem_x", "title": "X", "content": "imported" });
+    if let Some(created_at) = created_at {
+        memory["created_at"] = json!(created_at);
+    }
+    let body = json!({ "memories": [memory] });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/import", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, mem) = req(app.clone(), "GET", "/api/v1/memories/mem_x", None).await;
+    mem
+}
+
+#[tokio::test]
+async fn import_keeps_created_at() {
+    let (app, _dir) = test_router().await;
+    let before = crate::store::chrono_now();
+    let mem = import_one(&app, Some(1_700_000_000)).await;
+    assert_eq!(mem["created_at"], 1_700_000_000);
+    // Hive compares updated_at: an old one would let a peer's tombstone win.
+    assert!(mem["updated_at"].as_i64().unwrap() >= before);
+}
+
+#[tokio::test]
+async fn import_without_created_at_uses_now() {
+    let (app, _dir) = test_router().await;
+    let before = crate::store::chrono_now();
+    let mem = import_one(&app, None).await;
+    assert!(mem["created_at"].as_i64().unwrap() >= before);
+}
+
+#[tokio::test]
+async fn import_clamps_created_at() {
+    let (app, _dir) = test_router().await;
+    assert_eq!(import_one(&app, Some(-5)).await["created_at"], 0);
+
+    let (app, _dir) = test_router().await;
+    let before = crate::store::chrono_now();
+    let mem = import_one(&app, Some(before + 86_400)).await;
+    let created_at = mem["created_at"].as_i64().unwrap();
+    assert!((before..=crate::store::chrono_now()).contains(&created_at));
+}
+
+#[tokio::test]
+async fn import_over_an_existing_memory_keeps_its_created_at() {
+    let (app, _dir) = test_router().await;
+    import_one(&app, Some(1_700_000_000)).await;
+    let mem = import_one(&app, Some(1)).await;
+    assert_eq!(mem["created_at"], 1_700_000_000);
+}
+
 #[tokio::test]
 async fn import_applies_defaults_for_omitted_layer_type_and_edge_status() {
     let (app, _dir) = test_router().await;
