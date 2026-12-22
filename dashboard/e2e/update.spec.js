@@ -25,3 +25,60 @@ for (const width of [1400, 1024]) {
     await expect.poll(() => css(card(page), 'backgroundColor')).not.toBe(rest)
   })
 }
+
+const dialog = page => page.getByRole('dialog', { name: /^Update available/ })
+
+test('the dialog is nearly full height and its notes scroll from the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await mockUpdate(page)
+  await page.goto('/#/memories')
+  await card(page).click()
+  // Polled: it scales in.
+  await expect.poll(async () => Math.round((await dialog(page).boundingBox()).width)).toBe(820)
+  expect(Math.round((await dialog(page).boundingBox()).height)).toBe(836)
+  const notes = page.getByRole('region', { name: 'Release notes' })
+  expect(await css(notes.locator('.hm-markdown'), 'fontSize')).toBe('14px')
+  expect(await css(notes.locator('code').first(), 'fontSize')).toBe('12px')
+  await notes.focus()
+  await page.keyboard.press('End')
+  await expect.poll(() => notes.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+})
+
+test('the buttons stay on screen at the largest base font in a short window', async ({ page }) => {
+  const size = { width: 1024, height: 600 }
+  await page.setViewportSize(size)
+  await page.addInitScript(() => localStorage.setItem('mynd.baseFontPx', '20'))
+  await mockUpdate(page)
+  await page.goto('/#/memories')
+  await card(page).click()
+  for (const el of [dialog(page), page.getByRole('button', { name: 'Later' }), page.getByRole('button', { name: 'Update', exact: true })]) {
+    const b = await el.boundingBox()
+    expect(b.x).toBeGreaterThanOrEqual(0)
+    expect(b.y).toBeGreaterThanOrEqual(0)
+    expect(b.x + b.width).toBeLessThanOrEqual(size.width)
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height)
+  }
+})
+
+test('closing returns focus to the sidebar card', async ({ page }) => {
+  await mockUpdate(page)
+  await page.goto('/#/memories')
+  await card(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog(page).getByRole('heading', { name: /^Update available/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toBeHidden()
+  await expect(card(page)).toBeFocused()
+})
+
+test('a refused update can be retried or closed', async ({ page }) => {
+  await mockUpdate(page)
+  await page.route('**/api/v1/update/apply', route => route.fulfill({ status: 409, json: { error: 'update already in progress' } }))
+  await page.goto('/#/memories')
+  await card(page).click()
+  await page.getByRole('button', { name: 'Update', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('update already in progress')
+  await expect(page.getByRole('button', { name: 'Retry update' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toBeHidden()
+})

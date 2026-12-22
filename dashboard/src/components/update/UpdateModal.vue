@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import Modal from '../shared/Modal.vue'
 import MarkdownContent from '../shared/MarkdownContent.vue'
 import { useUpdateStore } from '../../stores/update.js'
 import { getStatus } from '../../api/memories.js'
@@ -7,7 +8,7 @@ import { getStatus } from '../../api/memories.js'
 const update = useUpdateStore()
 const emit = defineEmits(['close'])
 
-const modalRef = ref(null)
+const titleRef = ref(null)
 const elapsed = ref(0)
 const timedOut = ref(false)
 const UPDATE_TIMEOUT_SECONDS = 180
@@ -28,25 +29,16 @@ async function copyCommand() {
     // clipboard unavailable (insecure context) — the command is selectable
   }
 }
-const canDismiss = computed(() => !isUpdating.value)
 
-function trapFocus(e) {
-  if (!modalRef.value) return
-  if (e.key === 'Escape') {
-    if (canDismiss.value) emit('close')
-    return
-  }
-  const focusable = modalRef.value.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])')
-  const first = focusable[0]
-  const last = focusable[focusable.length - 1]
-  if (e.key === 'Tab' && first && last) {
-    if (e.shiftKey) {
-      if (document.activeElement === first) { e.preventDefault(); last.focus() }
-    } else {
-      if (document.activeElement === last) { e.preventDefault(); first.focus() }
-    }
-  }
-}
+const title = computed(() => isUpdating.value
+  ? `Updating to v${update.latestVersion}…`
+  : `Update available: v${update.latestVersion}`)
+
+// The button that had focus is gone once the content switches.
+watch(isUpdating, async () => {
+  await nextTick()
+  titleRef.value?.focus()
+})
 
 function startElapsedTimer() {
   stopElapsedTimer()
@@ -86,6 +78,7 @@ async function onUpdate() {
   elapsed.value = 0
   versionBeforeUpdate = update.currentVersion
   await update.startUpdate()
+  if (!isUpdating.value) return // refused
   startElapsedTimer()
   startVersionPoll()
 }
@@ -95,7 +88,6 @@ function onReloadClick() {
 }
 
 onMounted(() => {
-  document.addEventListener('keydown', trapFocus)
   if (isUpdating.value) {
     versionBeforeUpdate = update.currentVersion
     startElapsedTimer()
@@ -103,95 +95,71 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', trapFocus)
   stopElapsedTimer()
   stopVersionPoll()
 })
 </script>
 
 <template>
-  <div class="fixed inset-0 z-40 flex items-center justify-center"
-    style="background:rgba(0,0,0,0.6)"
-    @click.self="canDismiss && emit('close')">
-    <div ref="modalRef"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="update-modal-title"
-      class="rounded-lg p-6 w-[28rem]"
-      style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default)">
+  <Modal :label="title" :width="isUpdating ? 440 : 820" :tall="!isUpdating" :persistent="isUpdating" @close="emit('close')">
+    <h3 ref="titleRef" tabindex="-1" autofocus class="mb-1 shrink-0 font-headline text-title font-bold tracking-[-0.025em] text-fg-strong outline-none">{{ title }}</h3>
 
-      <template v-if="!isUpdating">
-        <h3 id="update-modal-title" class="text-base font-medium mb-1" style="color:var(--hm-text-primary)">
-          Update available: v{{ update.latestVersion }}
-        </h3>
-        <p class="text-xs mb-4" style="color:var(--hm-text-tertiary)">
-          Current version: v{{ update.currentVersion }}
-        </p>
+    <template v-if="!isUpdating">
+      <p class="mb-4 shrink-0 text-caption text-fg-muted">Current version: v{{ update.currentVersion }}</p>
 
-        <div v-if="update.status === 'failed'"
-          class="text-sm mb-4 p-3 rounded"
-          style="background:var(--hm-danger-bg); border:0.5px solid var(--hm-danger-border); color:var(--hm-danger)">
-          {{ update.error }}
+      <div v-if="update.status === 'failed'" role="alert"
+        class="mb-4 flex shrink-0 items-start gap-[7px] rounded-lg bg-danger-soft px-2.5 py-2 text-caption text-danger">
+        <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">error</span>
+        <span class="min-w-0 [overflow-wrap:anywhere]">{{ update.error }}</span>
+      </div>
+
+      <div tabindex="0" role="region" aria-label="Release notes" class="release-notes mb-5 min-h-0 flex-1 overflow-y-auto pr-1">
+        <MarkdownContent :text="update.releaseNotesMd" />
+      </div>
+
+      <div v-if="update.manualCommand" class="mb-5 shrink-0">
+        <p class="mb-2 text-caption text-fg-muted">This install can't be upgraded from the dashboard. Run:</p>
+        <div class="flex items-center gap-2 rounded-lg border border-line bg-chip p-2">
+          <code class="flex-1 select-all font-mono text-caption text-fg-strong [overflow-wrap:anywhere]">{{ update.manualCommand }}</code>
+          <button type="button" class="hm-btn hm-btn-default hm-btn-sm" @click="copyCommand">{{ copied ? 'Copied' : 'Copy' }}</button>
         </div>
+      </div>
 
-        <div class="max-h-72 overflow-y-auto mb-5 pr-1">
-          <MarkdownContent :text="update.releaseNotesMd" />
-        </div>
+      <div class="flex shrink-0 justify-end gap-2.5">
+        <button v-if="update.manualCommand" type="button" class="hm-btn hm-btn-primary" @click="emit('close')">Close</button>
+        <template v-else>
+          <button type="button" class="hm-btn hm-btn-default" @click="emit('close')">Later</button>
+          <button type="button" class="hm-btn hm-btn-primary" @click="onUpdate">
+            {{ update.status === 'failed' ? 'Retry update' : 'Update' }}
+          </button>
+        </template>
+      </div>
+    </template>
 
-        <div v-if="update.manualCommand" class="mb-5">
-          <p class="text-xs mb-2" style="color:var(--hm-text-secondary)">
-            This install can't be upgraded from the dashboard. Run:
-          </p>
-          <div class="flex items-center gap-2 p-2 rounded"
-            style="background:var(--hm-bg-surface); border:0.5px solid var(--hm-border-default)">
-            <code class="font-mono text-xs flex-1 select-all" style="color:var(--hm-text-primary); overflow-wrap:anywhere">{{ update.manualCommand }}</code>
-            <button class="hm-btn hm-btn-default hm-btn-sm" @click="copyCommand">{{ copied ? 'Copied' : 'Copy' }}</button>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2">
-          <template v-if="update.manualCommand">
-            <button class="hm-btn hm-btn-primary" @click="emit('close')">Close</button>
-          </template>
-          <template v-else>
-            <button class="hm-btn hm-btn-default" @click="emit('close')">Later</button>
-            <button class="hm-btn hm-btn-primary" @click="onUpdate">
-              {{ update.status === 'failed' ? 'Retry update' : 'Update' }}
-            </button>
-          </template>
-        </div>
-      </template>
-
-      <template v-else>
-        <h3 id="update-modal-title" class="text-base font-medium mb-4" style="color:var(--hm-text-primary)">
-          Updating to v{{ update.latestVersion }}&hellip;
-        </h3>
-
-        <div v-if="!timedOut" class="flex flex-col items-center gap-3 py-6">
-          <div class="hm-spinner" aria-hidden="true"></div>
-          <p class="text-sm" style="color:var(--hm-text-secondary)">
-            Elapsed: {{ elapsed }}s
-          </p>
-          <p class="text-xs" style="color:var(--hm-text-tertiary)">
-            The server is restarting itself. This page will reload automatically.
-          </p>
-        </div>
-
-        <div v-else class="py-4">
-          <p class="text-sm mb-4" style="color:var(--hm-text-secondary)">
-            Update is taking longer than expected (over {{ UPDATE_TIMEOUT_SECONDS }}s).
-            Check the server logs, or reload to check its current state.
-          </p>
-          <div class="flex justify-end">
-            <button class="hm-btn hm-btn-primary" @click="onReloadClick">Reload page</button>
-          </div>
-        </div>
-      </template>
+    <div v-else-if="!timedOut" class="flex flex-col items-center gap-3 py-6">
+      <div class="hm-spinner" aria-hidden="true"></div>
+      <p class="text-body text-fg">Elapsed: {{ elapsed }}s</p>
+      <p class="text-center text-caption text-fg-muted">
+        The server is restarting itself. This page will reload automatically.
+      </p>
     </div>
-  </div>
+
+    <div v-else class="py-4">
+      <p class="mb-4 text-body text-fg-muted">
+        Update is taking longer than expected (over {{ UPDATE_TIMEOUT_SECONDS }}s).
+        Check the server logs, or reload to check its current state.
+      </p>
+      <div class="flex justify-end">
+        <button type="button" class="hm-btn hm-btn-primary" @click="onReloadClick">Reload page</button>
+      </div>
+    </div>
+  </Modal>
 </template>
 
 <style scoped>
+/* Larger than MarkdownContent's own sizes, which suit the narrow memory panes. */
+.release-notes :deep(.hm-markdown) { font-size: var(--fs-body); }
+.release-notes :deep(.hm-markdown code) { font-size: var(--fs-caption); }
 .hm-spinner {
   width: 28px;
   height: 28px;

@@ -44,7 +44,12 @@ export const useUpdateStore = defineStore('update', () => {
   async function startUpdate() {
     status.value = 'updating'
     error.value = null
-    await applyUpdate()
+    try {
+      await applyUpdate()
+    } catch (err) {
+      status.value = 'failed'
+      error.value = err.detail ?? err.message
+    }
   }
 
   function handleEvent(data) {
@@ -52,6 +57,7 @@ export const useUpdateStore = defineStore('update', () => {
       available.value = true
       latestVersion.value = data.latest_version ?? latestVersion.value
       releaseUrl.value = data.release_url ?? releaseUrl.value
+      refresh() // the event carries no release notes
     } else if (data.type === 'update_progress' && data.status === 'updating') {
       status.value = 'updating'
       updateStartedAt.value = data.started_at ?? updateStartedAt.value
