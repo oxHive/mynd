@@ -124,6 +124,10 @@ pub struct Wardn {
     http: reqwest::Client,
     cache_path: PathBuf,
     state: RwLock<State>,
+    /// One refresh at a time: the loop and the members endpoint would
+    /// otherwise share the cache's tmp file, and a slow failure could land
+    /// after a newer success.
+    refreshing: tokio::sync::Mutex<()>,
 }
 
 pub type SharedWardn = Arc<Wardn>;
@@ -151,11 +155,13 @@ impl Wardn {
                 cache,
                 connected: None,
             }),
+            refreshing: tokio::sync::Mutex::new(()),
         })
     }
 
     /// Asks Wardn for `/v1/me`, then `/v1/members`. True when `/v1/me` answered.
     pub async fn refresh(&self) -> bool {
+        let _one_at_a_time = self.refreshing.lock().await;
         let Some(key) = &self.key else {
             tracing::warn!(
                 "no Wardn key in the keychain for {}; org identity unavailable",
@@ -275,6 +281,7 @@ pub(crate) mod fake {
         routing::get,
     };
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     pub(crate) const KEY: &str = "wd_secretkey123";
     pub(crate) const ME: &str = r#"{"org":{"id":"org_1","name":"Northwind Labs"},"member":{"id":"m_1","email":"a@n.dev","role":"member"}}"#;
@@ -287,6 +294,7 @@ pub(crate) mod fake {
         me: Answer,
         members: Answer,
         auth: Arc<Mutex<Vec<String>>>,
+        me_delay: Arc<Mutex<Duration>>,
     }
 
     impl Shared {
@@ -312,19 +320,27 @@ pub(crate) mod fake {
                 me: Arc::new(Mutex::new((200, ME))),
                 members: Arc::new(Mutex::new((200, MEMBERS))),
                 auth: Arc::default(),
+                me_delay: Arc::default(),
             };
-            let app = Router::new()
-                .route(
-                    "/v1/me",
-                    get(|State(s): State<Shared>, h: HeaderMap| async move { s.reply(&s.me, &h) }),
-                )
-                .route(
-                    "/v1/members",
-                    get(|State(s): State<Shared>, h: HeaderMap| async move {
-                        s.reply(&s.members, &h)
-                    }),
-                )
-                .with_state(shared.clone());
+            let app =
+                Router::new()
+                    .route(
+                        "/v1/me",
+                        get(|State(s): State<Shared>, h: HeaderMap| async move {
+                            // The answer is fixed when the request arrives; the delay comes after.
+                            let delay = *s.me_delay.lock().unwrap();
+                            let answer = s.reply(&s.me, &h);
+                            tokio::time::sleep(delay).await;
+                            answer
+                        }),
+                    )
+                    .route(
+                        "/v1/members",
+                        get(|State(s): State<Shared>, h: HeaderMap| async move {
+                            s.reply(&s.members, &h)
+                        }),
+                    )
+                    .with_state(shared.clone());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -333,6 +349,11 @@ pub(crate) mod fake {
 
         pub(crate) fn answer_me(&self, status: u16, body: &'static str) {
             *self.shared.me.lock().unwrap() = (status, body);
+        }
+
+        /// Delays every later `/v1/me` answer by `delay`.
+        pub(crate) fn delay_me(&self, delay: Duration) {
+            *self.shared.me_delay.lock().unwrap() = delay;
         }
 
         pub(crate) fn answer_members(&self, status: u16, body: &'static str) {
@@ -533,6 +554,25 @@ mod tests {
         let corrupt = w(&dir, &fake.url, Some(KEY));
         assert!(fields(&corrupt).await.get("name").is_none());
         assert!(corrupt.members().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_slow_failure_never_overwrites_a_newer_success() {
+        let fake = FakeWardn::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let wardn = w(&dir, &fake.url, Some(KEY));
+        fake.answer_me(503, "down");
+        fake.delay_me(Duration::from_millis(800));
+        let slow = {
+            let wardn = wardn.clone();
+            tokio::spawn(async move { wardn.refresh().await })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        fake.delay_me(Duration::ZERO);
+        fake.answer_me(200, super::fake::ME);
+        assert!(wardn.refresh().await);
+        assert!(!slow.await.unwrap());
+        assert_eq!(fields(&wardn).await["wardn"]["connected"], true);
     }
 
     #[tokio::test]
