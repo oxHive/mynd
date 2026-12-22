@@ -2,13 +2,18 @@
 // SVG growth chart: cumulative area+line over per-period columns.
 // Width is measured from the parent — never let the SVG's own width drive
 // layout (that caused horizontal-overflow in the design prototype).
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { DAY } from '../../lib/analytics.js'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { DAY, fmtMonth, growthSummary } from '../../lib/analytics.js'
+import { fmtDate } from '../../lib/format.js'
 
 const props = defineProps({
   buckets: { type: Array, required: true },
   step: { type: Number, required: true },
+  rangeLabel: String, // "the last 90 days"; none for All
 })
+
+const uid = useId()
+const summary = computed(() => growthSummary(props.buckets, props.step, props.rangeLabel))
 
 const wrap = ref(null)
 const w = ref(320) // start small, grow to fit
@@ -52,16 +57,15 @@ function onMove(e) {
 }
 const hb = computed(() => (hover.value != null ? props.buckets[hover.value] : null))
 
-const fmtMonth = (ts) => new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short' })
-const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-const tick = (b) => (props.step === 30 ? fmtMonth(b.s) : fmtDay(b.s))
+const tick = (b) => (props.step === 30 ? fmtMonth(b.s) : fmtDate(b.s))
 const tipDate = computed(() => !hb.value ? '' :
-  tick(hb.value) + (props.step === 7 ? ' → ' + fmtDay(hb.value.e - DAY) : ''))
+  tick(hb.value) + (props.step === 7 ? ' → ' + fmtDate(hb.value.e - DAY) : ''))
 const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(hover.value), 70), w.value - 70))
 </script>
 
 <template>
   <div ref="wrap" class="growth-wrap">
+    <p :id="`${uid}-summary`" class="growth-summary">{{ summary }}</p>
     <svg :width="w" :height="H" style="display:block; overflow:visible" @mousemove="onMove" @mouseleave="hover = null">
       <g v-for="f in gridFractions" :key="f">
         <line :x1="padL" :x2="padL + iw" :y1="yCum(maxCum * (1 - f))" :y2="yCum(maxCum * (1 - f))" stroke="var(--hm-border-default)" stroke-width="1" />
@@ -91,6 +95,7 @@ const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(ho
 
 <style scoped>
 .growth-wrap { position: relative; min-width: 0; overflow: hidden; }
+.growth-summary { margin: 0 0 10px; font-size: var(--fs-caption); line-height: 1.5; color: var(--fg-muted); }
 .growth-tip {
   position: absolute; top: 4px; transform: translateX(-50%);
   background: var(--color-side); border: 1px solid var(--color-side-border-raised); border-radius: 4px;

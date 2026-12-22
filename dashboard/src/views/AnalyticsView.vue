@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useMemoriesStore } from '../stores/memories.js'
 import { useGraphStore } from '../stores/graph.js'
 import { useAnalyticsStore } from '../stores/analytics.js'
@@ -21,12 +21,19 @@ const ui = useUiStore()
 const memories = computed(() => memoriesStore.all)
 const edges = computed(() => graphStore.edges)
 const now = ref(Math.floor(Date.now() / 1000))
+// The view stays mounted, so a tab left open for days would miss new memories.
+watch(() => memoriesStore.all.length, () => { now.value = Math.floor(Date.now() / 1000) })
 
 const a = useAnalytics(memories, edges, now)
 
-const RANGES = [{ k: '30d', d: 30 }, { k: '90d', d: 90 }, { k: 'All', d: null }]
+const RANGES = [
+  { k: '30d', d: 30, label: 'the last 30 days' },
+  { k: '90d', d: 90, label: 'the last 90 days' },
+  { k: 'All', d: null },
+]
 const range = ref('90d')
-const growth = computed(() => buildBuckets(memories.value, RANGES.find((r) => r.k === range.value).d, now.value))
+const activeRange = computed(() => RANGES.find((r) => r.k === range.value))
+const growth = computed(() => buildBuckets(memories.value, activeRange.value.d, now.value))
 
 const pct = (v, of) => (of ? (v / of) * 100 : 0)
 
@@ -58,7 +65,7 @@ function openMemory(id) {
             <button v-for="r in RANGES" :key="r.k" type="button" class="anrange__btn" :class="{ active: range === r.k }" :aria-pressed="range === r.k" @click="range = r.k">{{ r.k }}</button>
           </div>
         </template>
-        <GrowthChart v-if="growth.buckets.length" :buckets="growth.buckets" :step="growth.step" />
+        <GrowthChart v-if="growth.buckets.length" :buckets="growth.buckets" :step="growth.step" :range-label="activeRange.label" />
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No memories yet" />
         <div v-if="growth.buckets.length" class="anlegend">
           <span class="anlegend__item"><span class="sw" style="background:var(--accent)"></span>Total stored</span>

@@ -6,6 +6,7 @@
 //   Edge.status: 'active'|'pending'|'rejected' (handoff used 'accepted')
 //   Edge has no origin field — derived via originOf() from link_text/reason.
 import { computed } from 'vue'
+import { fmtDate } from './format.js'
 
 export const DAY = 86400 // seconds; all timestamps are unix seconds
 export const LAYERS = ['personal', 'workspace', 'org']
@@ -43,6 +44,33 @@ export function buildBuckets(memories, rangeDays, now) {
     buckets.push({ s, e, count, cum })
   }
   return { buckets, step }
+}
+
+// Growth chart texts (MYND-012).
+export const fmtMonth = (ts) => new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short' })
+
+export function periodName(bucket, step) {
+  if (step === 30) return fmtMonth(bucket.s)
+  return (step === 7 ? 'Week of ' : '') + fmtDate(bucket.s)
+}
+
+export const periodReadout = (bucket, step) => `${periodName(bucket, step)}: ${bucket.count} added, ${bucket.cum} total.`
+
+// No rangeLabel means the All range, where everything was added in it.
+export function growthSummary(buckets, step, rangeLabel) {
+  const total = buckets.at(-1)?.cum ?? 0
+  const added = buckets.reduce((sum, b) => sum + b.count, 0)
+  const before = total - added
+  const parts = [`${total} ${total === 1 ? 'memory' : 'memories'} stored.`]
+  if (rangeLabel) {
+    const up = before > 0 ? ` (up ${Math.round((added / before) * 100)}%)` : ''
+    parts.push(`${added} added in ${rangeLabel}${up}.`)
+  }
+  if (added) {
+    const busiest = buckets.reduce((best, b) => (b.count > best.count ? b : best))
+    parts.push(`Busiest: ${periodName(busiest, step).replace(/^Week/, 'week')}, with ${busiest.count} added.`)
+  }
+  return parts.join(' ')
 }
 
 export function useAnalytics(memoriesRef, edgesRef, nowRef) {
