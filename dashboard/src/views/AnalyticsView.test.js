@@ -67,6 +67,12 @@ describe('AnalyticsView growth chart (MYND-012)', () => {
       useMemoriesStore().all.unshift({ ...mem('m4', 'Later', 'personal'), created_at: Math.floor(Date.now() / 1000) })
       await w.vm.$nextTick()
       expect(w.findComponent({ name: 'GrowthChart' }).props('buckets').at(-1).cum).toBe(4)
+
+      // A full store (the API returns at most 1000) is replaced by a list of the same length.
+      vi.setSystemTime(Date.now() + 3 * 86400_000)
+      useMemoriesStore().all = useMemoriesStore().all.map(m => ({ ...m, created_at: Math.floor(Date.now() / 1000) }))
+      await w.vm.$nextTick()
+      expect(w.findComponent({ name: 'GrowthChart' }).props('buckets').at(-1).cum).toBe(4)
     } finally { vi.useRealTimers() }
   })
 })

@@ -3,7 +3,7 @@
 // Width is measured from the parent — never let the SVG's own width drive
 // layout (that caused horizontal-overflow in the design prototype).
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
-import { DAY, fmtMonth, growthSummary, periodReadout } from '../../lib/analytics.js'
+import { fmtMonth, growthSummary, periodReadout } from '../../lib/analytics.js'
 import { fmtDate } from '../../lib/format.js'
 
 const props = defineProps({
@@ -52,7 +52,8 @@ const gridFractions = [0, 0.25, 0.5, 0.75, 1]
 const hover = ref(null)
 function onMove(e) {
   const r = e.currentTarget.getBoundingClientRect()
-  const i = Math.floor((e.clientX - r.left - padL) / band.value)
+  // The rect is in zoomed px (Base font size), the chart's own geometry isn't.
+  const i = Math.floor(((e.clientX - r.left) * w.value / r.width - padL) / band.value)
   hover.value = i >= 0 && i < n.value ? i : null
 }
 // Undefined too when the list got shorter than the selected index.
@@ -74,7 +75,7 @@ function onKey(e) {
 
 const tick = (b) => (props.step === 30 ? fmtMonth(b.s) : fmtDate(b.s))
 const tipDate = computed(() => !hb.value ? '' :
-  tick(hb.value) + (props.step === 7 ? ' → ' + fmtDate(hb.value.e - DAY) : ''))
+  tick(hb.value) + (props.step === 7 ? ' → ' + fmtDate(hb.value.e - 1) : ''))
 const tipLeft = computed(() => hover.value == null ? 0 : Math.min(Math.max(cx(hover.value), 70), w.value - 70))
 </script>
 

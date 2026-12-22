@@ -25,21 +25,31 @@ function emptyLayerCounts() {
   return { personal: 0, workspace: 0, org: 0 }
 }
 
+// Periods follow the local calendar and end with today, so each one's name is
+// true for everything counted in it. `step` is the period in days; 30 means a
+// calendar month.
 export function buildBuckets(memories, rangeDays, now) {
   if (!memories.length) return { buckets: [], step: 1 }
   const earliest = memories.reduce((a, m) => Math.min(a, m.created_at), Infinity)
   const start = rangeDays ? now - rangeDays * DAY : earliest - DAY
-  const spanDays = Math.max(1, Math.ceil((now - start) / DAY) + 1)
-  const step = spanDays <= 34 ? 1 : spanDays <= 110 ? 7 : 30 // daily / weekly / ~monthly
-  const n = Math.ceil(spanDays / step)
+  const first = new Date(start * 1000), today = new Date(now * 1000)
+  // Local midnights by date, not by adding 86400 s: days are 23 or 25 hours at clock changes.
+  const midnight = (y, m, d) => new Date(y, m, d).getTime() / 1000
+  const day = (fromToday) => midnight(today.getFullYear(), today.getMonth(), today.getDate() + fromToday)
+  const spanDays = Math.round((day(1) - midnight(first.getFullYear(), first.getMonth(), first.getDate())) / DAY)
+  const step = spanDays <= 34 ? 1 : spanDays <= 110 ? 7 : 30 // daily / weekly / monthly
+  const n = step === 30
+    ? (today.getFullYear() - first.getFullYear()) * 12 + today.getMonth() - first.getMonth() + 1
+    : Math.ceil(spanDays / step)
+  const edge = (i) => (step === 30 ? midnight(today.getFullYear(), today.getMonth() + 1 - n + i, 1) : day(1 - (n - i) * step))
   const buckets = []
   for (let i = 0; i < n; i++) {
-    const s = start + i * step * DAY
-    const e = s + step * DAY
+    const s = edge(i), e = edge(i + 1)
     let count = 0, cum = 0
     for (const m of memories) {
       if (m.created_at < e) cum++
-      if (m.created_at >= s && m.created_at < e) count++
+      // The first period can begin before the range does; count only what's in both.
+      if (m.created_at >= s && m.created_at < e && m.created_at > start) count++
     }
     buckets.push({ s, e, count, cum })
   }

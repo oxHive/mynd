@@ -22,7 +22,8 @@ const memories = computed(() => memoriesStore.all)
 const edges = computed(() => graphStore.edges)
 const now = ref(Math.floor(Date.now() / 1000))
 // The view stays mounted, so a tab left open for days would miss new memories.
-watch(() => memoriesStore.all.length, () => { now.value = Math.floor(Date.now() / 1000) })
+// Both sources: a refresh replaces the list, which can keep its length (the API returns at most 1000).
+watch([() => memoriesStore.all, () => memoriesStore.all.length], () => { now.value = Math.floor(Date.now() / 1000) })
 
 const a = useAnalytics(memories, edges, now)
 

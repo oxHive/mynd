@@ -90,4 +90,12 @@ describe('GrowthChart (MYND-012)', () => {
     await press(w, 'ArrowLeft')
     expect(live(w)).toContain('Nov 10')
   })
+  // Base font size is a zoom on <html>: the pointer is in zoomed px, the chart is not.
+  it('the mouse selects the period under it at a 20px base font', async () => {
+    const w = open()
+    const zoom = 20 / 14
+    w.get('svg').element.getBoundingClientRect = () => ({ left: 0, width: 320 * zoom })
+    await w.get('svg').trigger('mousemove', { clientX: 156 * zoom }) // center of the middle column
+    expect(live(w)).toContain('Nov 10')
+  })
 })
