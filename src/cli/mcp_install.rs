@@ -4,19 +4,15 @@ use super::init::home_dir;
 
 // ── mcp install ───────────────────────────────────────────────────────────────
 
-/// Key the MCP server is registered under in every client's config, plus the
-/// pre-rename key. `install` writes `SERVER_KEY` and tears down `LEGACY_KEY`;
-/// detection accepts either so an in-transition machine is not nagged.
+/// Key the MCP server is registered under in every client's config.
 pub(crate) const SERVER_KEY: &str = "mynd";
-pub(crate) const LEGACY_KEY: &str = "hivemind";
 
-/// True if a client's JSON config registers either key, as an MCP server
+/// True if a client's JSON config registers Mynd, as an MCP server
 /// (`"mynd"`) or a Claude Code plugin (`"mynd@<marketplace>"`). Quoted so a
 /// project path like `"/home/me/mynd"` in ~/.claude.json doesn't count.
 pub(crate) fn already_registered(haystack: &str) -> bool {
-    [SERVER_KEY, LEGACY_KEY]
-        .iter()
-        .any(|k| haystack.contains(&format!("\"{k}\"")) || haystack.contains(&format!("\"{k}@")))
+    haystack.contains(&format!("\"{SERVER_KEY}\""))
+        || haystack.contains(&format!("\"{SERVER_KEY}@"))
 }
 
 pub(crate) fn exe_path() -> String {
@@ -84,11 +80,6 @@ fn install_opencode() -> Result<()> {
             println!("Open a new OpenCode session to use it.");
             return Ok(());
         }
-        if listed.contains(LEGACY_KEY) {
-            let _ = std::process::Command::new("opencode")
-                .args(["mcp", "remove", LEGACY_KEY])
-                .status();
-        }
         let status = std::process::Command::new("opencode")
             .args(["mcp", "add", SERVER_KEY, &exe])
             .status()?;
@@ -137,11 +128,6 @@ fn install_kimi() -> Result<()> {
             println!("Open a new Kimi session to use it.");
             return Ok(());
         }
-        if listed.contains(LEGACY_KEY) {
-            let _ = std::process::Command::new("kimi")
-                .args(["mcp", "remove", LEGACY_KEY])
-                .status();
-        }
         let status = std::process::Command::new("kimi")
             .args(["mcp", "add", SERVER_KEY, &exe])
             .status()?;
@@ -170,31 +156,6 @@ pub(crate) fn toml_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// Remove a `[header]` table and its body (up to the next table header or EOF)
-/// from a TOML document. Whitespace-tolerant on the header line; leaves the
-/// rest untouched. Used to drop a stale pre-rename `[mcp_servers.hivemind]`.
-pub(crate) fn strip_toml_table(doc: &str, header: &str) -> String {
-    let mut out = String::with_capacity(doc.len());
-    let mut skipping = false;
-    for line in doc.lines() {
-        let trimmed = line.trim();
-        if trimmed == header {
-            skipping = true;
-            continue;
-        }
-        if skipping {
-            if trimmed.starts_with('[') {
-                skipping = false;
-            } else {
-                continue;
-            }
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    out
-}
-
 fn install_codex() -> Result<()> {
     let config_path = home_dir().join(".codex").join("config.toml");
     std::fs::create_dir_all(config_path.parent().unwrap())?;
@@ -206,8 +167,6 @@ fn install_codex() -> Result<()> {
         return Ok(());
     }
 
-    // Strip a stale pre-rename table, then append the current one.
-    let existing = strip_toml_table(&existing, "[mcp_servers.hivemind]");
     let block = format!(
         "\n[mcp_servers.mynd]\ncommand = \"{}\"\nargs = []\n",
         toml_escape(&exe_path())
@@ -287,10 +246,6 @@ pub(crate) fn upsert_json_mcp(
         .or_insert(serde_json::json!({}))
         .as_object_mut()
         .unwrap();
-    // Drop a stale pre-rename entry, then write the current one.
-    if name != LEGACY_KEY {
-        servers.remove(LEGACY_KEY);
-    }
     servers.insert(name.to_string(), entry);
 
     std::fs::write(path, serde_json::to_string_pretty(&root)?)?;

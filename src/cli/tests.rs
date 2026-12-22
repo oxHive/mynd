@@ -1005,7 +1005,7 @@ fn detect_registered_clients_claude_via_mcp_json() {
     fs::create_dir_all(&claude_dir).unwrap();
     fs::write(
         claude_dir.join("mcp.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1019,7 +1019,7 @@ fn detect_registered_clients_claude_via_settings_json() {
     fs::create_dir_all(&claude_dir).unwrap();
     fs::write(
         claude_dir.join("settings.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1031,7 +1031,7 @@ fn detect_registered_clients_claude_via_user_scope_claude_json() {
     let home = tempfile::tempdir().unwrap();
     fs::write(
         home.path().join(".claude.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"/x/hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"/x/mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1039,7 +1039,7 @@ fn detect_registered_clients_claude_via_user_scope_claude_json() {
 }
 
 #[test]
-fn detect_registered_clients_ignores_claude_files_without_hivemind() {
+fn detect_registered_clients_ignores_claude_files_without_mynd() {
     let home = tempfile::tempdir().unwrap();
     let claude_dir = home.path().join(".claude");
     fs::create_dir_all(&claude_dir).unwrap();
@@ -1070,13 +1070,33 @@ fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
 }
 
 #[test]
+fn detect_registered_clients_ignores_the_pre_rename_key() {
+    let home = tempfile::tempdir().unwrap();
+    let claude_dir = home.path().join(".claude");
+    fs::create_dir_all(&claude_dir).unwrap();
+    fs::write(
+        claude_dir.join("mcp.json"),
+        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+    )
+    .unwrap();
+    let codex_dir = home.path().join(".codex");
+    fs::create_dir_all(&codex_dir).unwrap();
+    fs::write(
+        codex_dir.join("config.toml"),
+        "\n[mcp_servers.hivemind]\ncommand = \"hivemind\"\nargs = []\n",
+    )
+    .unwrap();
+    assert!(detect_registered_clients(home.path()).is_empty());
+}
+
+#[test]
 fn detect_registered_clients_cursor() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join(".cursor");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("mcp.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1090,7 +1110,7 @@ fn detect_registered_clients_kimi() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("mcp.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1104,7 +1124,7 @@ fn detect_registered_clients_windsurf() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("mcp_config.json"),
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"}}}"#,
+        r#"{"mcpServers":{"mynd":{"command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1118,7 +1138,7 @@ fn detect_registered_clients_codex() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("config.toml"),
-        "\n[mcp_servers.hivemind]\ncommand = \"hivemind\"\nargs = []\n",
+        "\n[mcp_servers.mynd]\ncommand = \"mynd\"\nargs = []\n",
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1136,7 +1156,7 @@ fn detect_registered_clients_opencode_via_config_home() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("opencode.json"),
-        r#"{"mcp":{"hivemind":{"type":"local","command":"hivemind"}}}"#,
+        r#"{"mcp":{"mynd":{"type":"local","command":"mynd"}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1149,19 +1169,11 @@ fn detect_registered_clients_multiple() {
 
     let claude_dir = home.path().join(".claude");
     fs::create_dir_all(&claude_dir).unwrap();
-    fs::write(
-        claude_dir.join("mcp.json"),
-        r#"{"mcpServers":{"hivemind":{}}}"#,
-    )
-    .unwrap();
+    fs::write(claude_dir.join("mcp.json"), r#"{"mcpServers":{"mynd":{}}}"#).unwrap();
 
     let cursor_dir = home.path().join(".cursor");
     fs::create_dir_all(&cursor_dir).unwrap();
-    fs::write(
-        cursor_dir.join("mcp.json"),
-        r#"{"mcpServers":{"hivemind":{}}}"#,
-    )
-    .unwrap();
+    fs::write(cursor_dir.join("mcp.json"), r#"{"mcpServers":{"mynd":{}}}"#).unwrap();
 
     let result = detect_registered_clients(home.path());
     assert!(result.contains(&"claude"));
@@ -1248,44 +1260,9 @@ fn upsert_json_mcp_detects_mcp_key_from_existing_file() {
 }
 
 #[test]
-fn upsert_json_mcp_drops_a_stale_hivemind_entry_when_writing_mynd() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mcp.json");
-    fs::write(
-        &path,
-        r#"{"mcpServers":{"hivemind":{"command":"hivemind"},"other":{"command":"o"}}}"#,
-    )
-    .unwrap();
-
-    upsert_json_mcp(&path, "mynd", serde_json::json!({"command": "mynd"})).unwrap();
-
-    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert!(val["mcpServers"]["mynd"]["command"] == "mynd");
-    assert!(
-        val["mcpServers"]["other"]["command"] == "o",
-        "unrelated entry kept"
-    );
-    assert!(
-        val["mcpServers"].get("hivemind").is_none(),
-        "stale entry dropped"
-    );
-}
-
-#[test]
-fn strip_toml_table_removes_only_the_named_table() {
-    let doc =
-        "[a]\nx = 1\n\n[mcp_servers.hivemind]\ncommand = \"hivemind\"\nargs = []\n\n[b]\ny = 2\n";
-    let out = strip_toml_table(doc, "[mcp_servers.hivemind]");
-    assert!(!out.contains("mcp_servers.hivemind"));
-    assert!(!out.contains("command = \"hivemind\""));
-    assert!(out.contains("[a]\nx = 1"));
-    assert!(out.contains("[b]\ny = 2"));
-}
-
-#[test]
-fn already_registered_matches_either_server_key() {
+fn already_registered_matches_only_the_mynd_key() {
     assert!(already_registered(r#"{"mcpServers":{"mynd":{}}}"#));
-    assert!(already_registered(r#"{"mcpServers":{"hivemind":{}}}"#));
+    assert!(!already_registered(r#"{"mcpServers":{"hivemind":{}}}"#));
     assert!(!already_registered(r#"{"mcpServers":{"other":{}}}"#));
 }
 
