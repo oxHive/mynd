@@ -39,6 +39,11 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05)
 }
 
+// color-mix(in srgb, a share, b) of two #rrggbb colors.
+const mix = (a, b, share) => '#' + [1, 3, 5]
+  .map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)))
+  .map(c => c.toString(16).padStart(2, '0')).join('')
+
 const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
 const dsCss = readFileSync(new URL('./oxhive-tokens.css', import.meta.url), 'utf8')
 const DS = Object.fromEntries([...dsCss.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map(m => [m[1], m[2]]))
@@ -454,4 +459,20 @@ describe('design system tokens (MYND-008)', () => {
     expect(dsCss).toMatch(/--radius-md:\s*0\.25rem;/)
     expect(own).toMatch(/--radius-lg:\s*var\(--radius-md\);/)
   })
+})
+
+describe('update notice (MYND-019)', () => {
+  const side = DS['color-inverse-surface'], gold = DS['color-inverse-warning']
+  it('stands out from the sidebar and its text is readable', () => {
+    expect(mix('#ffffff', '#000000', 0.5)).toBe('#808080')
+    expect(contrast(mix(gold, side, 0.6), side)).toBeGreaterThanOrEqual(3) // border
+    expect(contrast(DS['color-inverse-on-surface-strong'], mix(gold, side, 0.18))).toBeGreaterThanOrEqual(4.5) // label
+    expect(contrast('#ffffff', mix(gold, side, 0.26))).toBeGreaterThanOrEqual(4.5) // label on hover
+    expect(contrast(side, gold)).toBeGreaterThanOrEqual(4.5) // pill
+  })
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: the Version cell's gold text is at least 4.5:1 on the card`, () => {
+      expect(contrast(mix(t.gold, t['fg-strong'], 0.7), t.card)).toBeGreaterThanOrEqual(4.5)
+    })
+  }
 })

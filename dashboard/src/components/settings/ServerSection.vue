@@ -21,6 +21,8 @@ const cell = 'flex min-w-0 flex-col gap-[7px] border-l border-line px-[18px] py-
 const label = 'hm-label mb-0'
 const val = 'font-headline text-lead font-bold leading-[1.2] tracking-[-0.02em] tabular-nums text-fg-strong [overflow-wrap:anywhere]'
 const note = 'mt-1 flex items-center gap-0.5 whitespace-nowrap text-micro font-semibold tracking-normal'
+// Plain gold is 3.9:1 on the light card, too low for text (MYND-019).
+const gold = 'text-[color-mix(in_srgb,var(--gold)_70%,var(--fg-strong))]'
 </script>
 
 <template>
@@ -36,11 +38,13 @@ const note = 'mt-1 flex items-center gap-0.5 whitespace-nowrap text-micro font-s
       <div :class="val">
         {{ info.version || '—' }}
         <span v-if="update.status === 'updating'" :class="note" class="text-fg-muted">Updating…</span>
-        <span v-else-if="update.status === 'failed'" :class="note" class="text-danger"><span class="material-symbols-outlined text-[14px]!" aria-hidden="true">error</span>Update failed</span>
-        <button v-else-if="update.available && update.platformSupported" type="button" :class="note" class="text-gold hover:underline" @click="update.changelogOpen = true">
-          <span class="material-symbols-outlined text-[14px]!" aria-hidden="true">upgrade</span>v{{ update.latestVersion }} available
+        <button v-else-if="update.status === 'failed'" type="button" :class="note" class="group text-danger" @click="update.changelogOpen = true">
+          <span class="material-symbols-outlined text-[14px]!" aria-hidden="true">error</span><span class="group-hover:underline">Update failed</span>
         </button>
-        <span v-else-if="update.available" :class="note" class="text-gold"><span class="material-symbols-outlined text-[14px]!" aria-hidden="true">upgrade</span>v{{ update.latestVersion }} available</span>
+        <button v-else-if="update.available && update.platformSupported" type="button" :class="[note, gold]" class="group" @click="update.changelogOpen = true">
+          <span class="material-symbols-outlined text-[14px]!" aria-hidden="true">upgrade</span><span class="group-hover:underline">v{{ update.latestVersion }} available</span>
+        </button>
+        <span v-else-if="update.available" :class="[note, gold]"><span class="material-symbols-outlined text-[14px]!" aria-hidden="true">upgrade</span>v{{ update.latestVersion }} available</span>
         <span v-else :class="note" class="text-ok"><span class="material-symbols-outlined text-[14px]!" aria-hidden="true">check</span>Up to date</span>
       </div>
     </div>

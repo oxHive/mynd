@@ -197,7 +197,9 @@ async fn check_once(state: &SharedUpdateState, source: &GitHubVersionSource, eve
         Err(e) => {
             tracing::warn!("update check failed: {e:#}");
             let mut s = state.write().await;
-            s.error = Some(format!("{e:#}"));
+            if s.status != UpdateStatus::Failed {
+                s.error = Some(format!("{e:#}"));
+            }
             s.checked_at = Some(now_unix());
             return;
         }
@@ -212,7 +214,10 @@ async fn check_once(state: &SharedUpdateState, source: &GitHubVersionSource, eve
     s.release_url = Some(release.html_url.clone());
     s.checked_at = Some(now_unix());
     s.available = is_newer;
-    s.error = None;
+    // A failed update keeps its reason until the next attempt.
+    if s.status != UpdateStatus::Failed {
+        s.error = None;
+    }
     if is_newer && !was_available {
         let _ = events.send(json!({
             "type": "update_available",
@@ -536,6 +541,25 @@ mod tests {
         check_once(&state, &source, &tx).await;
 
         assert_eq!(rx.len(), 1, "only the first transition should broadcast");
+    }
+
+    #[tokio::test]
+    async fn check_once_keeps_the_reason_of_a_failed_update() {
+        let ok = mock_release_server("v99.0.0", "notes").await;
+        for url in [ok, "http://127.0.0.1:1/release".to_string()] {
+            let mut failed = UpdateState::new_idle();
+            failed.status = UpdateStatus::Failed;
+            failed.error = Some("checksum mismatch".to_string());
+            let state: SharedUpdateState = Arc::new(RwLock::new(failed));
+            let (tx, _rx) = tokio::sync::broadcast::channel(4);
+
+            check_once(&state, &GitHubVersionSource::with_url(url), &tx).await;
+
+            assert_eq!(
+                state.read().await.error.as_deref(),
+                Some("checksum mismatch")
+            );
+        }
     }
 
     #[tokio::test]

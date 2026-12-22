@@ -146,7 +146,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
     <button
       v-if="update.available && update.platformSupported"
       type="button"
-      class="group relative mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 text-left font-body text-sm font-medium text-side-muted transition-colors duration-150 hover:bg-side-hover hover:text-side-fg rail:mx-2.5 rail:justify-center rail:px-0"
+      class="group relative mx-3 flex items-center gap-3 rounded-[4px] px-3 py-2.5 border border-[color-mix(in_srgb,var(--color-gold-dark)_60%,var(--color-side))] bg-[color-mix(in_srgb,var(--color-gold-dark)_18%,var(--color-side))] text-left font-body text-sm font-medium text-side-fg transition-colors duration-150 hover:border-gold-dark hover:bg-[color-mix(in_srgb,var(--color-gold-dark)_26%,var(--color-side))] hover:text-white rail:mx-2.5 rail:justify-center rail:px-0"
       @click="update.changelogOpen = true"
       @keydown.esc="hiddenTip = 'update'"
       @blur="hiddenTip = null"
@@ -154,7 +154,7 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
     >
       <span class="material-symbols-outlined hidden rail:inline text-[21px]! text-gold-dark" aria-hidden="true">upgrade</span>
       <span :class="['truncate', tipClass('update')]">Update available</span>
-      <span class="ml-auto rounded-full bg-gold px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side dark:bg-gold-dark rail:hidden">v{{ update.latestVersion }}</span>
+      <span class="ml-auto rounded-full bg-gold-dark px-2 py-1 font-headline text-micro font-semibold leading-none tabular-nums text-side transition-colors duration-150 group-hover:bg-[color-mix(in_srgb,var(--color-gold-dark)_70%,#fff)] group-focus-visible:bg-[color-mix(in_srgb,var(--color-gold-dark)_70%,#fff)] rail:hidden">v{{ update.latestVersion }}</span>
     </button>
 
     <!-- Status footer -->
