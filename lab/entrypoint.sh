@@ -58,4 +58,4 @@ for port in "$PORT" "$((PORT + 3))"; do
   socat "TCP-LISTEN:$((port + 10000)),fork,reuseaddr" "TCP:127.0.0.1:$port" &
 done
 
-exec mynd up --headless --plain
+exec mynd up --plain

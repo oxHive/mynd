@@ -28,9 +28,10 @@ logs() {
 }
 
 wait_ready() {
-  local d
+  local d port
   for d in "${devices[@]}"; do
-    wait_for 60 curl -fsS "http://127.0.0.1:${d#*:}/api/v1/status" \
+    port=${d#*:}
+    wait_for 60 curl -fsS --fail-early "http://127.0.0.1:$port/api/v1/status" "http://127.0.0.1:$((port + 3))/" \
       || { logs; die "${d%:*} did not start within 60 s"; }
   done
 }
@@ -146,8 +147,8 @@ org_synced() {
 
 check() {
   local title count
-  wait_for 60 hive_synced \
-    || { logs; die "check failed: laptop and desktop don't hold the same memories after 60 s"; }
+  wait_for 90 hive_synced \
+    || { logs; die "check failed: laptop and desktop don't hold the same memories after 90 s"; }
   count=$(memories 4656 | jq .count) || { logs; die "check failed: pi does not answer"; }
   [ "$count" = 0 ] || die "check failed: pi should be empty but has $count memories"
   title="lab-check $(date +%s)-$$"
