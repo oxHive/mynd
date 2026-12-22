@@ -373,16 +373,18 @@ pub async fn run_up(
         ));
     }
     // Org identity for /status and the org members list (#227).
-    let wardn = settings.org_sync.as_ref().and_then(|org_sync| {
-        let url = org_sync.wardn_url.clone()?;
-        let key = crate::wardn::load_key(&url);
-        let wardn = crate::wardn::Wardn::new(url, key, crate::wardn::cache_path());
+    let mut wardn = None;
+    if let Some(org_sync) = &settings.org_sync
+        && let Some(url) = org_sync.wardn_url.clone()
+    {
+        let key = crate::wardn::load_key_bounded(&url).await;
+        let handle = crate::wardn::Wardn::new(url, key, crate::wardn::cache_path());
         tokio::spawn(crate::wardn::run_refresh_loop(
-            wardn.clone(),
+            handle.clone(),
             org_sync.interval_seconds,
         ));
-        Some(wardn)
-    });
+        wardn = Some(handle);
+    }
     let mcp_host = match settings.host.as_str() {
         "0.0.0.0" | "::" => "127.0.0.1",
         h => h,

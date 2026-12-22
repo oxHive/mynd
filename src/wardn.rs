@@ -33,6 +33,34 @@ pub fn load_key(url: &str) -> Option<String> {
     }
 }
 
+/// [`load_key`] on a blocking thread, given up after 10 s, so a locked
+/// keychain's unlock prompt or a dead Secret Service can't hold up server
+/// startup (the same bound the Matrix and Discord daemons use).
+pub async fn load_key_bounded(url: &str) -> Option<String> {
+    let url = url.to_string();
+    read_within(Duration::from_secs(10), move || load_key(&url)).await
+}
+
+async fn read_within(
+    limit: Duration,
+    read: impl FnOnce() -> Option<String> + Send + 'static,
+) -> Option<String> {
+    match tokio::time::timeout(limit, tokio::task::spawn_blocking(read)).await {
+        Ok(Ok(key)) => key,
+        Ok(Err(e)) => {
+            tracing::warn!("reading the Wardn key from the keychain failed ({e})");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(
+                "timed out reading the Wardn key from the keychain after {}s; is it locked?",
+                limit.as_secs()
+            );
+            None
+        }
+    }
+}
+
 pub fn cache_path() -> PathBuf {
     crate::db::xdg_data_dir().join("wardn-cache.json")
 }
@@ -338,6 +366,24 @@ mod tests {
 
     fn recent(t: i64) -> bool {
         (chrono::Utc::now().timestamp() - t).abs() <= 5
+    }
+
+    #[tokio::test]
+    async fn key_read_gives_up_after_the_limit() {
+        let start = std::time::Instant::now();
+        let key = read_within(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_secs(1));
+            Some("late".to_string())
+        })
+        .await;
+        assert_eq!(key, None);
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[tokio::test]
+    async fn key_read_returns_the_key_in_time() {
+        let key = read_within(Duration::from_secs(5), || Some(KEY.to_string())).await;
+        assert_eq!(key.as_deref(), Some(KEY));
     }
 
     #[test]
