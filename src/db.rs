@@ -42,13 +42,17 @@ pub fn matrix_pidfile_path() -> std::path::PathBuf {
     xdg_data_dir().join("mynd-matrix.pid")
 }
 
-/// Env var that pins the database path, checked before the default location.
-/// `MYND_DB_PATH` is current; `HIVEMIND_DB_PATH` is still honoured as a fallback
-/// so a pre-rename shell profile or service unit keeps working.
+/// `MYND_DB_PATH` pins the database path, checked before the default location.
 pub fn db_path_override() -> Option<String> {
-    std::env::var("MYND_DB_PATH")
-        .or_else(|_| std::env::var("HIVEMIND_DB_PATH"))
-        .ok()
+    let path = std::env::var("MYND_DB_PATH").ok();
+    // Ignoring the old name opens a different database, which looks like lost memories.
+    if path.is_none() && std::env::var_os("HIVEMIND_DB_PATH").is_some() {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!("mynd: HIVEMIND_DB_PATH is no longer read; set MYND_DB_PATH instead");
+        });
+    }
+    path
 }
 
 /// PID file written by `mynd discord run` while its daemon is running:
@@ -264,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_db_path_falls_back_to_legacy_hivemind_env_override() {
+    fn resolve_db_path_ignores_the_pre_rename_env_var() {
         let _lock = crate::test_env_lock::lock_env();
         unsafe {
             std::env::remove_var("MYND_DB_PATH");
@@ -272,22 +276,7 @@ mod tests {
         }
         let result = resolve_db_path();
         unsafe { std::env::remove_var("HIVEMIND_DB_PATH") };
-        assert_eq!(result, "/legacy/db.sqlite");
-    }
-
-    #[test]
-    fn resolve_db_path_prefers_mynd_over_legacy_env() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe {
-            std::env::set_var("MYND_DB_PATH", "/new.db");
-            std::env::set_var("HIVEMIND_DB_PATH", "/old.db");
-        }
-        let result = resolve_db_path();
-        unsafe {
-            std::env::remove_var("MYND_DB_PATH");
-            std::env::remove_var("HIVEMIND_DB_PATH");
-        }
-        assert_eq!(result, "/new.db");
+        assert!(result.ends_with("memories.db"), "got: {result}");
     }
 
     #[test]
@@ -311,10 +300,7 @@ mod tests {
     #[test]
     fn resolve_db_path_default_ends_with_memories_db() {
         let _lock = crate::test_env_lock::lock_env();
-        unsafe {
-            std::env::remove_var("MYND_DB_PATH");
-            std::env::remove_var("HIVEMIND_DB_PATH");
-        }
+        unsafe { std::env::remove_var("MYND_DB_PATH") };
         let result = resolve_db_path();
         assert!(result.ends_with("memories.db"), "got: {result}");
         assert!(result.contains("mynd"), "got: {result}");

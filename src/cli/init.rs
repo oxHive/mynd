@@ -192,7 +192,7 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
         found.push("claude");
     }
 
-    // File-based clients: grep for either server key in their config.
+    // File-based clients: grep for the server key in their config.
     let file_clients: &[(&str, &[&str])] = &[
         ("cursor", &[".cursor", "mcp.json"]),
         ("windsurf", &[".codeium", "windsurf", "mcp_config.json"]),
@@ -224,7 +224,7 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
     let codex_cfg = home.join(".codex").join("config.toml");
     if codex_cfg.exists()
         && let Ok(contents) = std::fs::read_to_string(&codex_cfg)
-        && (contents.contains("[mcp_servers.mynd]") || contents.contains("[mcp_servers.hivemind]"))
+        && contents.contains("[mcp_servers.mynd]")
     {
         found.push("codex");
     }
