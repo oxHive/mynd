@@ -470,4 +470,9 @@ describe('update notice (MYND-019)', () => {
     expect(contrast('#ffffff', mix(gold, side, 0.26))).toBeGreaterThanOrEqual(4.5) // label on hover
     expect(contrast(side, gold)).toBeGreaterThanOrEqual(4.5) // pill
   })
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: the Version cell's gold text is at least 4.5:1 on the card`, () => {
+      expect(contrast(mix(t.gold, t['fg-strong'], 0.7), t.card)).toBeGreaterThanOrEqual(4.5)
+    })
+  }
 })
