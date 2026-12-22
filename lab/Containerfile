@@ -1,0 +1,8 @@
+# No product code in here: the mynd and wardn binaries are mounted from the
+# host, so this image's glibc must be at least as new as the host's.
+FROM fedora:45
+RUN dnf install -y --setopt=install_weak_deps=False \
+      dbus-daemon gnome-keyring jq libsecret openssl-libs socat \
+    && dnf clean all
+COPY entrypoint.sh /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]
