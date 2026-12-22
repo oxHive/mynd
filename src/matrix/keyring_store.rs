@@ -6,11 +6,8 @@ pub trait SessionStore: Send + Sync {
     fn delete(&self, user_id: &str) -> Result<()>;
 }
 
-/// Current keyring service name. `LEGACY_SERVICE` is the pre-rename name, still
-/// read (and then migrated forward) so an existing Matrix login survives an
-/// upgrade without a re-login.
+/// Keyring service name the Matrix session is stored under.
 const SERVICE: &str = "mynd-matrix";
-const LEGACY_SERVICE: &str = "hivemind-matrix";
 
 pub struct KeyringSessionStore;
 
@@ -24,33 +21,18 @@ impl SessionStore for KeyringSessionStore {
     fn load(&self, user_id: &str) -> Result<Option<String>> {
         let entry = crate::secure_store::entry(SERVICE, user_id)?;
         match entry.get_password() {
-            Ok(pw) => return Ok(Some(pw)),
-            Err(crate::secure_store::Error::NoEntry) => {}
-            Err(e) => return Err(e.into()),
-        }
-        // Fall back to the pre-rename service name; if found, migrate it forward
-        // so subsequent loads hit the new name directly.
-        let legacy = crate::secure_store::entry(LEGACY_SERVICE, user_id)?;
-        match legacy.get_password() {
-            Ok(pw) => {
-                let _ = self.save(user_id, &pw);
-                let _ = legacy.delete_credential();
-                Ok(Some(pw))
-            }
+            Ok(pw) => Ok(Some(pw)),
             Err(crate::secure_store::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
 
     fn delete(&self, user_id: &str) -> Result<()> {
-        for service in [SERVICE, LEGACY_SERVICE] {
-            let entry = crate::secure_store::entry(service, user_id)?;
-            match entry.delete_credential() {
-                Ok(()) | Err(crate::secure_store::Error::NoEntry) => {}
-                Err(e) => return Err(e.into()),
-            }
+        let entry = crate::secure_store::entry(SERVICE, user_id)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(crate::secure_store::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.into()),
         }
-        Ok(())
     }
 }
 
