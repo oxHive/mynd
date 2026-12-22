@@ -331,6 +331,7 @@ mod tests {
             interval_seconds: 300,
             sync_on_store: false,
             sync_on_startup: false,
+            wardn_url: None,
         };
         let result = open_database(&sync, path.to_str().unwrap()).await;
         assert!(result.is_err());

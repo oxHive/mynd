@@ -218,6 +218,7 @@ async fn test_router_with_org() -> (Router, TempDir, TempDir) {
             interval_seconds: 60,
             sync_on_store: true,
             sync_on_startup: true,
+            wardn_url: None,
         }),
         "http://127.0.0.1:3457",
         events,
