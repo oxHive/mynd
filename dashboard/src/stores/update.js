@@ -44,6 +44,7 @@ export const useUpdateStore = defineStore('update', () => {
   async function startUpdate() {
     status.value = 'updating'
     error.value = null
+    updateStartedAt.value = null // the last attempt's; the server sends the new one
     try {
       await applyUpdate()
     } catch (err) {

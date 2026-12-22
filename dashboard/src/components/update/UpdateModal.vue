@@ -34,11 +34,26 @@ const title = computed(() => isUpdating.value
   ? `Updating to v${update.latestVersion}…`
   : `Update available: v${update.latestVersion}`)
 
-// The button that had focus is gone once the content switches.
-watch(isUpdating, async () => {
+// Another window can start the update too, so follow the status, not this dialog's button.
+watch(isUpdating, async (updating) => {
+  if (updating) trackUpdate()
+  else stopTracking()
+  // The button that had focus is gone once the content switches.
   await nextTick()
   titleRef.value?.focus()
 })
+
+function trackUpdate() {
+  timedOut.value = false
+  elapsed.value = 0
+  versionBeforeUpdate = update.currentVersion
+  startElapsedTimer()
+  startVersionPoll()
+}
+function stopTracking() {
+  stopElapsedTimer()
+  stopVersionPoll()
+}
 
 function startElapsedTimer() {
   stopElapsedTimer()
@@ -73,31 +88,12 @@ function stopVersionPoll() {
   pollTimer = null
 }
 
-async function onUpdate() {
-  timedOut.value = false
-  elapsed.value = 0
-  versionBeforeUpdate = update.currentVersion
-  await update.startUpdate()
-  if (!isUpdating.value) return // refused
-  startElapsedTimer()
-  startVersionPoll()
-}
-
 function onReloadClick() {
   window.location.reload()
 }
 
-onMounted(() => {
-  if (isUpdating.value) {
-    versionBeforeUpdate = update.currentVersion
-    startElapsedTimer()
-    startVersionPoll()
-  }
-})
-onBeforeUnmount(() => {
-  stopElapsedTimer()
-  stopVersionPoll()
-})
+onMounted(() => { if (isUpdating.value) trackUpdate() })
+onBeforeUnmount(stopTracking)
 </script>
 
 <template>
@@ -129,7 +125,7 @@ onBeforeUnmount(() => {
         <button v-if="update.manualCommand" type="button" class="hm-btn hm-btn-primary" @click="emit('close')">Close</button>
         <template v-else>
           <button type="button" class="hm-btn hm-btn-default" @click="emit('close')">Later</button>
-          <button type="button" class="hm-btn hm-btn-primary" @click="onUpdate">
+          <button type="button" class="hm-btn hm-btn-primary" @click="update.startUpdate()">
             {{ update.status === 'failed' ? 'Retry update' : 'Update' }}
           </button>
         </template>

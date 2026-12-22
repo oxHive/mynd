@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import UpdateModal from './UpdateModal.vue'
 import { useUpdateStore } from '../../stores/update.js'
 import { getUpdateState } from '../../api/update.js'
+import { getStatus } from '../../api/memories.js'
 
 vi.mock('../../api/update.js', () => ({ getUpdateState: vi.fn(), applyUpdate: vi.fn(async () => ({})) }))
 vi.mock('../../api/memories.js', async original => ({ ...await original(), getStatus: vi.fn(async () => ({})) }))
@@ -81,5 +82,39 @@ describe('UpdateModal (MYND-019)', () => {
     wrapper.unmount()
     expect(document.activeElement).toBe(opener)
     opener.remove()
+  })
+  describe('progress', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] }))
+    afterEach(() => vi.useRealTimers())
+    const now = () => Math.floor(Date.now() / 1000)
+
+    it('tracks an update started in another window while it is open', async () => {
+      await open()
+      getStatus.mockClear()
+      useUpdateStore().handleEvent({ type: 'update_progress', status: 'updating', started_at: now() })
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(dialog().textContent).toContain('Elapsed: 5s')
+      expect(getStatus).toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(buttons()).toEqual(['Reload page'])
+    })
+
+    it('stops polling once the update fails', async () => {
+      await open({ status: 'updating', update_started_at: now() })
+      useUpdateStore().handleEvent({ type: 'update_failed', error: 'x' })
+      await flushPromises()
+      getStatus.mockClear()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(getStatus).not.toHaveBeenCalled()
+    })
+
+    it('a retry does not inherit the failed attempt\'s start time', async () => {
+      await open({ status: 'failed', error: 'x', update_started_at: now() - 600 })
+      ;[...dialog().querySelectorAll('button')].at(-1).click()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(dialog().textContent).toContain('Elapsed: 0s')
+    })
   })
 })

@@ -119,6 +119,8 @@ function handleKeydown(e) {
   // The canvas already used this key (Space opens the keyboard cursor's node).
   if (e.defaultPrevented) return
   if (isEditableTarget(document.activeElement)) return
+  // Keys pressed in a dialog belong to it (Space scrolls the release notes).
+  if (document.activeElement?.closest('[role="dialog"]')) return
   if (e.code === 'Space') {
     // Space activates a focused control (button, select, link); don't steal it for pan mode.
     if (document.activeElement?.closest('button, select, a[href], summary, [role="button"], [role="tab"]')) return

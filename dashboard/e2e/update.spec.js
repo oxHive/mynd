@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures.js'
+import { test, expect, createMemory } from './fixtures.js'
 
 // The real backend has no newer release to offer, so its update state is mocked.
 async function mockUpdate(page, overrides = {}) {
@@ -81,4 +81,17 @@ test('a refused update can be retried or closed', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Retry update' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toBeHidden()
+})
+
+// With a memory, the graph is mounted behind every page and listens for Space (pan mode).
+test('Space scrolls the release notes when there are memories', async ({ page, api }) => {
+  await createMemory(api, { title: 'behind the dialog' })
+  await mockUpdate(page)
+  await page.goto('/#/graph')
+  await expect(page.locator('.graph-canvas')).toBeVisible()
+  await card(page).click()
+  const notes = page.getByRole('region', { name: 'Release notes' })
+  await notes.focus()
+  await page.keyboard.press('Space')
+  await expect.poll(() => notes.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
 })
