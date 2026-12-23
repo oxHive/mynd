@@ -1,1 +1,5 @@
-<template><button type="button">Try the demo</button></template>
+<script setup>
+import SignInPage from "./SignInPage.vue"
+import "./hosted.css"
+</script>
+<template><SignInPage /></template>
