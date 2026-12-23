@@ -20,7 +20,7 @@ Nothing else publishes the site. Pull requests only test it, on Cloudflare's loc
    ```
 
    It has no public address yet.
-2. In GitHub, create the environment `console` and let only tags matching `v*` deploy to it. Do this before the next release: GitHub creates a missing environment by itself, without that rule.
+2. In GitHub, create the environment `console` and let only tags matching `v*` deploy to it. Do this before the next release: GitHub creates a missing environment by itself, without that rule. Also add a tag ruleset that limits who can create `v*` tags, since anyone who can push one can use the token.
 3. In Cloudflare, create an account API token with the role Editor on the Worker `oxhive-console` only. Add it to the `console` environment as the secret `CLOUDFLARE_API_TOKEN`, and the account ID as `CLOUDFLARE_ACCOUNT_ID`. Don't add them as repository secrets, which every workflow can read.
 4. Attach the address: Workers & Pages > `oxhive-console` > Settings > Domains & Routes > Add > Custom Domain > `console.oxhive.dev`. The site is public from then on.
 5. Keep Cloudflare features that change pages, such as Web Analytics, off for this address. The live check fails if anything is added.
@@ -33,7 +33,7 @@ Cloudflare keeps the 100 newest versions. Older ones can be deleted after 30 day
 
 ## When the job fails
 
-The release itself is already out. Fix the cause, then re-run the failed job. Re-running the job of an older release publishes that older version.
+The release itself is already out. Fix the cause, then re-run the failed job. If the job was skipped because part of the release failed, such as Homebrew, re-run the failed jobs: that runs this one too. Re-running the job of an older release publishes that older version.
 
 To check the site by hand, build the tag that should be live, then run this in `dashboard/`:
 

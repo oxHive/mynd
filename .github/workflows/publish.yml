@@ -43,7 +43,9 @@ jobs:
   # After `release`, so the site never gets ahead of it and can't hold it up.
   hosted-site:
     needs: release
-    if: ${{ !contains(github.ref_name, '-rc') }}
+    # Keep !failure() && !cancelled(): without them GitHub skips this job, because
+    # some jobs inside `release` are always skipped.
+    if: ${{ !failure() && !cancelled() && !contains(github.ref_name, '-rc') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
