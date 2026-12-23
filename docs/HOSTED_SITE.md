@@ -44,3 +44,5 @@ node scripts/check-live.js https://console.oxhive.dev
 ## Changing a header
 
 Edit `dashboard/public-hosted/_headers` and the headers test in `dashboard/e2e-hosted/demo.spec.js`.
+
+Only `https://oxhive.dev` may show the site in a frame, and only `/demo/`.

@@ -3,21 +3,20 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { headersFor } from '../scripts/headers.js'
 
 const root = path.join(import.meta.dirname, '..')
 const built = file => fs.readFileSync(path.join(root, 'dist-hosted', file))
-const rightHeaders = () => Object.fromEntries(fs.readFileSync(path.join(root, 'dist-hosted/_headers'), 'utf8')
-  .split('\n').filter(l => l.startsWith('  ')).map(l => l.trim().split(/: (.*)/)))
 
 const check = (...args) => new Promise(resolve => execFile(process.execPath, [path.join(root, 'scripts/check-live.js'), ...args],
   (e, _out, err) => resolve({ code: e ? e.code : 0, err })))
 
 // Serves dist-hosted/. `changed`: other content, by path. `oldFor`: how long it still serves another version, in ms.
 const servers = []
-async function site({ headers = rightHeaders(), changed = {}, oldFor = 0 } = {}) {
+async function site({ headers = headersFor, changed = {}, oldFor = 0 } = {}) {
   const start = Date.now()
   const server = http.createServer((req, res) => {
-    res.writeHead(200, headers)
+    res.writeHead(200, headers(req.url))
     res.end(Date.now() - start < oldFor ? 'the previous version' : changed[req.url] ?? built(req.url.replace(/\/$/, '/index.html')))
   })
   servers.push(server)
@@ -31,9 +30,15 @@ test('the live check passes on the site it was built for', async ({ baseURL }) =
 })
 
 test('the live check fails when a header is missing', async () => {
-  const { code, err } = await check(await site({ headers: {} }))
+  const { code, err } = await check(await site({ headers: () => ({}) }))
   expect(code).toBe(1)
   expect(err).toContain('Content-Security-Policy')
+})
+
+test("the live check fails when the landing page can't embed the demo", async () => {
+  const { code, err } = await check(await site({ headers: () => headersFor('/') }))
+  expect(code).toBe(1)
+  expect(err).toContain('/demo/ has Content-Security-Policy')
 })
 
 test('the live check fails when an older build is served', async () => {

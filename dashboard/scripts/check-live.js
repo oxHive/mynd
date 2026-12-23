@@ -3,21 +3,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { headersFor } from './headers.js'
 
 const [url, seconds = '0'] = process.argv.slice(2)
 const dir = path.join(import.meta.dirname, '../dist-hosted')
 const files = fs.readdirSync(dir, { recursive: true }).filter(f => f !== '_headers' && fs.statSync(path.join(dir, f)).isFile())
-const headers = fs.readFileSync(path.join(dir, '_headers'), 'utf8').split('\n').filter(l => l.startsWith('  ')).map(l => l.trim().split(/:\s*(.*)/))
-if (!headers.length) throw new Error('dist-hosted/_headers has no headers')
 
 async function check(file) {
   const found = []
-  const address = new URL(`/${file.replace(/index\.html$/, '')}`, url).href
+  const pathname = `/${file.replace(/index\.html$/, '')}`
+  const address = new URL(pathname, url).href
   try {
     const res = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
     if (res.status !== 200) found.push(`${address} answered ${res.status}`)
     else if (!fs.readFileSync(path.join(dir, file)).equals(Buffer.from(await res.arrayBuffer()))) found.push(`${address} is not this build: another version, or something changed it`)
-    for (const [name, value] of headers) {
+    for (const [name, value] of Object.entries(headersFor(pathname))) {
       const got = res.headers.get(name)
       if (got !== value) found.push(`${address} has ${name}: ${got ?? '(missing)'}\n  expected: ${value}`)
     }

@@ -62,10 +62,10 @@ test('sign-in to demo, every view has content', async ({ page }) => {
 })
 
 test('every answer has the security headers, and a missing file is a 404', async ({ request }) => {
-  for (const [path, status] of [['/', 200], ['/demo/', 200], ['/assets/gone.js', 404]]) {
+  for (const [path, status, embedders] of [['/', 200, "'none'"], ['/demo/', 200, 'https://oxhive.dev'], ['/assets/gone.js', 404, "'none'"]]) {
     const res = await request.get(path)
     expect(res.status()).toBe(status)
-    expect(res.headers()['content-security-policy']).toBe("default-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    expect(res.headers()['content-security-policy']).toBe(`default-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors ${embedders}`)
     expect(res.headers()['x-content-type-options']).toBe('nosniff')
   }
 })
