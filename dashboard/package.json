@@ -18,6 +18,7 @@
     "preview": "vite preview",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
+    "test:hosted": "playwright test -c playwright.hosted.config.js",
     "test:e2e:ui": "playwright test --headed --workers=1"
   },
   "dependencies": {
