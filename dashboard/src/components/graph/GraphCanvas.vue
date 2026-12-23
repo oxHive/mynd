@@ -60,6 +60,24 @@ function savePinnedPosition(id, x, y) {
 }
 
 let transform = loadCamera()
+// Without a remembered view, keep every memory in the window until the view is moved or a memory is clicked.
+let autoFit = !readStored(CAMERA_KEY)
+let fitting = false
+
+function fitAll() {
+  const canvas = canvasEl.value
+  const w = canvas?.clientWidth, h = canvas?.clientHeight
+  if (!autoFit || !nodes.length || !w || !h) return
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y)
+  const pad = 80 // node, label and project box
+  const left = Math.min(...xs) - pad, right = Math.max(...xs) + pad
+  const top = Math.min(...ys) - pad, bottom = Math.max(...ys) + pad
+  const k = Math.max(0.2, Math.min(1, w / (right - left), h / (bottom - top)))
+  fitting = true
+  select(canvas).call(zoomBehavior.transform, zoomIdentity
+    .translate(w / 2 - k * (left + right) / 2, h / 2 - k * (top + bottom) / 2).scale(k))
+  fitting = false
+}
 let zoomBehavior = null
 
 // Single rAF gate for all redraw triggers (sim ticks, zoom, drag, filters).
@@ -630,7 +648,7 @@ function startSimulation(force = false) {
     // Collision reserves label width, not just the hex — labels were the
     // thing actually overlapping at nodeRadius + 8.
     .force('collision', forceCollide().radius(collideRadius))
-    .on('tick', scheduleDraw)
+    .on('tick', () => { fitAll(); scheduleDraw() })
     .on('end', freezeLayout)
 }
 
@@ -812,6 +830,7 @@ function handleWheel(e) {
 // convention in most canvas/design tools where the scroll-wheel click is a
 // dedicated pan gesture independent of whichever tool is active.
 function handleMouseDown(e) {
+  autoFit = false
   if (e.button !== 1) return
   e.preventDefault()
   middlePanning = true
@@ -851,6 +870,7 @@ onMounted(() => {
       startSimulation(true)
       return
     }
+    fitAll()
     // Opening the detail panel narrows the canvas: keep the keyboard cursor in view.
     const id = kbActive.value && validCursor()
     if (id) focusNode(id)
@@ -884,13 +904,14 @@ onMounted(() => {
       }
     })
     .on('zoom', event => {
+      if (!fitting) autoFit = false
       transform.x = event.transform.x
       transform.y = event.transform.y
       transform.k = event.transform.k
       scheduleDraw()
     })
     .on('end', event => {
-      saveCamera()
+      if (!fitting) saveCamera() // only a view someone chose is remembered
       if (event.sourceEvent?.type !== 'wheel') {
         panning = false
         if (panMode.value) canvasEl.value.style.cursor = 'grab'
@@ -898,7 +919,9 @@ onMounted(() => {
     })
   const sel = select(canvasEl.value)
   sel.call(zoomBehavior)
+  fitting = true // the starting view, not a move
   sel.call(zoomBehavior.transform, zoomIdentity.translate(transform.x, transform.y).scale(transform.k))
+  fitting = false
 
   // Dragging never restarts the simulation: after freezeLayout every other
   // node is fixed, so moving one node just moves that node — its edges follow

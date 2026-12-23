@@ -164,3 +164,45 @@ test.describe('on a phone with a dark theme', () => {
     expect(local.y).toBeGreaterThan(demo.y)
   })
 })
+
+// True when nothing is drawn along the canvas edges, so no memory is cut off.
+const edgesEmpty = page => page.getByLabel('Memory graph').evaluate(c => {
+  const { width: w, height: h } = c, ctx = c.getContext('2d')
+  if (!w || !h) return false
+  const strips = [[0, 0, w, 4], [0, h - 4, w, 4], [0, 0, 4, h], [w - 4, 0, 4, h]].map(r => ctx.getImageData(...r).data)
+  return strips.every(d => d.every((v, i) => v === d[i % 4]))
+})
+const camera = page => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))
+
+for (const [how, open] of [
+  ['opened first', async page => page.goto('/#/graph')],
+  ['opened after another view', async page => { await page.goto('/#/memories'); await page.waitForTimeout(6000); await nav(page, 'Graph').click() }],
+]) {
+  test(`the graph fits the window, ${how}`, async ({ page }) => {
+    await open(page)
+    await page.waitForTimeout(6000) // the layout settles
+    expect(await edgesEmpty(page)).toBe(true)
+    expect(await camera(page)).toBe(null) // only a view someone chose is remembered
+  })
+}
+
+test('the graph stops fitting once the view is moved', async ({ page }) => {
+  await page.goto('/#/graph')
+  await page.getByLabel('Memory graph').hover()
+  await page.waitForTimeout(1000)
+  expect(await edgesEmpty(page)).toBe(true)
+  await page.mouse.wheel(0, -600) // zoom in
+  await expect.poll(() => camera(page)).not.toBe(null)
+  await page.waitForTimeout(1500) // the layout is still settling
+  expect(await edgesEmpty(page)).toBe(false)
+})
+
+test('"Use local Mynd" stays on one line', async ({ page }) => {
+  await page.goto('/')
+  const lines = await page.locator('.signin__tile:disabled strong').evaluate(el => {
+    const range = document.createRange()
+    range.selectNodeContents(el.firstChild)
+    return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size
+  })
+  expect(lines).toBe(1)
+})

@@ -25,7 +25,7 @@
 .signin__tile--demo:active { transform: none; }
 .signin__art { display: block; width: 100%; height: 104px; background: var(--tint-soft); }
 .signin__tiletext { flex: 1; padding: 12px 14px 14px; }
-.signin__tile strong { display: flex; align-items: center; gap: 6px; font-family: var(--font-headline); font-size: var(--fs-body); font-weight: 700; color: var(--fg-strong); }
+.signin__tile strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: var(--font-headline); font-size: var(--fs-body); font-weight: 700; color: var(--fg-strong); }
 .signin__tile strong .material-symbols-outlined { font-size: 17px; transition: transform .18s ease-out; }
 .signin__desc { display: block; margin-top: 3px; font-size: var(--fs-caption); line-height: 1.45; color: var(--fg-muted); }
 /* The demo is the only choice that works yet, so it is filled: white on --workspace is 5.7:1. */
