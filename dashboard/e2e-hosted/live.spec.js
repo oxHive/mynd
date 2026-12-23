@@ -5,20 +5,20 @@ import http from 'node:http'
 import path from 'node:path'
 
 const root = path.join(import.meta.dirname, '..')
-const built = () => fs.readFileSync(path.join(root, 'dist-hosted/index.html'), 'utf8')
+const built = file => fs.readFileSync(path.join(root, 'dist-hosted', file))
 const rightHeaders = () => Object.fromEntries(fs.readFileSync(path.join(root, 'dist-hosted/_headers'), 'utf8')
   .split('\n').filter(l => l.startsWith('  ')).map(l => l.trim().split(/: (.*)/)))
 
 const check = (...args) => new Promise(resolve => execFile(process.execPath, [path.join(root, 'scripts/check-live.js'), ...args],
   (e, _out, err) => resolve({ code: e ? e.code : 0, err })))
 
-// A site that answers every path the same way. `oldFor`: how long it still serves another page, in ms.
+// Serves dist-hosted/. `changed`: other content, by path. `oldFor`: how long it still serves another version, in ms.
 const servers = []
-async function site({ headers = rightHeaders(), body = built(), oldFor = 0 } = {}) {
+async function site({ headers = rightHeaders(), changed = {}, oldFor = 0 } = {}) {
   const start = Date.now()
-  const server = http.createServer((_req, res) => {
+  const server = http.createServer((req, res) => {
     res.writeHead(200, headers)
-    res.end(Date.now() - start < oldFor ? 'the previous version' : body)
+    res.end(Date.now() - start < oldFor ? 'the previous version' : changed[req.url] ?? built(req.url === '/' ? 'index.html' : req.url))
   })
   servers.push(server)
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -37,16 +37,23 @@ test('the live check fails when a header is missing', async () => {
 })
 
 test('the live check fails when an older build is served', async () => {
-  const { code, err } = await check(await site({ body: '<!doctype html><title>Mynd</title>' }))
+  const { code, err } = await check(await site({ changed: { '/': '<!doctype html><title>Mynd</title>' } }))
   expect(code).toBe(1)
   expect(err).toContain('not this build')
 })
 
 test('the live check fails when something is added to the page', async () => {
   const added = '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>'
-  const { code, err } = await check(await site({ body: built().replace('</body>', added) }))
+  const { code, err } = await check(await site({ changed: { '/': built('index.html').toString().replace('</body>', added) } }))
   expect(code).toBe(1)
   expect(err).toContain('not this build')
+})
+
+test('the live check fails when a file the page loads later is wrong', async () => {
+  const chunk = `/assets/${fs.readdirSync(path.join(root, 'dist-hosted/assets')).find(f => /^HostedApp.*\.js$/.test(f))}`
+  const { code, err } = await check(await site({ changed: { [chunk]: '' } }))
+  expect(code).toBe(1)
+  expect(err).toContain(`${chunk} is not this build`)
 })
 
 test('the live check waits for the new version', async () => {
