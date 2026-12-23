@@ -20,8 +20,28 @@ Nothing else publishes the site. Pull requests only test it, on Cloudflare's loc
    ```
 
    It has no public address yet.
-2. In GitHub, create the environment `console` and let only tags matching `v*` deploy to it. Do this before the next release: GitHub creates a missing environment by itself, without that rule. Also add a tag ruleset that limits who can create `v*` tags, since anyone who can push one can use the token.
-3. In Cloudflare, create an account API token with the role Editor on the Worker `oxhive-console` only. Add it to the `console` environment as the secret `CLOUDFLARE_API_TOKEN`, and the account ID as `CLOUDFLARE_ACCOUNT_ID`. Don't add them as repository secrets, which every workflow can read.
+2. In GitHub, set up two rules. Do this before the next release: GitHub creates a missing environment by itself, without the first rule.
+
+   **Which refs can use the secrets.** In Settings > Environments, create `console`. Under Deployment branches and tags, choose Selected branches and tags, then add one rule with the ref type Tag and the name pattern `v*`. Add no other rule, not even for `main`.
+
+   **Who can create those tags.** The first rule only checks the tag's name, so anyone who can push a `v*` tag can use the token. In Settings > Rules > Rulesets > New ruleset > New tag ruleset, set:
+
+   | Setting | Value |
+   |---|---|
+   | Name | `release tags` |
+   | Enforcement status | Active |
+   | Bypass list | Repository admin, or the role that releases. Without it nobody can push a release tag. |
+   | Target tags | Include by pattern: `v*` |
+   | Rules | Restrict creations, Restrict updates, Restrict deletions |
+
+3. In Cloudflare, create an account API token with the role Editor on the Worker `oxhive-console` only. In GitHub, under Settings > Environments > `console` > Environment secrets, add:
+
+   | Name | Value |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | the token |
+   | `CLOUDFLARE_ACCOUNT_ID` | the account ID, which `bunx wrangler whoami` shows |
+
+   Add both as environment secrets, not variables: the workflow reads them from `secrets`. Don't add them as repository secrets, which every workflow can read.
 4. Attach the address: Workers & Pages > `oxhive-console` > Settings > Domains & Routes > Add > Custom Domain > `console.oxhive.dev`. The site is public from then on.
 5. Keep Cloudflare features that change pages, such as Web Analytics, off for this address. The live check fails if anything is added.
 
