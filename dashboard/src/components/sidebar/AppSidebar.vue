@@ -10,6 +10,10 @@ import OrgIdentity from './OrgIdentity.vue'
 import { orgActive } from '../../lib/org.js'
 import logoUrl from '../../assets/oxhive-logo-white.png'
 import { BASE } from '../../api/client.js'
+import DemoConnection from '../../hosted/DemoConnection.vue'
+
+// The flag is written out in each file: imported from a shared one, demo code ends up in the embedded build.
+const Demo = __HOSTED__ ? DemoConnection : null
 
 const ui = useUiStore()
 const feedback = useFeedbackStore()
@@ -159,17 +163,20 @@ const tipClass = id => [RAIL_TIP, hiddenTip.value === id ? '' : RAIL_TIP_SHOWN]
 
     <!-- Status footer -->
     <div class="m-3 flex flex-col rounded-[8px] border border-side-border bg-side-raised p-3.5 rail:m-2 rail:items-center rail:px-0 rail:py-3">
-      <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
-      <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
-        <span
-          class="h-[7px] w-[7px] shrink-0 rounded-full"
-          :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
-        ></span>
-        <span class="font-headline text-ui font-semibold text-side-fg rail:sr-only">{{ connected ? 'Connected' : 'Disconnected' }}</span>
-        <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
-      </div>
-      <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
-      <div v-if="orgSyncStatusText" data-testid="org-sync-line" class="mt-1.5 flex items-center gap-[7px] text-caption rail:hidden" :class="[orgSyncWarn ? 'text-gold-dark' : 'text-side-muted', orgSyncDot ? '' : 'ml-[15px]']"><span v-if="orgSyncDot" data-testid="org-sync-dot" class="h-[7px] w-[7px] shrink-0 rounded-full" :class="orgSyncDot"></span>{{ orgSyncStatusText }}</div>
+      <component :is="Demo" v-if="Demo" />
+      <template v-else>
+        <!-- rail:self-stretch: the card centers its children, which would shrink this row (and its title's hover target) to the 7px dot. -->
+        <div class="flex items-center gap-2 rail:justify-center rail:self-stretch" :title="connectionTitle">
+          <span
+            class="h-[7px] w-[7px] shrink-0 rounded-full"
+            :class="connected ? 'bg-ok-dot shadow-[0_0_0_3px_rgba(95,184,122,0.18)]' : 'bg-err-dot'"
+          ></span>
+          <span class="font-headline text-ui font-semibold text-side-fg rail:sr-only">{{ connected ? 'Connected' : 'Disconnected' }}</span>
+          <span v-if="connected && syncStatusText" class="ml-auto text-micro rail:sr-only" :class="syncWarn ? 'text-gold-dark' : 'text-side-muted'">{{ syncStatusText }}</span>
+        </div>
+        <div class="ml-[15px] mt-1 font-headline text-caption tabular-nums text-side-muted rail:hidden">{{ serverAddress }}</div>
+        <div v-if="orgSyncStatusText" data-testid="org-sync-line" class="mt-1.5 flex items-center gap-[7px] text-caption rail:hidden" :class="[orgSyncWarn ? 'text-gold-dark' : 'text-side-muted', orgSyncDot ? '' : 'ml-[15px]']"><span v-if="orgSyncDot" data-testid="org-sync-dot" class="h-[7px] w-[7px] shrink-0 rounded-full" :class="orgSyncDot"></span>{{ orgSyncStatusText }}</div>
+      </template>
 
       <div class="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[4px] bg-side-border rail:hidden">
         <button

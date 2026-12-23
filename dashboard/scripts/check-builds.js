@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const PHRASES = ['Try the demo', 'Not available in the demo', 'Prices are integers in cents']
+const PHRASES = ['Try the demo', 're trying a demo', 'Not available in the demo', 'This page only', 'With Mynd installed, this copies', 'Prices are integers in cents']
 
 const root = path.join(import.meta.dirname, '..')
 const read = dir => fs.readdirSync(path.join(root, dir), { recursive: true })
