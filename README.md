@@ -111,7 +111,7 @@ cd mynd
 cargo install --path .
 ```
 
-`bun run build:hosted` in `dashboard/` builds the hosted site instead: a sign-in page and a demo with sample data, which never contacts a server. It goes to `dashboard/dist-hosted/` and is not part of the binary. `bun run test:hosted` runs its browser tests.
+`bun run build:hosted` in `dashboard/` builds the hosted site instead: a sign-in page and a demo with sample data, which never contacts a server. It goes to `dashboard/dist-hosted/` and is not part of the binary. `bun run test:hosted` runs its browser tests. [docs/HOSTED_SITE.md](docs/HOSTED_SITE.md) covers how it is published.
 
 ### Claude Code
 

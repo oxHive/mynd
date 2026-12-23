@@ -20,19 +20,21 @@ export default defineConfig({
         html: html.replace(/\s*<script src="\/config\.js"><\/script>/, ''),
         tags: [{ tag: 'meta', attrs: { name: 'viewport', content: 'width=device-width, initial-scale=1' }, injectTo: 'head' }],
       }),
+      // The demo's address, /demo/, is the same page.
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          this.emitFile({ type: 'asset', fileName: 'demo/index.html', source: bundle['index.html'].source })
+        },
+      },
     },
   ],
   server: {
     port: 5173,
     proxy: { '/api': `http://localhost:${process.env.MYND_E2E_PORT || 3456}` },
   },
-  // The policy planned for the hosted site (#254): the demo can't contact anything.
-  preview: hosted ? {
-    headers: {
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:; "
-        + "style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-    },
-  } : {},
+  // public-hosted/_headers holds the hosted site's security headers, read by Cloudflare.
+  publicDir: hosted ? 'public-hosted' : 'public',
   build: {
     outDir: 'dist',
     // Wipes dist/, including the tracked dist/.gitkeep that src/http.rs's

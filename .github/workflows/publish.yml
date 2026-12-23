@@ -39,6 +39,39 @@ jobs:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       DISCORD_ALERT_WEBHOOK_URL: ${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
 
+  # The hosted dashboard at console.oxhive.dev, see docs/HOSTED_SITE.md.
+  # After `release`, so the site never gets ahead of it and can't hold it up.
+  hosted-site:
+    needs: release
+    # Keep !failure() && !cancelled(): without them GitHub skips this job, because
+    # some jobs inside `release` are always skipped.
+    if: ${{ !failure() && !cancelled() && !contains(github.ref_name, '-rc') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment:
+      name: console
+      url: https://console.oxhive.dev
+    concurrency: hosted-site
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: dashboard/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build:hosted
+      - run: bunx wrangler deploy --tag "$GITHUB_REF_NAME"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: node scripts/check-live.js https://console.oxhive.dev 90
+
   publish-opencode:
     # Disabled: npm publish fails with a 404 (run 42495857762). Remove this
     # `if` to re-enable.
