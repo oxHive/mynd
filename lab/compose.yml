@@ -51,7 +51,7 @@ services:
 
   # No auth: Wardn can't issue tokens yet (oxHive/wardn#31).
   sqld:
-    image: ghcr.io/tursodatabase/libsql-server:latest
+    image: ghcr.io/tursodatabase/libsql-server:v0.24.33
     container_name: mynd-lab-sqld
     environment:
       SQLD_HTTP_LISTEN_ADDR: 0.0.0.0:8080

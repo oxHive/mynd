@@ -901,7 +901,7 @@ Linux, Podman, `podman-compose`, `just`, `jq` and Bun.
 ```sh
 just lab-up        # wipe the lab, then build and start a fresh one
 just lab-restart   # rebuild mynd and restart the devices, keeping their data
-just lab-check     # check that Hive and org sync work and pi is empty
+just lab-check     # check that Hive and org sync work
 just lab-down      # remove the containers and their data
 ```
 

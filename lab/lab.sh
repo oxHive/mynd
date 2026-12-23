@@ -7,8 +7,10 @@ cd "$(dirname "$0")/.."
 devices=(laptop:4456 desktop:4556 pi:4656)
 
 die() { echo "lab: $*" >&2; exit 1; }
+# A device that accepts a connection but never answers must fail, not hang.
+fetch() { curl -fsS --max-time 5 "$@"; }
 compose() { podman-compose -p mynd-lab -f lab/compose.yml "$@"; }
-memories() { curl -fsS "http://127.0.0.1:$1/api/v1/memories?limit=1000"; }
+memories() { fetch "http://127.0.0.1:$1/api/v1/memories?limit=1000"; }
 
 # Runs a command until it succeeds, for up to $1 seconds.
 wait_for() {
@@ -31,10 +33,10 @@ wait_ready() {
   local d port
   for d in "${devices[@]}"; do
     port=${d#*:}
-    wait_for 60 curl -fsS --fail-early "http://127.0.0.1:$port/api/v1/status" "http://127.0.0.1:$((port + 3))/" \
+    wait_for 60 fetch --fail-early "http://127.0.0.1:$port/api/v1/status" "http://127.0.0.1:$((port + 3))/" \
       || { logs; die "${d%:*} did not start within 60 s"; }
   done
-  wait_for 60 curl -fsS http://127.0.0.1:7788/healthz \
+  wait_for 60 fetch http://127.0.0.1:7788/healthz \
     || { podman logs --tail 30 mynd-lab-wardn >&2 || true; die "wardn did not start within 60 s"; }
 }
 
@@ -103,6 +105,7 @@ up() {
   compose up -d
   wait_ready
   pair
+  pi_is_empty
 
   echo
   echo "Lab is up, with wardn from $wardn_source"
@@ -120,6 +123,13 @@ pair() {
     || { logs; die "laptop did not issue a pairing code"; }
   # shellcheck disable=SC2086 # the printed command, split into its words
   podman exec mynd-lab-desktop $join || { logs; die "desktop could not join laptop"; }
+}
+
+# Only on a fresh lab: pi can be paired by hand later.
+pi_is_empty() {
+  local count
+  count=$(memories 4656 | jq .count) || { logs; die "pi does not answer"; }
+  [ "$count" = 0 ] || die "pi should be empty but has $count memories"
 }
 
 restart() {
@@ -155,7 +165,7 @@ hive_ids() { memories "$1" | jq -r '.memories[] | select(.layer != "org") | .id'
 
 # Stores a memory on laptop: title, layer.
 store() {
-  curl -fsS -o /dev/null -H 'content-type: application/json' \
+  fetch -o /dev/null -H 'content-type: application/json' \
     -d "{\"title\":\"$1\",\"content\":\"Written by lab-check.\",\"tags\":[],\"layer\":\"$2\"}" \
     http://127.0.0.1:4456/api/v1/memories \
     || { logs; die "check failed: laptop refused a memory in layer $2"; }
@@ -172,18 +182,16 @@ org_synced() {
 }
 
 check() {
-  local title count
+  local title
   title="lab-check $(date +%s)-$$"
   # A new one each time: devices that synced earlier still hold the same ids.
   store "$title" workspace
   wait_for 90 hive_synced \
     || { logs; die "check failed: laptop and desktop don't hold the same memories after 90 s"; }
-  count=$(memories 4656 | jq .count) || { logs; die "check failed: pi does not answer"; }
-  [ "$count" = 0 ] || die "check failed: pi should be empty but has $count memories"
   store "$title" org
   wait_for 60 org_synced "$title" \
     || { logs; die "check failed: an org memory from laptop did not reach desktop within 60 s"; }
-  echo "lab-check passed: hive and org sync work, pi is empty"
+  echo "lab-check passed: hive and org sync work"
 }
 
 case "${1:-}" in
