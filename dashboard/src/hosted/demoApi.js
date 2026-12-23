@@ -1,7 +1,220 @@
-export async function demoRequest() {
-  throw new Error('Not available in the demo.')
+// The API of src/api/, answered from memory for the hosted demo. Nothing here sends a request.
+// Field names and rules follow the Rust handlers; a change there needs the same change here.
+import { version } from '../../package.json'
+import { matchesTagExpr } from './tagExpr.js'
+import { sampleData, tokensOf } from './sampleData.js'
+
+let db
+const openEvents = new Set()
+
+const now = () => Math.floor(Date.now() / 1000)
+const newId = prefix => prefix + crypto.randomUUID().replaceAll('-', '')
+const copy = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value))) // as over the network
+
+function fail(status, detail) {
+  throw Object.assign(new Error(`${status} ${detail}`), { status, detail })
+}
+const needsMynd = () => fail(403, 'Not available in the demo. Install Mynd to use this.')
+
+function find(list, id, what) {
+  return list.find(x => x.id === id) ?? fail(404, `no ${what} ${id}`)
+}
+
+function changed(type = 'changed') {
+  // Later, as from a server: the page has the answer to its own request first.
+  setTimeout(() => openEvents.forEach(e => e.onmessage?.({ data: JSON.stringify({ type }) })))
+}
+
+const newestFirst = (list, field) => [...list].sort((a, b) => b[field] - a[field])
+const byStatus = (list, query) => newestFirst(list.filter(x => !query.get('status') || x.status === query.get('status')), 'created_at')
+
+// ── memories ──
+const links = m => [...m.content.matchAll(/\[([^\]]+)\]\((?:(parent|child|sibling):)?(mem_[0-9a-f]{32})\)/g)]
+  .map(([, text, kind, target_id]) => ({ text, kind, target_id })).filter(l => l.target_id !== m.id)
+
+// Links in the text are connections: see sync_relationship_edges in src/store.rs.
+// Unlike there, a pending suggestion survives a save, or the sample ones would be gone at the start.
+function syncEdges(m) {
+  const wanted = links(m).filter(l => l.kind && db.memories.some(x => x.id === l.target_id))
+  const same = (e, l) => e.source_id === m.id && e.target_id === l.target_id && e.relationship === l.kind
+  db.edges = db.edges.filter(e => e.source_id !== m.id || !e.link_text || e.status === 'pending' || wanted.some(l => same(e, l)))
+  for (const l of wanted) {
+    const existing = db.edges.find(e => same(e, l))
+    if (!existing) {
+      db.edges.push({
+        id: newId('edge_'), source_id: m.id, target_id: l.target_id, relationship: l.kind, status: 'active',
+        created_at: m.updated_at, link_text: l.text, reason: null,
+      })
+    } else if (existing.link_text !== l.text) Object.assign(existing, { link_text: l.text, status: 'active' })
+  }
+}
+
+const projectOf = tags => tags.find(t => t.startsWith('project:'))?.slice(8)
+const cleanTags = tags => [...new Set(tags.map(t => t.toLowerCase()))].sort()
+
+function write(m, fields) {
+  const next = { ...m, ...fields, tags: cleanTags(fields.tags ?? m.tags) }
+  const ownText = next.content.split('\n').filter(l => !/^- \[[^\]]+\]\(child:mem_[0-9a-f]{32}\)\s*$/.test(l)).join('\n')
+  const tokens = tokensOf(next.title, ownText)
+  if (tokens > db.maxContentTokens) fail(422, `content is ${tokens} tokens, exceeds max_content_tokens (${db.maxContentTokens}). Split it into smaller memories.`)
+  if (next.tags.includes('role:root')) {
+    const root = db.memories.find(x => x.id !== m.id && x.tags.includes('role:root') && projectOf(x.tags) === projectOf(next.tags))
+    if (root) fail(422, `project ${projectOf(next.tags)} already has a root (${root.id}: ${root.title}); a store holds at most one root per project. Remove role:root from one of them first.`)
+  }
+  Object.assign(m, next, { updated_at: now(), token_count: tokensOf(next.title, next.content) })
+  if (!db.memories.includes(m)) db.memories.push(m)
+  syncEdges(m)
+  changed()
+  return m
+}
+
+function remove(gone) {
+  const kept = list => list.filter(x => !gone(x.memory_id))
+  db.memories = db.memories.filter(m => !gone(m.id))
+  db.edges = db.edges.filter(e => !gone(e.source_id) && !gone(e.target_id))
+  db.feedback = kept(db.feedback)
+  db.conflicts = kept(db.conflicts)
+  changed()
+}
+
+const memory = id => find(db.memories, id, 'memory')
+const pendingConflicts = () => db.conflicts.filter(c => c.status === 'pending').length
+
+function search(query) {
+  const q = query.get('q')
+  let matches
+  if (/^\s*(!?tag:|\()/.test(q)) {
+    try { matches = m => matchesTagExpr(q, m.tags); matches({ tags: [] }) } catch (e) { fail(422, e.message) }
+  } else matches = m => [m.title, m.content, ...m.tags].some(t => t.toLowerCase().includes(q.toLowerCase()))
+  const results = newestFirst(db.memories.filter(matches), 'updated_at').slice(0, 20)
+  return { count: results.length, results }
+}
+
+// See memory_tree in src/store.rs: what the root reaches, breadth first, then the project's other memories.
+function tree(project, layer) {
+  const pointers = m => links(m).filter(l => l.kind === 'child')
+  const exists = l => db.memories.some(m => m.id === l.target_id)
+  const pointer = ({ target_id, text }) => ({ target_id, text })
+  const own = db.memories.filter(m => m.tags.includes('project:' + project))
+  const root = own.find(m => m.tags.includes('role:root'))
+  const reached = root ? [root] : []
+  for (const m of reached) { // grows while it runs
+    for (const l of pointers(m)) {
+      const target = db.memories.find(x => x.id === l.target_id)
+      if (target && !reached.includes(target)) reached.push(target)
+    }
+  }
+  const rest = own.filter(m => !reached.includes(m)).sort((a, b) => a.title.localeCompare(b.title))
+  const nodes = [...reached, ...rest].map(m => ({
+    id: m.id, title: m.title, tags: m.tags, tokens: m.token_count, updated_at: m.updated_at,
+    role: m.tags.find(t => t === 'role:root' || t === 'role:index')?.slice(5) ?? null,
+    homes: db.memories.filter(x => pointers(x).some(l => l.target_id === m.id)).map(x => x.id).sort(),
+    pointers: pointers(m).map(pointer), reachable: reached.includes(m),
+    broken_pointers: pointers(m).filter(l => !exists(l)).map(l => l.target_id),
+    parent_links: links(m).filter(l => l.kind === 'parent').map(l => l.target_id),
+    cross_refs: links(m).filter(l => !l.kind && exists(l)).map(pointer),
+    broken_cross_refs: links(m).filter(l => !l.kind && !exists(l)).map(l => l.target_id),
+  }))
+  return { project, layer, root_id: root?.id ?? null, nodes }
+}
+
+// ── routes ── [method, path, handler({ id, body, query })]
+const ROUTES = [
+  ['GET', /^memories$/, () => ({ count: db.memories.length, memories: newestFirst(db.memories, 'updated_at') })],
+  ['POST', /^memories$/, ({ body }) => {
+    const m = { id: newId('mem_'), created_at: now(), layer: body.layer ?? 'workspace', memory_type: body.memory_type ?? 'project', tags: [] }
+    return { id: write(m, { title: body.title, content: body.content, tags: body.tags ?? [] }).id }
+  }],
+  ['POST', /^memories\/count-tokens$/, ({ body }) => ({ tokens: tokensOf(body.title ?? '', body.content ?? ''), max_content_tokens: db.maxContentTokens })],
+  ['DELETE', /^memories\/all$/, () => { const deleted = db.memories.length; remove(() => true); return { deleted } }],
+  ['PATCH', /^memories\/([^/]+)$/, ({ id, body }) => write(memory(id), body)],
+  ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
+  ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],
+  ['POST', /^memories\/([^/]+)\/tags\/remove$/, ({ id, body }) => write(memory(id), { tags: memory(id).tags.filter(t => !cleanTags(body.tags).includes(t)) })],
+  ['GET', /^search$/, ({ query }) => search(query)],
+  ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'workspace')],
+
+  ['GET', /^edges$/, () => ({ count: db.edges.length, edges: newestFirst(db.edges, 'created_at') })],
+  ['PATCH', /^edges\/([^/]+)$/, ({ id, body }) => { find(db.edges, id, 'edge').status = body.status; changed(); return { id, status: body.status } }],
+
+  ['GET', /^feedback$/, ({ query }) => { const items = byStatus(db.feedback, query); return { count: items.length, items } }],
+  ['POST', /^feedback$/, ({ body }) => {
+    const f = { id: newId('fb_'), memory_id: memory(body.memory_id).id, signal: body.signal, note: body.note ?? null, status: 'pending', created_at: now() }
+    db.feedback.push(f)
+    return { id: f.id }
+  }],
+  ['PATCH', /^feedback\/([^/]+)$/, ({ id, body }) => { find(db.feedback, id, 'feedback').status = body.status; return { id, status: body.status } }],
+  ['GET', /^conflicts$/, ({ query }) => { const conflicts = byStatus(db.conflicts, query); return { count: conflicts.length, conflicts } }],
+  ['POST', /^conflicts\/([^/]+)\/resolve$/, ({ id, body }) => {
+    const c = find(db.conflicts, id, 'conflict')
+    if (body.resolution === 'keep_local') write(memory(c.memory_id), { content: c.local_content })
+    c.status = body.resolution
+    return { resolved: true, id, resolution: body.resolution }
+  }],
+
+  ['GET', /^audit-proposals$/, () => ({ proposals: db.proposals.filter(p => p.status === 'pending') })],
+  ['POST', /^audit-proposals\/([^/]+)\/apply$/, ({ id }) => {
+    const p = find(db.proposals, id, 'proposal')
+    // The sample suggestion only updates; Mynd's can also create memories.
+    for (const { id: target, content, tags } of p.ops) write(memory(target), { content: content ?? memory(target).content, tags })
+    p.status = 'applied'
+    changed('audit_proposals')
+    return { applied: true, id, touched: p.ops.map(o => o.id) }
+  }],
+  ['POST', /^audit-proposals\/([^/]+)\/reject$/, ({ id }) => { find(db.proposals, id, 'proposal').status = 'rejected'; changed('audit_proposals'); return { rejected: true, id } }],
+  ['GET', /^audit-sessions\/current$/, () => ({ active: false, phase: 'idle', project: null, layer: 'workspace', queued_proposal_ids: [], revising_proposal_id: null })],
+  ['DELETE', /^audit-sessions\/current$/, () => ({ ended: true })],
+
+  ['GET', /^session-logs$/, ({ query }) => { const logs = db.sessionLogs.slice(0, +(query.get('limit') ?? 50)); return { count: logs.length, logs } }],
+  ['GET', /^status$/, () => ({
+    version, memory_count: db.memories.length, db_path: '',
+    sync: { enabled: false, last_synced_at: null, conflict_count: pendingConflicts() },
+    org: { configured: false }, agent: { kind: 'None', command: '' },
+  })],
+  ['GET', /^update$/, () => ({
+    available: false, status: 'idle', current_version: version, latest_version: version, release_notes_md: null,
+    release_url: null, checked_at: null, error: null, update_started_at: null, platform_supported: true,
+    apply_enabled: false, install_method: { kind: 'script' }, upgrade_command: null,
+  })],
+  ['GET', /^settings\/tags$/, () => ({ namespaces: db.namespaces, predefined: Object.keys(sampleData(0).namespaces), guard_predefined_namespaces: true })],
+  ['POST', /^settings\/tags$/, ({ body }) => { db.namespaces = body; return { saved: true } }],
+  ['GET', /^settings\/content-limits$/, () => ({ max_content_tokens: db.maxContentTokens })],
+  ['POST', /^settings\/content-limits$/, ({ body }) => {
+    if (!(body.max_content_tokens > 0)) fail(422, 'max_content_tokens must be a positive integer')
+    db.maxContentTokens = body.max_content_tokens
+    return { saved: true }
+  }],
+  ['GET', /^settings\/sync$/, () => ({ enabled: false, remote_url: '', interval_seconds: 300, sync_on_store: true, sync_on_startup: true, org_sync: null })],
+  ['GET', /^settings\/config$/, () => ({ editable: true, path: '~/.config/mynd/config.toml', restart_required: false, values: {}, api_keys: { sync: 'none', org_sync: 'none' } })],
+  ['GET', /^hive\/status$/, () => ({ enabled: false, identity: null, pending_conflict_count: 0, roster: [], sync_port: null })],
+  ['GET', /^hive\/trusted-networks$/, () => ({ trusted: [], current_network: null })],
+
+  // What only a real Mynd can do.
+  ['POST', /^audit-sessions(\/current\/revise)?$/, needsMynd],
+  ['POST', /^(update\/apply|restart|settings\/config|import)$/, needsMynd],
+  ['GET', /^export$/, needsMynd],
+  ['POST', /^hive\//, needsMynd],
+  ['DELETE', /^hive\//, needsMynd],
+]
+
+export function resetDemoData() {
+  db = copy(sampleData(now()))
+  db.memories.forEach(syncEdges)
+}
+resetDemoData()
+
+export async function demoRequest(method, path, body) {
+  const url = new URL(path, 'http://demo.invalid')
+  const name = url.pathname.replace('/api/v1/', '')
+  for (const [m, pattern, handler] of ROUTES) {
+    const match = m === method && name.match(pattern)
+    if (match) return copy(handler({ id: match[1] && decodeURIComponent(match[1]), body: copy(body), query: url.searchParams }))
+  }
+  return fail(404, `no demo answer for ${method} ${path}`)
 }
 
 export function openDemoEvents() {
-  return { onmessage: null, close() {} }
+  const events = { onmessage: null, close: () => openEvents.delete(events) }
+  openEvents.add(events)
+  return events
 }
