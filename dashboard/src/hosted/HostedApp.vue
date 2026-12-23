@@ -21,12 +21,16 @@ try {
 const ui = useUiStore()
 const theme = useThemeStore()
 
-// Any view address is the demo; without one, the sign-in page.
-const isDemo = () => !['', '#', '#/'].includes(location.hash)
+// The demo is at /demo/, the sign-in page at /. Both are the same page (vite.config.js), so going between them loads nothing.
+const isDemo = () => location.pathname.startsWith('/demo')
 const demo = ref(isDemo())
-const followHash = () => { demo.value = isDemo() }
-onMounted(() => window.addEventListener('hashchange', followHash))
-onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
+const followAddress = () => { demo.value = isDemo() }
+const goTo = address => {
+  history.pushState(null, '', address)
+  followAddress()
+}
+onMounted(() => window.addEventListener('popstate', followAddress))
+onBeforeUnmount(() => window.removeEventListener('popstate', followAddress))
 
 watchEffect(() => { theme.forceLight = !demo.value })
 // The sign-in page fits a phone. The dashboard doesn't, so there it is laid out as wide as without a viewport tag.
@@ -44,7 +48,7 @@ watch(demo, open => {
 
 function exit() {
   if (ui.navigationGuard && !ui.navigationGuard()) return
-  location.hash = ''
+  goTo('/')
 }
 
 function reset() {
@@ -56,7 +60,7 @@ if (history.state?.demoReset) {
   ui.showToast('Sample data restored')
 }
 
-const enter = () => { location.hash = '#/graph' }
+const enter = () => goTo('/demo/#/graph')
 </script>
 
 <template>

@@ -18,7 +18,7 @@ async function site({ headers = rightHeaders(), changed = {}, oldFor = 0 } = {})
   const start = Date.now()
   const server = http.createServer((req, res) => {
     res.writeHead(200, headers)
-    res.end(Date.now() - start < oldFor ? 'the previous version' : changed[req.url] ?? built(req.url === '/' ? 'index.html' : req.url))
+    res.end(Date.now() - start < oldFor ? 'the previous version' : changed[req.url] ?? built(req.url.replace(/\/$/, '/index.html')))
   })
   servers.push(server)
   await new Promise(done => server.listen(0, '127.0.0.1', done))

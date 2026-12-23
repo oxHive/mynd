@@ -33,7 +33,7 @@ test('sign-in to demo, every view has content', async ({ page }) => {
   await expect(signIn(page)).toBeFocused()
   await expectIconsDrawn(page)
   await page.getByRole('button', { name: 'Try the demo' }).click()
-  await expect(page).toHaveURL(/#\/graph$/)
+  await expect(page).toHaveURL(/\/demo\/#\/graph$/)
   await expect(demoBar(page)).toBeVisible()
   await expect(page.getByLabel('Memory graph')).toBeVisible()
   await expectIconsDrawn(page)
@@ -62,7 +62,7 @@ test('sign-in to demo, every view has content', async ({ page }) => {
 })
 
 test('every answer has the security headers, and a missing file is a 404', async ({ request }) => {
-  for (const [path, status] of [['/', 200], ['/assets/gone.js', 404]]) {
+  for (const [path, status] of [['/', 200], ['/demo/', 200], ['/assets/gone.js', 404]]) {
     const res = await request.get(path)
     expect(res.status()).toBe(status)
     expect(res.headers()['content-security-policy']).toBe("default-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
@@ -70,8 +70,15 @@ test('every answer has the security headers, and a missing file is a 404', async
   }
 })
 
+test('/demo opens the demo', async ({ page }) => {
+  await page.goto('/demo')
+  await expect(page).toHaveURL(/\/demo\/$/)
+  await expect(demoBar(page)).toBeVisible()
+  await expect(page.getByLabel('Memory graph')).toBeVisible()
+})
+
 const openMemory = async (page, title) => {
-  await page.goto('/#/memories')
+  await page.goto('/demo/#/memories')
   await page.getByLabel('Search memories').fill(title)
   await page.getByText(title, { exact: true }).filter({ visible: true }).first().click()
   await expect(page.locator('#mem-title')).toHaveValue(title)
@@ -121,7 +128,7 @@ test("an edit left open doesn't come back after a reload", async ({ page }) => {
 })
 
 test('a suggestion and an audit fix update the page', async ({ page }) => {
-  await page.goto('/#/graph')
+  await page.goto('/demo/#/graph')
   const badge = nav(page, 'Graph')
   await expect(badge).toContainText('4') // three connections and one fix
   await page.getByRole('button', { name: 'audit' }).click()
@@ -135,7 +142,7 @@ test('a suggestion and an audit fix update the page', async ({ page }) => {
 })
 
 test('the counts follow Clear all and a new memory', async ({ page }) => {
-  await page.goto('/#/settings')
+  await page.goto('/demo/#/settings')
   await page.getByRole('button', { name: 'Danger zone' }).click()
   await page.getByRole('button', { name: 'Clear all' }).click()
   await page.getByRole('dialog').getByRole('textbox').fill('DELETE')
@@ -153,18 +160,18 @@ test('the counts follow Clear all and a new memory', async ({ page }) => {
 test('the demo starts on Graph again after leaving with unsaved tag settings', async ({ page }) => {
   const dialogs = []
   page.on('dialog', d => { dialogs.push(d.message()); return d.dismiss() })
-  await page.goto('/#/settings')
+  await page.goto('/demo/#/settings')
   await page.getByRole('button', { name: 'Tags', exact: true }).click()
   await page.getByLabel('New namespace name').fill('mine')
   await page.keyboard.press('Enter')
-  await page.evaluate(() => { location.hash = '' }) // as with Back
+  await page.evaluate(() => { history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate')) }) // as with Back
   await page.getByRole('button', { name: 'Try the demo' }).click()
   await expect(page.getByLabel('Memory graph')).toBeVisible()
   expect(dialogs).toEqual([])
 })
 
 test('running an audit says it needs Mynd', async ({ page }) => {
-  await page.goto('/#/graph')
+  await page.goto('/demo/#/graph')
   await page.getByRole('button', { name: 'audit' }).click()
   await page.getByRole('button', { name: 'Run audit' }).click()
   await expect(page.getByText('Not available in the demo. Install Mynd to use this.')).toBeVisible()
@@ -198,8 +205,8 @@ const edgesEmpty = page => page.getByLabel('Memory graph').evaluate(c => {
 const camera = page => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))
 
 for (const [how, open] of [
-  ['opened first', async page => page.goto('/#/graph')],
-  ['opened after another view', async page => { await page.goto('/#/memories'); await page.waitForTimeout(6000); await nav(page, 'Graph').click() }],
+  ['opened first', async page => page.goto('/demo/#/graph')],
+  ['opened after another view', async page => { await page.goto('/demo/#/memories'); await page.waitForTimeout(6000); await nav(page, 'Graph').click() }],
 ]) {
   test(`the graph fits the window, ${how}`, async ({ page }) => {
     await open(page)
@@ -210,7 +217,7 @@ for (const [how, open] of [
 }
 
 test('the graph stops fitting once the view is moved', async ({ page }) => {
-  await page.goto('/#/graph')
+  await page.goto('/demo/#/graph')
   await page.getByLabel('Memory graph').hover()
   await page.waitForTimeout(1000)
   expect(await edgesEmpty(page)).toBe(true)
@@ -221,7 +228,7 @@ test('the graph stops fitting once the view is moved', async ({ page }) => {
 })
 
 test('the graph stays fitted while the arrow keys reach an outer memory', async ({ page }) => {
-  await page.goto('/#/graph')
+  await page.goto('/demo/#/graph')
   await page.waitForTimeout(6000) // the layout settles
   await page.keyboard.press('Shift') // so the focus counts as keyboard focus
   await page.getByLabel('Memory graph').focus()

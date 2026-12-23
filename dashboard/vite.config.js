@@ -20,6 +20,13 @@ export default defineConfig({
         html: html.replace(/\s*<script src="\/config\.js"><\/script>/, ''),
         tags: [{ tag: 'meta', attrs: { name: 'viewport', content: 'width=device-width, initial-scale=1' }, injectTo: 'head' }],
       }),
+      // The demo's address, /demo/, is the same page.
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          this.emitFile({ type: 'asset', fileName: 'demo/index.html', source: bundle['index.html'].source })
+        },
+      },
     },
   ],
   server: {

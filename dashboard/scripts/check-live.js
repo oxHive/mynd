@@ -12,7 +12,7 @@ if (!headers.length) throw new Error('dist-hosted/_headers has no headers')
 
 async function check(file) {
   const found = []
-  const address = new URL(file === 'index.html' ? '/' : `/${file}`, url).href
+  const address = new URL(`/${file.replace(/index\.html$/, '')}`, url).href
   try {
     const res = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
     if (res.status !== 200) found.push(`${address} answered ${res.status}`)

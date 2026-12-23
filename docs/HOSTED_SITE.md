@@ -1,6 +1,6 @@
 # The hosted site
 
-`https://console.oxhive.dev` serves the hosted build of `dashboard/`: a sign-in page and a demo with sample data. It is a Cloudflare Worker named `oxhive-console` that only serves static files (`dashboard/wrangler.jsonc`).
+`https://console.oxhive.dev` serves the hosted build of `dashboard/`: a sign-in page at `/` and a demo with sample data at `/demo/`. It is a Cloudflare Worker named `oxhive-console` that only serves static files (`dashboard/wrangler.jsonc`).
 
 ## How it is published
 
