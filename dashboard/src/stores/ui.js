@@ -60,7 +60,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    activeView, serverStatus, serverInfo, syncInfo, orgInfo, toast,
+    activeView, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
     registerNavigationGuard, clearNavigationGuard, requestActiveView,
     showToast, copyToClipboard, pollServerStatus,
   }

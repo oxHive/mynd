@@ -1,5 +1,54 @@
 <script setup>
-import SignInPage from "./SignInPage.vue"
-import "./hosted.css"
+// The hosted site: the sign-in page, and the demo behind it (MYND-020).
+import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import App from '../App.vue'
+import Toast from '../components/shared/Toast.vue'
+import { useThemeStore } from '../stores/theme.js'
+import { useUiStore } from '../stores/ui.js'
+import DemoBar from './DemoBar.vue'
+import SignInPage from './SignInPage.vue'
+import './hosted.css'
+
+// The demo starts fresh on every load. Before any store reads them.
+try {
+  for (const key of ['mynd.memories.drafts', 'mynd.graph.pinned', 'mynd.graph.camera']) localStorage.removeItem(key)
+} catch { /* storage unavailable */ }
+
+const ui = useUiStore()
+const theme = useThemeStore()
+
+// Any view address is the demo; without one, the sign-in page.
+const isDemo = () => !['', '#', '#/'].includes(location.hash)
+const demo = ref(isDemo())
+const followHash = () => { demo.value = isDemo() }
+onMounted(() => window.addEventListener('hashchange', followHash))
+onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
+
+watchEffect(() => { theme.forceLight = !demo.value })
+
+function exit() {
+  if (ui.navigationGuard && !ui.navigationGuard()) return
+  location.hash = ''
+}
+
+function reset() {
+  history.replaceState({ demoReset: true }, '')
+  location.reload()
+}
+if (history.state?.demoReset) {
+  history.replaceState(null, '')
+  ui.showToast('Sample data restored')
+}
+
+const enter = () => { location.hash = '#/graph' }
 </script>
-<template><SignInPage /></template>
+
+<template>
+  <App v-if="demo">
+    <template #notice><DemoBar @reset="reset" @exit="exit" /></template>
+  </App>
+  <template v-else>
+    <SignInPage @demo="enter" />
+    <Toast />
+  </template>
+</template>

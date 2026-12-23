@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('../App.vue', () => ({ default: { template: '<div data-testid="demo"><slot name="notice" /></div>' } }))
+
+import HostedApp from './HostedApp.vue'
+import { useThemeStore } from '../stores/theme.js'
+import { useUiStore } from '../stores/ui.js'
+
+window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
+
+let wrapper
+const goTo = async hash => {
+  location.hash = hash
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+  await flushPromises()
+}
+const start = () => (wrapper = mount(HostedApp, { attachTo: document.body }))
+const button = name => wrapper.findAll('button').find(b => b.text().startsWith(name))
+const inDemo = () => wrapper.find('[data-testid=demo]').exists()
+const onSignIn = () => wrapper.find('h1').exists() && !inDemo()
+
+beforeEach(() => {
+  localStorage.clear()
+  history.replaceState(null, '', '/')
+  setActivePinia(createPinia())
+})
+afterEach(() => wrapper.unmount())
+
+describe('HostedApp', () => {
+  it.each(['', '#', '#/'])('opens on the sign-in page at "%s"', async hash => {
+    history.replaceState(null, '', '/' + hash)
+    start()
+    expect(onSignIn()).toBe(true)
+  })
+
+  it('opens the demo from a link to a view', () => {
+    history.replaceState(null, '', '/#/memories')
+    start()
+    expect(inDemo()).toBe(true)
+    expect(location.hash).toBe('#/memories')
+  })
+
+  it('opens Graph with Try the demo, and Back returns', async () => {
+    start()
+    await button('Try the demo').trigger('click')
+    expect(location.hash).toBe('#/graph')
+    await goTo('#/graph')
+    expect(inDemo()).toBe(true)
+    await goTo('')
+    expect(onSignIn()).toBe(true)
+  })
+
+  it('leaves with Exit demo, unless unsaved changes are kept', async () => {
+    history.replaceState(null, '', '/#/settings')
+    start()
+    const ui = useUiStore()
+    ui.registerNavigationGuard(() => false)
+    await button('Exit demo').trigger('click')
+    expect(location.hash).toBe('#/settings')
+    ui.registerNavigationGuard(() => true)
+    await button('Exit demo').trigger('click')
+    expect(location.hash).toBe('')
+    await goTo('')
+    expect(onSignIn()).toBe(true)
+  })
+
+  it('clears what an earlier visit left, but keeps the theme', () => {
+    const old = ['mynd.memories.drafts', 'mynd.graph.pinned', 'mynd.graph.camera']
+    for (const key of [...old, 'mynd.theme']) localStorage.setItem(key, 'dark')
+    start()
+    expect(old.map(key => localStorage.getItem(key))).toEqual([null, null, null])
+    expect(localStorage.getItem('mynd.theme')).toBe('dark')
+  })
+
+  it('says so after a reset, once', async () => {
+    history.replaceState({ demoReset: true }, '', '/#/memories')
+    start()
+    expect(useUiStore().toast).toEqual({ message: 'Sample data restored', visible: true })
+    expect(history.state).toBe(null)
+    expect(location.hash).toBe('#/memories')
+  })
+
+  it('is light on the sign-in page and follows the theme in the demo', async () => {
+    localStorage.setItem('mynd.theme', 'dark')
+    start()
+    const theme = useThemeStore()
+    expect(theme.resolved).toBe('light')
+    await goTo('#/graph')
+    expect(theme.resolved).toBe('dark')
+    await goTo('')
+    expect(theme.resolved).toBe('light')
+  })
+})

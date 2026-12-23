@@ -127,13 +127,16 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <AppSidebar />
-      <main class="flex flex-1 overflow-hidden">
-        <AnalyticsView v-show="ui.activeView === 'analytics'" />
-        <MemoriesView v-show="ui.activeView === 'memories'" />
-        <GraphView v-show="ui.activeView === 'graph'" />
-        <FeedbackView v-show="ui.activeView === 'feedback'" />
-        <SettingsView v-show="ui.activeView === 'settings'" />
-      </main>
+      <div class="flex min-w-0 flex-1 flex-col">
+        <slot name="notice" />
+        <main class="flex min-h-0 flex-1 overflow-hidden">
+          <AnalyticsView v-show="ui.activeView === 'analytics'" />
+          <MemoriesView v-show="ui.activeView === 'memories'" />
+          <GraphView v-show="ui.activeView === 'graph'" />
+          <FeedbackView v-show="ui.activeView === 'feedback'" />
+          <SettingsView v-show="ui.activeView === 'settings'" />
+        </main>
+      </div>
       <!-- Global: open from any page whenever there are fixes or suggestions to review. -->
       <AuditPanel v-if="audit.panelOpen" />
       <UpdateModal
