@@ -2204,6 +2204,17 @@ async fn concurrent_writers_never_collide_on_the_shared_connection() {
                 .await?;
             store.update(&id, "t2", "c2", &[]).await?;
             store.set_meta("last_writer", &i.to_string()).await?;
+            // What hive runs in the background, next to the writes above (#264).
+            {
+                let _w = store.write().await;
+                let clear = "UPDATE memories SET hive_content_hash = NULL WHERE id = ?1";
+                store.conn.execute(clear, params![id.as_str()]).await?;
+            }
+            store.hive_manifest().await?;
+            store.hive_merge_roster(vec![]).await?;
+            store.hive_upsert_peer_status("hive_x", true, None).await?;
+            let deleted = format!("mem_d{i:031x}");
+            store.apply_incoming_tombstone(&deleted, 1).await?;
             anyhow::Ok(())
         }));
     }
@@ -2219,6 +2230,33 @@ async fn concurrent_writers_never_collide_on_the_shared_connection() {
             .expect("every write must have landed");
         assert_eq!(e.content, "c2");
     }
+}
+
+/// The peer's deletion has to wait for a write in progress before it compares
+/// dates, or it deletes the newer edit that write is saving.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peers_deletion_does_not_remove_an_edit_being_saved() {
+    let (s, _dir) = make_store().await;
+    let store = std::sync::Arc::new(s);
+    let id = "mem_00000000000000000000000000000001";
+    store.store(&test_row(id, "t", "c", &[])).await.unwrap();
+    let deleted_at = chrono_now() + 10;
+
+    let writing = store.write().await;
+    let peer = store.clone();
+    let deletion = tokio::spawn(async move { peer.apply_incoming_tombstone(id, deleted_at).await });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let edit = "UPDATE memories SET updated_at = ?2 WHERE id = ?1";
+    let edited_at = deleted_at + 1;
+    store
+        .conn
+        .execute(edit, params![id, edited_at])
+        .await
+        .unwrap();
+    drop(writing);
+
+    assert!(!deletion.await.unwrap().unwrap(), "nothing was deleted");
+    assert!(store.recall_by_id(id).await.unwrap().is_some());
 }
 
 /// `list_memories`/`search` batch their tag lookup 500 ids at a time; cross
