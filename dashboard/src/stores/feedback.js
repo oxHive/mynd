@@ -17,8 +17,7 @@ export const useFeedbackStore = defineStore('feedback', () => {
     try {
       const data = await api.listConflicts()
       conflicts.value = (data.conflicts ?? []).map(mapConflict)
-    } catch {
-      conflicts.value = []
+    } catch { /* also runs on every change event: keep what we have */
     } finally {
       loading.value = false
     }
@@ -28,9 +27,7 @@ export const useFeedbackStore = defineStore('feedback', () => {
     try {
       const data = await api.listFeedback()
       feedbackItems.value = data.items ?? []
-    } catch {
-      feedbackItems.value = []
-    }
+    } catch { /* keep what we have */ }
   }
 
   async function resolveConflict(id, resolution) {

@@ -68,6 +68,15 @@ const openMemory = async (page, title) => {
   await expect(page.locator('#mem-title')).toHaveValue(title)
 }
 
+test('the demo opens without loading more code', async ({ page }) => {
+  await page.goto('/')
+  await expect(signIn(page)).toBeFocused()
+  await page.route(/\.js$/, r => r.abort()) // offline, or a tab opened before a new deploy
+  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await expect(demoBar(page)).toBeVisible()
+  await expect(nav(page, 'Graph')).toContainText('4')
+})
+
 test('edits last until Reset', async ({ page }) => {
   await openMemory(page, 'Stock is reserved at checkout')
   await page.locator('#mem-title').fill('Stock is held for an hour')
@@ -153,7 +162,7 @@ test('running an audit says it needs Mynd', async ({ page }) => {
 })
 
 test.describe('on a phone with a dark theme', () => {
-  test.use({ viewport: { width: 360, height: 740 }, colorScheme: 'dark' })
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, colorScheme: 'dark' })
   test('the sign-in page is light and fits', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator('.signin')).toHaveCSS('background-color', 'rgb(247, 249, 251)')
@@ -162,6 +171,11 @@ test.describe('on a phone with a dark theme', () => {
     const [demo, local] = await page.locator('.signin__tile').evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => ({ x: r.x, y: r.y })))
     expect(local.x).toBe(demo.x)
     expect(local.y).toBeGreaterThan(demo.y)
+    // The dashboard needs more room than a phone has, so it is laid out wider and scaled down.
+    await page.getByRole('button', { name: 'Try the demo' }).click()
+    await expect.poll(() => page.evaluate(() => document.documentElement.clientWidth)).toBe(980)
+    await page.getByRole('button', { name: 'Exit demo' }).click()
+    await expect.poll(() => page.evaluate(() => document.documentElement.clientWidth)).toBe(360)
   })
 })
 
@@ -195,6 +209,16 @@ test('the graph stops fitting once the view is moved', async ({ page }) => {
   await expect.poll(() => camera(page)).not.toBe(null)
   await page.waitForTimeout(1500) // the layout is still settling
   expect(await edgesEmpty(page)).toBe(false)
+})
+
+test('the graph stays fitted while the arrow keys reach an outer memory', async ({ page }) => {
+  await page.goto('/#/graph')
+  await page.waitForTimeout(6000) // the layout settles
+  await page.keyboard.press('Shift') // so the focus counts as keyboard focus
+  await page.getByLabel('Memory graph').focus()
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp')
+  expect(await edgesEmpty(page)).toBe(true)
+  expect(await camera(page)).toBe(null)
 })
 
 test('"Use local Mynd" stays on one line', async ({ page }) => {

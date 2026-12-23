@@ -13,10 +13,13 @@ export default defineConfig({
     // Stringified static markup goes in through innerHTML, where the CSP's style-src 'self' blocks its style attributes.
     vue({ template: { compilerOptions: { hoistStatic: false } } }),
     tailwindcss(),
-    // Only the Rust server provides /config.js.
+    // Only the Rust server provides /config.js. The viewport is for the sign-in page on phones (HostedApp.vue).
     hosted && {
-      name: 'drop-config-js',
-      transformIndexHtml: html => html.replace(/\s*<script src="\/config\.js"><\/script>/, ''),
+      name: 'hosted-html',
+      transformIndexHtml: html => ({
+        html: html.replace(/\s*<script src="\/config\.js"><\/script>/, ''),
+        tags: [{ tag: 'meta', attrs: { name: 'viewport', content: 'width=device-width, initial-scale=1' }, injectTo: 'head' }],
+      }),
     },
   ],
   server: {

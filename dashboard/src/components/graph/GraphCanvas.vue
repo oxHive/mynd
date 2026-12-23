@@ -713,7 +713,8 @@ function focusNode(id) {
   cursorId = id
   const w = canvas.clientWidth, h = canvas.clientHeight
   let at = { x: node.x * transform.k + transform.x, y: node.y * transform.k + transform.y }
-  if (at.x < EDGE_MARGIN || at.x > w - EDGE_MARGIN || at.y < EDGE_MARGIN || at.y > h - EDGE_MARGIN) {
+  const margin = autoFit ? 0 : EDGE_MARGIN // fitted, the outer memories are near the edge but in view
+  if (at.x < margin || at.x > w - margin || at.y < margin || at.y > h - margin) {
     select(canvas).call(zoomBehavior.translateTo, node.x, node.y)
     at = { x: w / 2, y: h / 2 }
   }
