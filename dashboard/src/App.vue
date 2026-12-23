@@ -85,6 +85,9 @@ onMounted(async () => {
       if (data.type === 'changed' || data.type === 'audit_session') {
         memories.refreshSilently()
         graph.fetchEdges()
+        fb.fetchConflicts()
+        fb.fetchFeedback()
+        ui.pollServerStatus() // the sidebar's counts
       }
       if (data.type === 'update_available' || data.type === 'update_progress' || data.type === 'update_failed') {
         update.handleEvent(data)

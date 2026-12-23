@@ -164,7 +164,7 @@ export function sampleData(now) {
 
   const ops = byKey('tea-ops')
   const proposals = [{
-    id: 'prop_sample_1', project: 'teapot', layer: 'workspace', kind: 'stale-pointer', status: 'pending', base: {},
+    id: 'prop_sample_1', project: 'teapot', layer: 'workspace', kind: 'stale-pointer', status: 'pending', base: { [ops.id]: ops.content },
     summary: 'Say how long backups are kept in the pointer', created_at: ago(0.6),
     reason: 'The backups memory now says how long copies are kept, and the pointer to it does not.',
     ops: [{

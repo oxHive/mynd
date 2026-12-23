@@ -5,6 +5,7 @@ vi.mock('../api/client.js', async () => ({ request: (await import('./demoApi.js'
 import * as memories from '../api/memories.js'
 import * as edges from '../api/edges.js'
 import * as audit from '../api/audit.js'
+import { getSessionLogs } from '../api/sessionLogs.js'
 import { listFeedback, listConflicts, resolveConflict } from '../api/feedback.js'
 import { openDemoEvents, resetDemoData } from './demoApi.js'
 import { sampleData } from './sampleData.js'
@@ -186,6 +187,34 @@ describe('edits', () => {
     expect((await listFeedback()).items).toEqual([])
     await memories.createMemory({ title: 'First', content: 'x', tags: [], layer: 'workspace' })
     expect(await count()).toBe(1)
+  })
+
+  it('connect a plain mention as a sibling, once per target', async () => {
+    const target = (await memories.listMemories()).memories[0].id
+    const content = `[first](${target}) and [again](sibling:${target})`
+    const { id } = await memories.createMemory({ title: 'Mine', content, tags: ['project:teapot'], layer: 'workspace' })
+    expect((await edges.listEdges()).edges.filter(e => e.source_id === id))
+      .toMatchObject([{ target_id: target, relationship: 'sibling', status: 'active', link_text: 'first' }])
+    expect((await memories.getProjectTree('teapot')).nodes.find(n => n.id === id).cross_refs).toEqual([{ target_id: target, text: 'first' }])
+  })
+
+  it('clear suggestions and session logs with everything else', async () => {
+    const events = openDemoEvents()
+    const seen = []
+    events.onmessage = e => seen.push(JSON.parse(e.data).type)
+    await memories.deleteAllMemories()
+    await wait()
+    events.close()
+    expect((await audit.listProposals()).proposals).toEqual([])
+    expect((await getSessionLogs(50)).logs).toEqual([])
+    expect(seen.sort()).toEqual(['audit_proposals', 'changed'])
+  })
+
+  it('make an audit suggestion for the old text stale', async () => {
+    const [p] = (await audit.listProposals()).proposals
+    await memories.patchMemory(p.ops[0].id, { content: 'my own text' })
+    await expect(audit.applyProposal(p.id)).rejects.toMatchObject({ status: 409, detail: expect.stringContaining('re-run the audit') })
+    expect((await memories.listMemories()).memories.find(m => m.id === p.ops[0].id).content).toBe('my own text')
   })
 
   it('apply an audit suggestion', async () => {

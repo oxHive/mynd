@@ -29,13 +29,15 @@ const newestFirst = (list, field) => [...list].sort((a, b) => b[field] - a[field
 const byStatus = (list, query) => newestFirst(list.filter(x => !query.get('status') || x.status === query.get('status')), 'created_at')
 
 // ── memories ──
+// A plain [text](mem_…) is a sibling, and the first link of a kind to a memory counts.
 const links = m => [...m.content.matchAll(/\[([^\]]+)\]\((?:(parent|child|sibling):)?(mem_[0-9a-f]{32})\)/g)]
-  .map(([, text, kind, target_id]) => ({ text, kind, target_id })).filter(l => l.target_id !== m.id)
+  .map(([, text, kind = 'sibling', target_id]) => ({ text, kind, target_id }))
+  .filter((l, i, all) => l.target_id !== m.id && all.findIndex(o => o.kind === l.kind && o.target_id === l.target_id) === i)
 
 // Links in the text are connections: see sync_relationship_edges in src/store.rs.
 // Unlike there, a pending suggestion survives a save, or the sample ones would be gone at the start.
 function syncEdges(m) {
-  const wanted = links(m).filter(l => l.kind && db.memories.some(x => x.id === l.target_id))
+  const wanted = links(m).filter(l => db.memories.some(x => x.id === l.target_id))
   const same = (e, l) => e.source_id === m.id && e.target_id === l.target_id && e.relationship === l.kind
   db.edges = db.edges.filter(e => e.source_id !== m.id || !e.link_text || e.status === 'pending' || wanted.some(l => same(e, l)))
   for (const l of wanted) {
@@ -112,8 +114,8 @@ function tree(project, layer) {
     pointers: pointers(m).map(pointer), reachable: reached.includes(m),
     broken_pointers: pointers(m).filter(l => !exists(l)).map(l => l.target_id),
     parent_links: links(m).filter(l => l.kind === 'parent').map(l => l.target_id),
-    cross_refs: links(m).filter(l => !l.kind && exists(l)).map(pointer),
-    broken_cross_refs: links(m).filter(l => !l.kind && !exists(l)).map(l => l.target_id),
+    cross_refs: links(m).filter(l => l.kind === 'sibling' && exists(l)).map(pointer),
+    broken_cross_refs: links(m).filter(l => l.kind === 'sibling' && !exists(l)).map(l => l.target_id),
   }))
   return { project, layer, root_id: root?.id ?? null, nodes }
 }
@@ -126,7 +128,13 @@ const ROUTES = [
     return { id: write(m, { title: body.title, content: body.content, tags: body.tags ?? [] }).id }
   }],
   ['POST', /^memories\/count-tokens$/, ({ body }) => ({ tokens: tokensOf(body.title ?? '', body.content ?? ''), max_content_tokens: db.maxContentTokens })],
-  ['DELETE', /^memories\/all$/, () => { const deleted = db.memories.length; remove(() => true); return { deleted } }],
+  ['DELETE', /^memories\/all$/, () => {
+    const deleted = db.memories.length
+    remove(() => true)
+    Object.assign(db, { proposals: [], sessionLogs: [] }) // they hold copies of memories
+    changed('audit_proposals')
+    return { deleted }
+  }],
   ['PATCH', /^memories\/([^/]+)$/, ({ id, body }) => write(memory(id), body)],
   ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
   ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],
@@ -141,6 +149,7 @@ const ROUTES = [
   ['POST', /^feedback$/, ({ body }) => {
     const f = { id: newId('fb_'), memory_id: memory(body.memory_id).id, signal: body.signal, note: body.note ?? null, status: 'pending', created_at: now() }
     db.feedback.push(f)
+    changed()
     return { id: f.id }
   }],
   ['PATCH', /^feedback\/([^/]+)$/, ({ id, body }) => { find(db.feedback, id, 'feedback').status = body.status; return { id, status: body.status } }],
@@ -149,12 +158,17 @@ const ROUTES = [
     const c = find(db.conflicts, id, 'conflict')
     if (body.resolution === 'keep_local') write(memory(c.memory_id), { content: c.local_content })
     c.status = body.resolution
+    changed()
     return { resolved: true, id, resolution: body.resolution }
   }],
 
   ['GET', /^audit-proposals$/, () => ({ proposals: db.proposals.filter(p => p.status === 'pending') })],
   ['POST', /^audit-proposals\/([^/]+)\/apply$/, ({ id }) => {
     const p = find(db.proposals, id, 'proposal')
+    if (p.status !== 'pending') fail(409, `proposal ${id} is ${p.status}`)
+    if (p.ops.some(o => db.memories.find(m => m.id === o.id)?.content !== p.base[o.id])) {
+      fail(409, 'This memory changed since the audit; re-run the audit')
+    }
     // The sample suggestion only updates; Mynd's can also create memories.
     for (const { id: target, content, tags } of p.ops) write(memory(target), { content: content ?? memory(target).content, tags })
     p.status = 'applied'

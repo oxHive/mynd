@@ -116,6 +116,35 @@ test('a suggestion and an audit fix update the page', async ({ page }) => {
   await expect(page.getByText('kept 30 days').first()).toBeVisible()
 })
 
+test('the counts follow Clear all and a new memory', async ({ page }) => {
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Danger zone' }).click()
+  await page.getByRole('button', { name: 'Clear all' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill('DELETE')
+  await page.getByRole('dialog').getByRole('button').last().click()
+  const counts = page.getByRole('complementary').first()
+  await expect(counts).toContainText(/Memories\s*0\s*Conflicts\s*0/)
+  for (const name of ['Memories', 'Graph', 'Feedback']) await expect(nav(page, name)).not.toContainText(/\d$/)
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.locator('#mem-title').fill('First')
+  await page.locator('#mem-content').fill('Some text')
+  await page.keyboard.press('Control+s')
+  await expect(counts).toContainText(/Memories\s*1\s*Conflicts\s*0/)
+})
+
+test('the demo starts on Graph again after leaving with unsaved tag settings', async ({ page }) => {
+  const dialogs = []
+  page.on('dialog', d => { dialogs.push(d.message()); return d.dismiss() })
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Tags', exact: true }).click()
+  await page.getByLabel('New namespace name').fill('mine')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => { location.hash = '' }) // as with Back
+  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await expect(page.getByLabel('Memory graph')).toBeVisible()
+  expect(dialogs).toEqual([])
+})
+
 test('running an audit says it needs Mynd', async ({ page }) => {
   await page.goto('/#/graph')
   await page.getByRole('button', { name: 'audit' }).click()

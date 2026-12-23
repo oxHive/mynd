@@ -7,6 +7,7 @@ vi.mock('../App.vue', () => ({ default: { template: '<div data-testid="demo"><sl
 import HostedApp from './HostedApp.vue'
 import { useThemeStore } from '../stores/theme.js'
 import { useUiStore } from '../stores/ui.js'
+import { useTagSettingsStore } from '../stores/tagSettings.js'
 
 window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
 
@@ -63,6 +64,19 @@ describe('HostedApp', () => {
     await button('Exit demo').trigger('click')
     expect(location.hash).toBe('')
     await goTo('')
+    expect(onSignIn()).toBe(true)
+  })
+
+  it('forgets unsaved tag settings and the open view when left', async () => {
+    history.replaceState(null, '', '/#/settings')
+    start()
+    const ui = useUiStore(), tags = useTagSettingsStore()
+    ui.activeView = 'settings'
+    tags.namespaces.mine = { color: '#000000' }
+    expect(tags.isDirty).toBe(true)
+    await goTo('')
+    expect(tags.isDirty).toBe(false)
+    expect(ui.activeView).toBe('graph')
     expect(onSignIn()).toBe(true)
   })
 

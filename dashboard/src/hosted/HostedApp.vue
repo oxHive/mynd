@@ -1,8 +1,9 @@
 <script setup>
 // The hosted site: the sign-in page, and the demo behind it (MYND-020).
-import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import App from '../App.vue'
 import Toast from '../components/shared/Toast.vue'
+import { useTagSettingsStore } from '../stores/tagSettings.js'
 import { useThemeStore } from '../stores/theme.js'
 import { useUiStore } from '../stores/ui.js'
 import DemoBar from './DemoBar.vue'
@@ -25,6 +26,14 @@ onMounted(() => window.addEventListener('hashchange', followHash))
 onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
 
 watchEffect(() => { theme.forceLight = !demo.value })
+
+// Or the demo asks about unsaved settings when it is opened again. After App is gone: it writes activeView to the address.
+const tagSettings = useTagSettingsStore()
+watch(demo, open => {
+  if (open) return
+  tagSettings.discard()
+  ui.activeView = 'graph'
+}, { flush: 'post' })
 
 function exit() {
   if (ui.navigationGuard && !ui.navigationGuard()) return
