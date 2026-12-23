@@ -61,6 +61,15 @@ test('sign-in to demo, every view has content', async ({ page }) => {
   await expect(page.getByText('This page only')).toBeVisible()
 })
 
+test('every answer has the security headers, and a missing file is a 404', async ({ request }) => {
+  for (const [path, status] of [['/', 200], ['/assets/gone.js', 404]]) {
+    const res = await request.get(path)
+    expect(res.status()).toBe(status)
+    expect(res.headers()['content-security-policy']).toBe("default-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    expect(res.headers()['x-content-type-options']).toBe('nosniff')
+  }
+})
+
 const openMemory = async (page, title) => {
   await page.goto('/#/memories')
   await page.getByLabel('Search memories').fill(title)

@@ -18,6 +18,9 @@ const problems = PHRASES.flatMap(p => [
 const configJs = dir => fs.readFileSync(path.join(root, dir, 'index.html'), 'utf8').includes('/config.js')
 if (!configJs('dist')) problems.push('dist/index.html no longer loads /config.js')
 if (configJs('dist-hosted')) problems.push('dist-hosted/index.html loads /config.js, which only the Rust server has')
+const headers = dir => fs.existsSync(path.join(root, dir, '_headers'))
+if (headers('dist')) problems.push('dist/ contains _headers, which is only for Cloudflare')
+if (!headers('dist-hosted')) problems.push('dist-hosted/ is missing _headers, so the site would have no security headers')
 
 const found = problems.filter(Boolean)
 found.forEach(p => console.error(p))
