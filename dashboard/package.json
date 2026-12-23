@@ -13,9 +13,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:hosted": "VITE_TARGET=hosted vite build --outDir dist-hosted",
+    "check:builds": "node scripts/check-builds.js",
     "preview": "vite preview",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
+    "test:hosted": "playwright test -c playwright.hosted.config.js",
     "test:e2e:ui": "playwright test --headed --workers=1"
   },
   "dependencies": {

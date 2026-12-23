@@ -32,3 +32,8 @@ jobs:
           bun-version-file: dashboard/package.json
       - run: bun install --frozen-lockfile
       - run: bun run test:unit
+      - run: bun run build
+      - run: bun run build:hosted
+      - run: bun run check:builds
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:hosted

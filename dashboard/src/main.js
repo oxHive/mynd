@@ -3,4 +3,5 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import './style.css'
 
-createApp(App).use(createPinia()).mount('#app')
+const Root = __HOSTED__ ? (await import('./hosted/HostedApp.vue')).default : App
+createApp(Root).use(createPinia()).mount('#app')

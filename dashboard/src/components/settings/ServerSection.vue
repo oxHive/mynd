@@ -2,6 +2,9 @@
 import { computed } from 'vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useUpdateStore } from '../../stores/update.js'
+import DemoSummary from '../../hosted/DemoSummary.vue'
+
+const Demo = __HOSTED__ ? DemoSummary : null // see AppSidebar.vue
 const ui = useUiStore()
 const update = useUpdateStore()
 
@@ -26,7 +29,8 @@ const gold = 'text-[color-mix(in_srgb,var(--gold)_70%,var(--fg-strong))]'
 </script>
 
 <template>
-  <div class="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] overflow-hidden rounded-xl border border-line bg-card">
+  <component :is="Demo" v-if="Demo" />
+  <div v-else class="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] overflow-hidden rounded-xl border border-line bg-card">
     <div :class="cell">
       <div :class="label">Status</div>
       <div :class="val" class="inline-flex items-center gap-2">

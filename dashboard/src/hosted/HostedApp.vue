@@ -1,0 +1,70 @@
+<script setup>
+// The hosted site: the sign-in page, and the demo behind it (MYND-020).
+import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import App from '../App.vue'
+import Toast from '../components/shared/Toast.vue'
+import { useTagSettingsStore } from '../stores/tagSettings.js'
+import { useThemeStore } from '../stores/theme.js'
+import { useUiStore } from '../stores/ui.js'
+import DemoBar from './DemoBar.vue'
+import SignInPage from './SignInPage.vue'
+import './hosted.css'
+
+// Loaded with the sign-in page, so the demo still opens offline or after a new deploy. If this fails, opening the demo tries again.
+import('./demoApi.js').catch(() => {})
+
+// The demo starts fresh on every load. Before any store reads them.
+try {
+  for (const key of ['mynd.memories.drafts', 'mynd.graph.pinned', 'mynd.graph.camera']) localStorage.removeItem(key)
+} catch { /* storage unavailable */ }
+
+const ui = useUiStore()
+const theme = useThemeStore()
+
+// Any view address is the demo; without one, the sign-in page.
+const isDemo = () => !['', '#', '#/'].includes(location.hash)
+const demo = ref(isDemo())
+const followHash = () => { demo.value = isDemo() }
+onMounted(() => window.addEventListener('hashchange', followHash))
+onBeforeUnmount(() => window.removeEventListener('hashchange', followHash))
+
+watchEffect(() => { theme.forceLight = !demo.value })
+// The sign-in page fits a phone. The dashboard doesn't, so there it is laid out as wide as without a viewport tag.
+watchEffect(() => {
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', demo.value ? 'width=980' : 'width=device-width, initial-scale=1')
+})
+
+// Or the demo asks about unsaved settings when it is opened again. After App is gone: it writes activeView to the address.
+const tagSettings = useTagSettingsStore()
+watch(demo, open => {
+  if (open) return
+  tagSettings.discard()
+  ui.activeView = 'graph'
+}, { flush: 'post' })
+
+function exit() {
+  if (ui.navigationGuard && !ui.navigationGuard()) return
+  location.hash = ''
+}
+
+function reset() {
+  history.replaceState({ demoReset: true }, '')
+  location.reload()
+}
+if (history.state?.demoReset) {
+  history.replaceState(null, '')
+  ui.showToast('Sample data restored')
+}
+
+const enter = () => { location.hash = '#/graph' }
+</script>
+
+<template>
+  <App v-if="demo">
+    <template #notice><DemoBar @reset="reset" @exit="exit" /></template>
+  </App>
+  <template v-else>
+    <SignInPage @demo="enter" />
+    <Toast />
+  </template>
+</template>

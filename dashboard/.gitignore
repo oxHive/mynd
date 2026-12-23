@@ -1,4 +1,5 @@
 node_modules/
+dist-hosted/
 dist/
 !dist/.gitkeep
 playwright-report/
