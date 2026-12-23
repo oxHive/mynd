@@ -2185,7 +2185,8 @@ impl SqliteStore {
     /// overwritten by the stale Active snapshot -- silently un-revoking the
     /// device. Doing all three steps inside one transaction closes that.
     pub async fn hive_merge_roster(&self, incoming: Vec<RosterEntry>) -> Result<Vec<RosterEntry>> {
-        let tx = self.conn.transaction().await?;
+        let _w = self.write().await;
+        let tx = self.begin().await?;
         let local = Self::list_roster_on(&tx).await?;
         let merged = crate::hive::gossip::merge_roster(local, incoming);
         for entry in &merged {
@@ -2277,6 +2278,8 @@ impl SqliteStore {
     /// the manifest -- never syncing to any peer. Idempotent and cheap once
     /// caught up (the WHERE clause finds nothing on subsequent calls).
     async fn backfill_hive_content_hashes(&self) -> Result<()> {
+        // Before the read, so an edit can't change a row between hashing and writing it.
+        let _w = self.write().await;
         let mut rows = self
             .conn
             .query(
@@ -2313,7 +2316,7 @@ impl SqliteStore {
                 memory_type,
             ));
         }
-        let tx = self.conn.transaction().await?;
+        let tx = self.begin().await?;
         for ((id, ..), hash) in to_backfill.iter().zip(hashes.iter()) {
             tx.execute(
                 "UPDATE memories SET hive_content_hash = ?2 WHERE id = ?1",
@@ -2473,6 +2476,7 @@ impl SqliteStore {
         online: bool,
         last_synced_at: Option<i64>,
     ) -> Result<()> {
+        let _w = self.write().await;
         self.conn
             .execute(
                 "INSERT INTO hive_peer_status (device_id, online, last_synced_at)
@@ -2570,12 +2574,14 @@ impl SqliteStore {
     /// the deletion with its real time rather than "when I heard about it".
     /// Returns whether a local row was actually deleted.
     pub async fn apply_incoming_tombstone(&self, id: &str, deleted_at: i64) -> Result<bool> {
+        // Before the comparison, so an edit can't land between it and the delete.
+        let _w = self.write().await;
         if let Some(local) = self.recall_by_id(id).await?
             && local.updated_at >= deleted_at
         {
             return Ok(false);
         }
-        let tx = self.conn.transaction().await?;
+        let tx = self.begin().await?;
         let changed = tx
             .execute("DELETE FROM memories WHERE id = ?1", params![id])
             .await?;
