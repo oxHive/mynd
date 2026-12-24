@@ -1517,7 +1517,8 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(SYNC_API_KEY_ENV);
         let tmp = tempfile::tempdir().unwrap();
         write(
             tmp.path(),
@@ -1557,7 +1558,8 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(ORG_SYNC_API_KEY_ENV);
         let tmp = tempfile::tempdir().unwrap();
         let global = tmp.path().join("config.toml");
         std::fs::write(
@@ -2110,6 +2112,8 @@ mod tests {
 
     #[test]
     fn dashboard_view_hides_api_keys() {
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(ORG_SYNC_API_KEY_ENV);
         let text = "[sync]\nremote_url = \"https://x\"\napi_key = \"secret\"\n[agent]\ncommand = \"claude\"\n";
         let view = dashboard_config_view(text).unwrap();
         assert!(!view.to_string().contains("secret"));
