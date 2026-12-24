@@ -392,9 +392,12 @@ impl InstallMethod {
                     "mynd can't upgrade itself: it runs from {}, but the install script would write {} and leave this file on the old version.\n\
                      Install into the folder of the `mynd` you start instead. A symlink there is replaced by the new binary. For ~/.local/bin:\n\n  \
                      curl -fsSL {INSTALL_SCRIPT_URL} | INSTALL_DIR=~/.local/bin sh\n\n\
-                     If mynd runs as a background service, run `mynd service install` again afterwards, with the same flags.",
+                     Afterwards:\n  \
+                     - Restart `mynd up` if it is running. For a background service, run `mynd service install` again with the same flags.\n  \
+                     - AI clients set up with `mynd mcp install` may still start {}. Change that path in their config.",
                     exe.display(),
-                    exe.with_file_name(BINARY_NAME).display()
+                    exe.with_file_name(BINARY_NAME).display(),
+                    exe.display()
                 );
             }
         };
@@ -723,7 +726,9 @@ mod tests {
             "mynd can't upgrade itself: it runs from /home/u/opt/mynd-0.22, but the install script would write /home/u/opt/mynd and leave this file on the old version.\n\
              Install into the folder of the `mynd` you start instead. A symlink there is replaced by the new binary. For ~/.local/bin:\n\n  \
              curl -fsSL https://get.oxhive.dev/mynd | INSTALL_DIR=~/.local/bin sh\n\n\
-             If mynd runs as a background service, run `mynd service install` again afterwards, with the same flags."
+             Afterwards:\n  \
+             - Restart `mynd up` if it is running. For a background service, run `mynd service install` again with the same flags.\n  \
+             - AI clients set up with `mynd mcp install` may still start /home/u/opt/mynd-0.22. Change that path in their config."
         );
     }
 
