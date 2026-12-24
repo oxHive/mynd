@@ -33,7 +33,7 @@ describe('sample answers', () => {
     createFeedback: [{ memory_id: id, signal: 'outdated' }],
     getHiveStatus: [], setHiveEnabled: [true], issuePairingCode: [], revokeDevice: ['d'],
     getTrustedNetworks: [], addTrustedNetwork: ['ssid:x', 'x'], removeTrustedNetwork: ['ssid:x'],
-    listMemories: [1000], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
+    listMemories: [1000], getMemory: [id], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
     patchMemory: [id, { title: 'a' }], addMemoryTags: [id, ['topic:a']], removeMemoryTags: [id, ['topic:a']],
     searchMemories: ['tag:project:teapot'], deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
     importMemories: [{}], getStatus: [], countTokens: [{ title: 'a', content: 'b' }], getProjectTree: ['teapot'],
@@ -129,6 +129,12 @@ describe('edits', () => {
     await memories.deleteAllMemories()
     resetDemoData()
     expect(await count()).toBe(before)
+  })
+
+  it('a single memory reads the same as in the list', async () => {
+    const [first] = (await memories.listMemories(1000)).memories
+    expect(await memories.getMemory(first.id)).toEqual(first)
+    await expect(memories.getMemory('mem_none')).rejects.toMatchObject({ status: 404 })
   })
 
   it('never reach the data through an answer or a request body', async () => {

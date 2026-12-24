@@ -135,6 +135,7 @@ const ROUTES = [
     changed('audit_proposals')
     return { deleted }
   }],
+  ['GET', /^memories\/([^/]+)$/, ({ id }) => memory(id)],
   ['PATCH', /^memories\/([^/]+)$/, ({ id, body }) => write(memory(id), body)],
   ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
   ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],

@@ -1,6 +1,7 @@
 import { request } from './client.js'
 
 export const listMemories = (limit) => request('GET', '/api/v1/memories' + (limit ? `?limit=${limit}` : ''))
+export const getMemory = (id) => request('GET', `/api/v1/memories/${id}`)
 export const createMemory = (body) => request('POST', '/api/v1/memories', body)
 export const patchMemory = (id, body) => request('PATCH', `/api/v1/memories/${id}`, body)
 export const addMemoryTags = (id, tags) => request('POST', `/api/v1/memories/${id}/tags/add`, { tags })

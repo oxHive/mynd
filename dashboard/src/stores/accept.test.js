@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 
-const { listMemories, createMemory, patchMemory, patchEdge } = vi.hoisted(() => ({
-  listMemories: vi.fn(), createMemory: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
+const { listMemories, getMemory, createMemory, patchMemory, patchEdge } = vi.hoisted(() => ({
+  listMemories: vi.fn(), getMemory: vi.fn(), createMemory: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
 }))
-vi.mock('../api/memories.js', () => ({ listMemories, createMemory, patchMemory }))
+vi.mock('../api/memories.js', () => ({ listMemories, getMemory, createMemory, patchMemory }))
 vi.mock('../api/edges.js', () => ({ patchEdge }))
 
 import { useGraphStore } from './graph.js'
@@ -44,6 +45,7 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   server = { m1: memory('m1', 'saved'), m2: memory('m2', 'two'), m3: memory('m3', 'three') }
   listMemories.mockImplementation(async () => list())
+  getMemory.mockImplementation(async id => structuredClone(server[id]))
   createMemory.mockImplementation(async body => create(body))
   patchMemory.mockImplementation(async (id, body) => patch(id, body))
   patchEdge.mockResolvedValue({})
@@ -320,15 +322,19 @@ it('text typed while a new memory is created stays as an unsaved edit of it', as
 
 it.each([
   ['unchanged is removed', 'first', false],
-  ['changed is kept', 'first, longer', true],
-])('opening another memory during a create stays there, and a new draft left %s', async (_, content, kept) => {
+  ['changed becomes an edit of the created memory', 'first, longer', true],
+])('opening another memory during a create stays there, and a new draft left %s', async (_, content, edited) => {
   const finish = await startCreating()
   memories.draft.content = content
   memories.select(byId('m2'))
   await finish()
   expect(memories.selected.id).toBe('m2')
   expect(byId('m4').content).toBe('first')
-  expect(memories.hasNewDraft).toBe(kept)
+  expect(memories.hasNewDraft).toBe(false)
+  expect(memories.isDraft('m4')).toBe(edited)
+  memories.select(byId('m4'))
+  expect(memories.draft.content).toBe(content)
+  expect(memories.dirty).toBe(edited)
 })
 
 it('a refresh that started before a create does not close the new memory', async () => {
@@ -379,5 +385,91 @@ it('leaving a new draft and coming back during its create still opens it as save
   await finish()
   expect(memories.selected?.id).toBe('m4')
   expect(memories.dirty).toBe(false)
+  expect(memories.hasNewDraft).toBe(false)
+})
+
+it('a memory that is not in the list still gets its link', async () => {
+  memories.all = []
+  expect(await graph.resolveEdge('e1', 'active')).toBe(true)
+  expect(server.m1.content).toBe('saved\n\nSee also: [two](sibling:m2)')
+  expect(memories.all).toEqual([])
+})
+
+it('says so when the memory could not be read', async () => {
+  getMemory.mockRejectedValueOnce(new Error('offline'))
+  expect(await graph.resolveEdge('e1', 'active')).toBe(false)
+  expect(patchMemory).not.toHaveBeenCalled()
+  expect(useUiStore().toast.message).toBe('Connection accepted, but its link could not be added to the text')
+})
+
+it('text changed elsewhere before any refresh is kept, and shows the banner over an edit', async () => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  server.m1.content = 'changed elsewhere'
+  await graph.resolveEdge('e1', 'active')
+  expect(server.m1.content).toBe('changed elsewhere\n\nSee also: [two](sibling:m2)')
+  expect(memories.conflict?.content).toBe(server.m1.content)
+  expect(memories.selected.content).toBe('saved')
+  expect(memories.draft.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+it('text changed elsewhere before any refresh is taken when there is no edit', async () => {
+  memories.select(byId('m1'))
+  server.m1.content = 'changed elsewhere'
+  await graph.resolveEdge('e1', 'active')
+  expect(memories.draft.content).toBe('changed elsewhere\n\nSee also: [two](sibling:m2)')
+  expect(memories.dirty).toBe(false)
+  expect(memories.conflict).toBeNull()
+})
+
+it('a list newer than the open memory still shows the banner on accept', async () => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  server.m1.content = 'changed elsewhere'
+  await memories.fetchAll()
+  await graph.resolveEdge('e1', 'active')
+  expect(memories.conflict?.content).toBe('changed elsewhere\n\nSee also: [two](sibling:m2)')
+})
+
+it('undoing to the old text during a save and switching memory keeps the undo', async () => {
+  const finish = await startSaving('my edit')
+  memories.draft.content = 'saved'
+  await nextTick() // the store looks at each change on its own
+  memories.select(byId('m2'))
+  await finish()
+  memories.select(byId('m1'))
+  expect(memories.selected.content).toBe('my edit')
+  expect(memories.draft.content).toBe('saved')
+  expect(memories.dirty).toBe(true)
+})
+
+it('switching memory during a save that then fails keeps the edit', async () => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  let fail
+  patchMemory.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  const saving = memories.save()
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  memories.select(byId('m2'))
+  fail(new Error('offline'))
+  await expect(saving).rejects.toThrow('offline')
+  memories.select(byId('m1'))
+  expect(memories.draft.content).toBe('my edit')
+})
+
+it('opening the created memory before its create is finished keeps the newer draft', async () => {
+  const finish = await startCreating()
+  memories.draft.content = 'first, longer'
+  memories.select(byId('m2'))
+  listMemories.mockClear()
+  const releaseList = holdResponse(listMemories, list)
+  const finishing = finish()
+  await vi.waitFor(() => expect(listMemories).toHaveBeenCalled())
+  await memories.refreshSilently()
+  memories.select(byId('m4'))
+  releaseList()
+  await finishing
+  expect(memories.selected.content).toBe('first')
+  expect(memories.draft.content).toBe('first, longer')
   expect(memories.hasNewDraft).toBe(false)
 })

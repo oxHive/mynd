@@ -153,28 +153,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // Keeps the currently-open draft in the persisted stash live, not just at
   // switch-away time, so a page reload while still editing (never having
   // switched to another memory) doesn't lose the edit either.
-  watch(
-    [draft, selected, creatingNew],
-    () => {
-      if (creatingNew.value) {
-        if (isNewDraftFilled(draft.value)) {
-          stashedDrafts.value[NEW_DRAFT_KEY] = draft.value
-        } else {
-          delete stashedDrafts.value[NEW_DRAFT_KEY]
-        }
-        persistDrafts()
-        return
-      }
-      if (!selected.value) return
-      if (dirty.value) {
-        stashedDrafts.value[selected.value.id] = draft.value
-      } else {
-        delete stashedDrafts.value[selected.value.id]
-      }
-      persistDrafts()
-    },
-    { deep: true }
-  )
+  watch([draft, selected, creatingNew], stashCurrentDraft, { deep: true })
 
   // Discards the current draft's unsaved edits, reverting to the last-saved
   // content, and clears any stash so switching away/back won't resurrect it.
@@ -270,17 +249,18 @@ export const useMemoriesStore = defineStore('memories', () => {
   // switching to another memory / another New Memory / another page and
   // coming back restores it instead of silently discarding it.
   function stashCurrentDraft() {
+    let id, unsaved
     if (creatingNew.value) {
-      if (isNewDraftFilled(draft.value)) {
-        stashedDrafts.value[NEW_DRAFT_KEY] = draft.value
-      } else {
-        delete stashedDrafts.value[NEW_DRAFT_KEY]
-      }
-      persistDrafts()
-    } else if (selected.value && dirty.value) {
-      stashedDrafts.value[selected.value.id] = draft.value
-      persistDrafts()
-    }
+      id = NEW_DRAFT_KEY
+      unsaved = isNewDraftFilled(draft.value)
+    } else if (selected.value) {
+      id = selected.value.id
+      // Undone to the old text during a save, it is still an edit of what was sent.
+      unsaved = dirty.value || (saveUnderWay?.id === id && differs(draft.value, saveUnderWay.sent))
+    } else return
+    if (unsaved) stashedDrafts.value[id] = draft.value
+    else delete stashedDrafts.value[id]
+    persistDrafts()
   }
 
   function select(entry) {
@@ -353,13 +333,19 @@ export const useMemoriesStore = defineStore('memories', () => {
     }
   }
 
+  let saveUnderWay = null // { id, sent }
   function saveEdit(id) {
     return inTurn(async () => {
       // Read only now: the user may have switched or discarded while this waited.
       const edit = editOf(id)
       if (!edit || (selected.value?.id === id && conflict.value)) return false
       const sent = draftOf(edit)
-      applyAnswer(await api.patchMemory(id, sent), sent)
+      saveUnderWay = { id, sent }
+      try {
+        applyAnswer(await api.patchMemory(id, sent), sent)
+      } finally {
+        saveUnderWay = null
+      }
       return true
     })
   }
@@ -371,17 +357,20 @@ export const useMemoriesStore = defineStore('memories', () => {
     const { id } = await inTurn(() => api.createMemory(body))
     await fetchAll()
     const created = all.value.find(m => m.id === id)
+    if (!created) return true // already deleted elsewhere: the draft stays a new one
 
-    // Same draft still open: it becomes the edit of the created memory.
-    const open = creatingNew.value && draft.value === composing
-    const aside = stashedDrafts.value[NEW_DRAFT_KEY]
-    if (open || (aside && !differs(aside, sent))) delete stashedDrafts.value[NEW_DRAFT_KEY]
-    if (open && created) {
-      creatingNew.value = false
-      selected.value = created
+    // This draft, open or set aside, is now the edit of the created memory.
+    const composingOpen = creatingNew.value && draft.value === composing
+    if (composingOpen || stashedDrafts.value[NEW_DRAFT_KEY] === composing) {
+      delete stashedDrafts.value[NEW_DRAFT_KEY]
+      stashedDrafts.value[id] = composing
+      if (composingOpen || selected.value?.id === id) {
+        creatingNew.value = false
+        selected.value = created
+        draft.value = composing
+      }
     }
-    if (created) applyAnswer(created, sent)
-    persistDrafts()
+    applyAnswer(created, sent)
     return true
   }
 
@@ -389,20 +378,19 @@ export const useMemoriesStore = defineStore('memories', () => {
   // unsaved edit, open or set aside. The link itself never raises a conflict.
   function addLink(id, edge) {
     return inTurn(async () => {
-      const source = all.value.find(m => m.id === id)
-      if (!source) return
-      const content = withMention(source.content, edge)
-      const updated = content === source.content ? source : await api.patchMemory(id, { content })
+      // Not from `all`: that may be older than the server's text, or lack the memory.
+      const fresh = await api.getMemory(id)
+      const content = withMention(fresh.content, edge)
+      const updated = content === fresh.content ? fresh : await api.patchMemory(id, { content })
 
       // Read only now: the user may have typed, switched or discarded meanwhile.
+      const open = selected.value?.id === id
       const edit = editOf(id)
-      const base = selected.value?.id === id ? selected.value : source
       if (edit) {
         edit.content = withMention(edit.content, edge)
-        // Another title or tags came from elsewhere, not from this link.
-        if (base === selected.value && differs({ ...updated, content: base.content }, base)) conflict.value = updated
+        if (open) conflict.value = differs(fresh, selected.value) ? updated : null
       }
-      applyAnswer(updated, base)
+      applyAnswer(updated, open ? selected.value : fresh)
     })
   }
 
