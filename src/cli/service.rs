@@ -570,32 +570,22 @@ mod matrix_service_tests {
 
     #[test]
     fn service_uninstall_unit_linux_reports_when_nothing_is_installed() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         // systemd_unit_path resolves under XDG_CONFIG_HOME/systemd/user, so
         // pointing it at an empty temp dir guarantees "not installed" without
         // touching the real machine's systemd user config.
         let dir = tempfile::tempdir().unwrap();
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", dir.path());
-        }
+        env.set("XDG_CONFIG_HOME", dir.path());
         let message = service_uninstall_unit_linux("definitely-not-a-real-mynd-unit").unwrap();
-        unsafe {
-            std::env::remove_var("XDG_CONFIG_HOME");
-        }
         assert!(message.contains("is not installed — nothing to do"));
     }
 
     #[test]
     fn service_status_unit_linux_reports_when_nothing_is_installed() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", dir.path());
-        }
+        env.set("XDG_CONFIG_HOME", dir.path());
         let message = service_status_unit_linux("definitely-not-a-real-mynd-unit").unwrap();
-        unsafe {
-            std::env::remove_var("XDG_CONFIG_HOME");
-        }
         assert!(message.contains("not installed (expected"));
     }
 
@@ -624,11 +614,9 @@ mod service_restart_tests {
         installed: &[&str],
         fail: impl Fn(&[&str]) -> bool,
     ) -> (Result<String>, Vec<String>) {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        let old = std::env::var_os("XDG_CONFIG_HOME");
-        // SAFETY: test-only env mutation; serialised by the env lock.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
+        env.set("XDG_CONFIG_HOME", dir.path());
         for unit in installed {
             let path = systemd_unit_path(unit);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -642,13 +630,6 @@ mod service_restart_tests {
             }
             Ok(())
         });
-        // SAFETY: as above.
-        unsafe {
-            match old {
-                Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
-                None => std::env::remove_var("XDG_CONFIG_HOME"),
-            }
-        }
         (result, calls)
     }
 
@@ -731,12 +712,10 @@ mod service_restart_tests {
         installed: &[&str],
         fail: impl Fn(&[&str]) -> bool,
     ) -> (Result<String>, Vec<String>) {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().to_string_lossy().into_owned();
-        let old = std::env::var_os("HOME");
-        // SAFETY: test-only env mutation; serialised by the env lock.
-        unsafe { std::env::set_var("HOME", dir.path()) };
+        env.set("HOME", dir.path());
         for label in installed {
             let path = launch_agent_path(label);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -750,13 +729,6 @@ mod service_restart_tests {
             }
             Ok(())
         });
-        // SAFETY: as above.
-        unsafe {
-            match old {
-                Some(v) => std::env::set_var("HOME", v),
-                None => std::env::remove_var("HOME"),
-            }
-        }
         (result, calls)
     }
 
@@ -1419,13 +1391,10 @@ mod upgrade_restart_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn no_unit_files_means_no_running_units() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by the env lock.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", dir.path()) };
+        env.set("XDG_CONFIG_HOME", dir.path());
         let running = running_service_units(Path::new("/usr/local/bin/mynd"));
-        // SAFETY: as above.
-        unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
         assert!(running.is_empty(), "{running:?}");
     }
 
