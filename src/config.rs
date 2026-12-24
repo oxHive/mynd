@@ -1741,7 +1741,10 @@ mod tests {
 
     #[test]
     fn load_config_succeeds_with_project_toml_present() {
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
+        // load_config also reads the global config: keep the real one out.
+        env.set("XDG_CONFIG_HOME", tmp.path());
         write(
             tmp.path(),
             ".hivemind.toml",

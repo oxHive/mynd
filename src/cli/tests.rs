@@ -989,6 +989,8 @@ async fn build_status_data_includes_org_memory_when_org_sync_configured() {
 
 #[test]
 fn detect_registered_clients_empty_when_no_configs() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     let result = detect_registered_clients(home.path());
     assert!(result.is_empty());
@@ -1046,6 +1048,8 @@ fn detect_registered_clients_ignores_claude_files_without_mynd() {
 
 #[test]
 fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     // ~/.claude.json lists every opened project by path
     fs::write(
@@ -1067,6 +1071,8 @@ fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
 
 #[test]
 fn detect_registered_clients_ignores_the_pre_rename_key() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     let claude_dir = home.path().join(".claude");
     fs::create_dir_all(&claude_dir).unwrap();
@@ -1161,6 +1167,8 @@ fn detect_registered_clients_opencode_via_config_home() {
 
 #[test]
 fn detect_registered_clients_multiple() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
 
     let claude_dir = home.path().join(".claude");
@@ -3178,6 +3186,8 @@ fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
     .unwrap();
     env.set("MYND_DB_PATH", &db_path);
     env.set("XDG_CONFIG_HOME", cfg_dir.path());
+    // The daemon's socket lives in the data dir.
+    env.set("XDG_DATA_HOME", db_dir.path());
     // Keep `mynd status`'s version check off the real GitHub API.
     env.set("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
     // No matrix daemon is running against this isolated socket path, so this
