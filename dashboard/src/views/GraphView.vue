@@ -52,9 +52,9 @@ function onNodeHover(node, at) {
 // Closing the panel while focus is inside it (× or Escape) would drop focus to
 // <body> when the panel hides: hand it back to the canvas, on that node.
 function closeDetail() {
-  const id = graph.selectedNodeId
+  const id = memories.selected?.id
   const fromPanel = detailRef.value?.$el?.contains?.(document.activeElement)
-  graph.selectedNodeId = null
+  memories.select(null)
   if (fromPanel) nextTick(() => canvasRef.value?.focus(id))
 }
 
@@ -65,7 +65,7 @@ function onEscape(e) {
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
   // One thing per Escape: this one exits pan mode (GraphCanvas's window handler).
   if (canvasRef.value?.panMode) return
-  if (graph.selectedNodeId) closeDetail()
+  if (memories.selected) closeDetail()
 }
 
 const hoveredMemory = computed(() =>

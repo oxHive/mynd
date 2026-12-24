@@ -7,13 +7,6 @@ import { useUiStore } from './ui.js'
 export const useGraphStore = defineStore('graph', () => {
   const edges = ref([])
   const zoom = ref(2)            // 1|2|3
-  const selectedNodeId = ref(null)
-  const selectedEdgeId = ref(null)
-  const searchQuery = ref('')
-  const layerFilter = ref('all') // 'all' | 'personal' | 'workspace'
-  // '' (off), 'ns:*' (any value in namespace ns), 'ns:value', or a bare tag.
-  // Set by TagFilter.vue, read by GraphCanvas.vue's node-dimming pass.
-  const tagFilter = ref('')
   // Bumped by the toolbar's re-layout button; GraphCanvas watches it and
   // repacks the layout from scratch (clearing user-pinned positions).
   const relayoutSeq = ref(0)
@@ -22,18 +15,7 @@ export const useGraphStore = defineStore('graph', () => {
     relayoutSeq.value++
   }
 
-  function matchesTagFilter(tags) {
-    if (!tagFilter.value) return true
-    const list = (tags || []).map(t => t.toLowerCase())
-    if (tagFilter.value.endsWith(':*')) {
-      const prefix = tagFilter.value.slice(0, -1)
-      return list.some(t => t.startsWith(prefix))
-    }
-    return list.includes(tagFilter.value)
-  }
-
   const pendingEdges = computed(() => edges.value.filter(e => e.status === 'pending'))
-  const selectedEdge = computed(() => edges.value.find(e => e.id === selectedEdgeId.value) || null)
 
   function edgesFor(memoryId) {
     return edges.value.filter(e =>
@@ -85,9 +67,8 @@ export const useGraphStore = defineStore('graph', () => {
   const rejectAllPending = () => resolveAllPending('rejected')
 
   return {
-    edges, zoom, selectedNodeId, selectedEdgeId, searchQuery, layerFilter, tagFilter,
-    relayoutSeq, requestRelayout,
-    pendingEdges, selectedEdge, edgesFor, fetchEdges, resolveEdge,
-    acceptAllPending, rejectAllPending, matchesTagFilter,
+    edges, zoom, relayoutSeq, requestRelayout,
+    pendingEdges, edgesFor, fetchEdges, resolveEdge,
+    acceptAllPending, rejectAllPending,
   }
 })

@@ -14,7 +14,6 @@ import { fmtDate, slugify } from '../../lib/format.js'
 import { createFeedback } from '../../api/feedback.js'
 import { countTokens } from '../../api/memories.js'
 import { caretCoords } from '../../lib/caret.js'
-import { diffPreview } from '../../lib/mention.js'
 
 const memories = useMemoriesStore()
 const ui = useUiStore()
@@ -163,16 +162,6 @@ function insertMention(m, kind) {
   nextTick(() => { ta.focus(); ta.setSelectionRange(pos, pos) })
 }
 
-// When a pending suggestion for the currently open memory is selected on the
-// graph canvas, preview what Approve would change right in the content
-// field instead of a separate inline box.
-const pendingDiff = computed(() => {
-  const edge = graph.selectedEdge
-  if (!edge || edge.status !== 'pending' || !memories.selected) return null
-  if (edge.source_id !== memories.selected.id) return null
-  return diffPreview(memories.selected.content, edge)
-})
-
 // edge.relationship describes the target relative to the source (e.g.
 // "parent" means the target is the source's parent). When the memory we're
 // viewing is the target, not the source, the label must be flipped so it
@@ -221,8 +210,6 @@ async function handleDelete() {
 }
 
 function openInGraph() {
-  if (!memories.selected) return
-  graph.selectedNodeId = memories.selected.id
   ui.requestActiveView('graph')
 }
 
@@ -335,15 +322,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </div>
           </div>
         </div>
-        <div v-if="pendingDiff" class="mb-6 rounded"
-          style="font-family:var(--hm-font-code); font-size:var(--fs-caption); line-height:1.6; padding:12px 14px;
-                 background:var(--hm-mono-bg); border:0.5px solid var(--hm-border-subtle)">
-          <div style="color:var(--hm-text-secondary); white-space:pre-wrap; word-break:break-word">{{ pendingDiff.context }}</div>
-          <div v-if="pendingDiff.removed" style="color:var(--hm-danger); text-decoration:line-through; white-space:pre-wrap; word-break:break-word">- {{ pendingDiff.removed }}</div>
-          <div style="color:var(--hm-success); white-space:pre-wrap; word-break:break-word">+ {{ pendingDiff.added }}</div>
-        </div>
-
-        <div v-else-if="contentView === 'raw'" class="relative mb-6">
+        <div v-if="contentView === 'raw'" class="relative mb-6">
           <textarea
             id="mem-content"
             ref="contentEl"

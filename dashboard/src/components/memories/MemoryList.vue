@@ -1,15 +1,13 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useMemoriesStore } from '../../stores/memories.js'
-import { useUiStore } from '../../stores/ui.js'
 import MemoryCard from './MemoryCard.vue'
+import FilterMenu from './FilterMenu.vue'
 import FilterChip from '../shared/FilterChip.vue'
 import SkeletonCard from '../shared/SkeletonCard.vue'
-import TagFilter from '../shared/TagFilter.vue'
 import MemoryTree from './MemoryTree.vue'
 
 const memories = useMemoriesStore()
-const ui = useUiStore()
 const searchEl = ref(null)
 
 function handleSlash(e) {
@@ -23,29 +21,9 @@ function handleSlash(e) {
 onMounted(() => window.addEventListener('keydown', handleSlash))
 onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
 
-const ALL_FILTERS = [
-  { label: 'all', value: 'all' },
-  { label: 'personal', value: 'personal', layer: 'personal' },
-  { label: 'workspace', value: 'workspace', layer: 'workspace' },
-  { label: 'org', value: 'org', layer: 'org' },
-]
-
-// Org filter only makes sense when the server actually has [org_sync]
-// configured — otherwise it's a picker for a layer nothing can ever be in.
-const filters = computed(() =>
-  ui.orgInfo?.configured ? ALL_FILTERS : ALL_FILTERS.filter(f => f.value !== 'org')
-)
-// Leaving org mode with the Org filter selected resets it to All (MYND-014).
-watch(filters, fs => {
-  if (!fs.some(f => f.value === memories.layerFilter)) memories.layerFilter = 'all'
-}, { immediate: true })
-
 const view = ref('list')
-const projects = computed(() => [...new Set(
-  memories.all.flatMap(m => (m.tags || []).filter(t => t.startsWith('project:')).map(t => t.slice('project:'.length))),
-)].sort())
 const treeProject = ref('')
-watch(projects, ps => {
+watch(() => memories.projects, ps => {
   if (!ps.includes(treeProject.value)) treeProject.value = ps[0] || ''
 }, { immediate: true })
 const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'workspace'))
@@ -78,24 +56,13 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
             style="font-size:var(--fs-micro); background:var(--hm-warning-bg); color:var(--hm-warning)">DRAFT</span>
         </button>
       </div>
-      <div class="flex items-center flex-wrap gap-y-2 gap-x-2">
-        <div class="flex gap-1.5">
-          <FilterChip
-            v-for="f in filters" :key="f.value"
-            :label="f.label" :value="f.value"
-            :active="memories.layerFilter === f.value"
-            :layer="f.layer"
-            @select="memories.layerFilter = $event"
-          />
-        </div>
-        <TagFilter v-model="memories.tagFilter" />
-      </div>
+      <FilterMenu />
       <div class="flex items-center gap-1.5 mt-2">
         <FilterChip label="list" value="list" :active="view === 'list'" @select="view = $event" />
         <FilterChip label="tree" value="tree" :active="view === 'tree'" @select="view = $event" />
-        <select v-if="view === 'tree' && projects.length" v-model="treeProject" aria-label="Project" class="hm-input"
+        <select v-if="view === 'tree' && memories.projects.length" v-model="treeProject" aria-label="Project" class="hm-input"
           style="height:24px; font-size:var(--fs-micro); width:auto">
-          <option v-for="p in projects" :key="p" :value="p">{{ p }}</option>
+          <option v-for="p in memories.projects" :key="p" :value="p">{{ p }}</option>
         </select>
       </div>
     </div>
@@ -129,7 +96,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
     <!-- Footer -->
     <div class="px-4 flex items-center" style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
       <span class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-        <template v-if="memories.searchQuery || memories.layerFilter !== 'all' || memories.tagFilter">
+        <template v-if="memories.filtering">
           {{ memories.filtered.length }} of {{ memories.all.length }} memories
         </template>
         <template v-else>{{ memories.all.length }} memories</template>

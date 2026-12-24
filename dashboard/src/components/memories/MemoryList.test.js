@@ -2,28 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MemoryList from './MemoryList.vue'
-import { useUiStore } from '../../stores/ui.js'
 import MemoryTree from './MemoryTree.vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 
 describe('MemoryList', () => {
-  it('includes an org filter chip when the org layer is configured', () => {
-    setActivePinia(createPinia())
-    useUiStore().orgInfo = { configured: true }
-    const wrapper = mount(MemoryList, {
-      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
-    })
-    expect(wrapper.text()).toContain('org')
-  })
-
-  it('omits the org filter chip when the org layer is not configured', () => {
-    setActivePinia(createPinia())
-    const wrapper = mount(MemoryList, {
-      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
-    })
-    expect(wrapper.text()).not.toContain('org')
-  })
-
   it('shows the tree for the alphabetically first project when the tree chip is picked', async () => {
     setActivePinia(createPinia())
     useMemoriesStore().all = [
@@ -31,7 +13,7 @@ describe('MemoryList', () => {
       { id: 'm2', title: 't2', content: 'c', tags: ['project:alpha'] },
     ]
     const wrapper = mount(MemoryList, {
-      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true, MemoryTree: true } },
+      global: { stubs: { FilterMenu: true, MemoryCard: true, SkeletonCard: true, MemoryTree: true } },
     })
     await wrapper.findAll('button').find(b => b.text() === 'tree').trigger('click')
     const tree = wrapper.findComponent(MemoryTree)
@@ -42,20 +24,21 @@ describe('MemoryList', () => {
   it('labels the memory search (MYND-006)', () => {
     setActivePinia(createPinia())
     const wrapper = mount(MemoryList, {
-      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
+      global: { stubs: { FilterMenu: true, MemoryCard: true, SkeletonCard: true } },
     })
     expect(wrapper.find('input').attributes('aria-label')).toBe('Search memories')
   })
 
-  it('resets the Org filter to All when the org layer goes away (MYND-014)', async () => {
+  it('counts the memories a project filter leaves', async () => {
     setActivePinia(createPinia())
-    useUiStore().orgInfo = { configured: true }
-    const w = mount(MemoryList, {
-      global: { stubs: { TagFilter: true, MemoryCard: true, SkeletonCard: true } },
+    const memories = useMemoriesStore()
+    memories.all = [{ id: 'm1', title: 't1', tags: ['project:a'] }, { id: 'm2', title: 't2', tags: [] }]
+    const wrapper = mount(MemoryList, {
+      global: { stubs: { FilterMenu: true, MemoryCard: true, SkeletonCard: true } },
     })
-    useMemoriesStore().layerFilter = 'org'
-    useUiStore().orgInfo = null
-    await w.vm.$nextTick()
-    expect(useMemoriesStore().layerFilter).toBe('all')
+    expect(wrapper.text()).toContain('2 memories')
+    memories.projectFilter = 'a'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('1 of 2 memories')
   })
 })

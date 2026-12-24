@@ -15,7 +15,7 @@ const graph = useGraphStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
 
-const node = computed(() => memories.all.find(m => m.id === graph.selectedNodeId))
+const node = computed(() => memories.all.find(m => m.id === memories.selected?.id))
 
 const INVERSE_RELATIONSHIP = { parent: 'child', child: 'parent', sibling: 'sibling' }
 function relationshipFor(edge) {
@@ -28,13 +28,11 @@ function otherMemory(edge) {
 }
 function goToConnection(edge) {
   const other = otherMemory(edge)
-  if (other) graph.selectedNodeId = other.id
+  if (other) memories.select(other)
 }
 
 function openInMemories() {
-  if (!node.value) return
   ui.requestActiveView('memories')
-  memories.select(node.value)
 }
 
 const flagOpen = ref(false)
@@ -60,7 +58,7 @@ async function flag(signal) {
 
 <template>
   <Transition name="panel">
-    <div v-show="graph.selectedNodeId" role="region" aria-label="Memory details" class="flex flex-col h-full shrink-0"
+    <div v-show="memories.selected" role="region" aria-label="Memory details" class="flex flex-col h-full shrink-0"
       style="width:280px; background:var(--hm-bg-surface); border-left:0.5px solid var(--hm-border-subtle)">
 
       <div class="flex items-center justify-between px-5 py-2.5"

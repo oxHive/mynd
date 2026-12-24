@@ -201,7 +201,9 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { a, c } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(a.title)     // cursor on A, which the filter is about to dim
-    await page.getByRole('button', { name: 'Workspace' }).click()
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+    await page.getByRole('button', { name: 'Done' }).click()
     await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex') })
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(c.title)     // C is the only workspace node
@@ -280,7 +282,7 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { b } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
-    const row = page.locator('.conn-row', { hasText: b.title })
+    const row = panel(page).locator('.conn-row', { hasText: b.title })
     await tabTo(page, row)
     await page.keyboard.press('Enter')
     await expect(panel(page)).toContainText(b.title)

@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import * as api from '../api/memories.js'
+import { inProject, matchesTags, projectOf } from '../lib/filter.js'
 import { readStored } from '../lib/localStore.js'
 import { withMention } from '../lib/mention.js'
+import { looksLikeTagExpr, parseTagExpr } from '../lib/tagExpr.js'
 
 const DRAFTS_KEY = 'mynd.memories.drafts'
 // Sentinel key for the in-progress "new memory" draft in the same
@@ -11,7 +13,7 @@ const DRAFTS_KEY = 'mynd.memories.drafts'
 const NEW_DRAFT_KEY = '__new__'
 
 function isNewDraftFilled(d) {
-  return !!(d && (d.title?.trim() || d.content?.trim() || (d.tags && d.tags.length)))
+  return !!(d && (d.title?.trim() || d.content?.trim() || d.tags?.some(t => !d.prefilledTags?.includes(t))))
 }
 
 const draftOf = (m) => ({ title: m.title, content: m.content, tags: [...(m.tags || [])] })
@@ -49,12 +51,18 @@ export const useMemoriesStore = defineStore('memories', () => {
   // the draft was diffing against until the user resolves it, so `dirty`/
   // Save keep comparing against a baseline that still makes sense.
   const conflict = ref(null)
+  // Ids of the memories opened on the way to the selected one, oldest first.
+  const trail = ref([])
+  const previous = computed(() => {
+    if (!selected.value) return null
+    const id = trail.value.findLast(t => t !== selected.value.id && all.value.some(m => m.id === t))
+    return all.value.find(m => m.id === id) ?? null
+  })
   const searchQuery = ref('')
   const layerFilter = ref('all')
-  // '' (off), 'ns:*' (any value in namespace ns), 'ns:value', or a bare tag.
-  // Set by TagFilter.vue. Applied client-side (not through the tag_query
-  // grammar) so the namespace-wildcard case works without a server change.
-  const tagFilter = ref('')
+  const projectFilter = ref(null) // null is all projects, '' is "No project"
+  const tagFilters = ref([]) // lowercase: 'ns:*' (any value in namespace ns), 'ns:value' or a bare tag
+  const tagMatch = ref('any') // 'any' | 'all'
   const loading = ref(false)
   const saving = ref(false)
   // True while composing a brand-new memory in the detail panel — no id
@@ -73,67 +81,45 @@ export const useMemoriesStore = defineStore('memories', () => {
     Object.prototype.hasOwnProperty.call(stashedDrafts.value, NEW_DRAFT_KEY)
   )
 
-  // Mirrors src/tag_query.rs's `looks_like_tag_expr` — same three prefixes.
-  // Kept as a single-line sniff, not a re-implementation of the grammar:
-  // matching queries are evaluated server-side via api.searchMemories, so
-  // there's exactly one place that understands `tag:a & tag:b` syntax.
-  function looksLikeTagExpr(q) {
-    const t = q.trim()
-    return t.startsWith('tag:') || t.startsWith('!tag:') || t.startsWith('(')
-  }
-
-  // Set by the searchQuery watcher below when the query is a tag expression
-  // — holds the server's evaluation of it. Null means "not a tag expression,
-  // use the local substring filter instead."
-  const tagExprResults = ref(null)
-
-  watch(searchQuery, async (q) => {
+  const matchesSearch = computed(() => {
+    const q = searchQuery.value.trim()
     if (!looksLikeTagExpr(q)) {
-      tagExprResults.value = null
-      return
+      const text = q.toLowerCase()
+      return m => [m.title, m.content, ...(m.tags || [])].some(t => t?.toLowerCase().includes(text))
     }
     try {
-      const res = await api.searchMemories(q)
-      tagExprResults.value = res.results
+      const matches = parseTagExpr(q)
+      return m => matches((m.tags || []).map(t => t.toLowerCase()))
     } catch {
-      tagExprResults.value = []
+      return null
     }
   })
+  const searchError = computed(() => (matchesSearch.value ? '' : 'Unfinished tag expression'))
 
-  function matchesTagFilter(tags) {
-    if (!tagFilter.value) return true
-    const list = (tags || []).map(t => t.toLowerCase())
-    if (tagFilter.value.endsWith(':*')) {
-      const prefix = tagFilter.value.slice(0, -1) // "ns:"
-      return list.some(t => t.startsWith(prefix))
-    }
-    return list.includes(tagFilter.value)
+  // Layer and tags only: what the graph's keyboard cursor may land on.
+  function passesFilters(m) {
+    return (layerFilter.value === 'all' || m.layer === layerFilter.value) &&
+      matchesTags(m.tags, tagFilters.value, tagMatch.value)
   }
 
-  const filtered = computed(() => {
-    if (tagExprResults.value !== null) {
-      let list = tagExprResults.value
-      if (layerFilter.value !== 'all') list = list.filter(m => m.layer === layerFilter.value)
-      if (tagFilter.value) list = list.filter(m => matchesTagFilter(m.tags))
-      return list
-    }
-    let list = all.value
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase()
-      list = list.filter(m =>
-        m.title.toLowerCase().includes(q) ||
-        (m.content || '').toLowerCase().includes(q) ||
-        (m.tags || []).some(t => t.toLowerCase().includes(q))
-      )
-    }
-    if (layerFilter.value !== 'all') {
-      list = list.filter(m => m.layer === layerFilter.value)
-    }
-    if (tagFilter.value) {
-      list = list.filter(m => matchesTagFilter(m.tags))
-    }
-    return list
-  })
+  const inAnyProject = computed(() =>
+    matchesSearch.value ? all.value.filter(m => passesFilters(m) && matchesSearch.value(m)) : []
+  )
+  const filtered = computed(() => inAnyProject.value.filter(m => inProject(m.tags, projectFilter.value)))
+  const matchIds = computed(() => new Set(filtered.value.map(m => m.id)))
+  const looking = computed(() => !!searchQuery.value.trim() || tagFilters.value.length > 0)
+  const filtering = computed(() => looking.value || layerFilter.value !== 'all' || projectFilter.value !== null)
+  // Matches the project filter hides, once the user looks for something.
+  const elsewhere = computed(() => (looking.value ? inAnyProject.value.length - filtered.value.length : 0))
+  const projects = computed(() => [...new Set(all.value.map(m => projectOf(m.tags)).filter(Boolean))].sort())
+
+  function clearFilters() {
+    searchQuery.value = ''
+    layerFilter.value = 'all'
+    projectFilter.value = null
+    tagFilters.value = []
+    tagMatch.value = 'any'
+  }
 
   const dirty = computed(() =>
     !!(selected.value && draft.value) && differs(draft.value, selected.value)
@@ -264,6 +250,31 @@ export const useMemoriesStore = defineStore('memories', () => {
   }
 
   function select(entry) {
+    const left = selected.value?.id
+    // Opened again: its two versions are still waiting for a choice.
+    if (conflict.value && entry?.id === left) return
+    if (!entry || !left) trail.value = []
+    else if (entry.id !== left) trail.value = [...trail.value, left]
+    open(entry)
+  }
+
+  function goBack() {
+    const entry = previous.value
+    if (!entry) return
+    trail.value = trail.value.slice(0, trail.value.lastIndexOf(entry.id))
+    open(entry)
+  }
+
+  // Opens a memory by id, clearing the filters if they hide it.
+  function reveal(id) {
+    const entry = all.value.find(m => m.id === id)
+    if (!entry) return false
+    if (!matchIds.value.has(id)) clearFilters()
+    select(entry)
+    return true
+  }
+
+  function open(entry) {
     stashCurrentDraft()
     conflict.value = null
     creatingNew.value = false
@@ -278,15 +289,17 @@ export const useMemoriesStore = defineStore('memories', () => {
   // Opens a draft in the detail panel for composing a new memory — nothing
   // is sent to the backend until Save. Restores a stashed new-memory draft
   // left behind from switching away earlier, if there is one; otherwise
-  // starts empty. Stashes whatever was open before switching to this, same
-  // as switching to another memory.
+  // starts empty, tagged with the project being shown. Stashes whatever was
+  // open before switching to this, same as switching to another memory.
   function startNew() {
     stashCurrentDraft()
     conflict.value = null
     selected.value = null
+    trail.value = []
     creatingNew.value = true
+    const prefilledTags = projectFilter.value ? [`project:${projectFilter.value}`] : []
     draft.value = stashedDrafts.value[NEW_DRAFT_KEY]
-      ?? { title: '', content: '', tags: [], layer: 'workspace' }
+      ?? { title: '', content: '', tags: [...prefilledTags], prefilledTags, layer: 'workspace' }
   }
 
   function cancelNew() {
@@ -415,8 +428,10 @@ export const useMemoriesStore = defineStore('memories', () => {
   }
 
   return {
-    all, selected, draft, conflict, searchQuery, layerFilter, loading, saving, filtered, dirty,
-    tagExprResults, tagFilter,
+    all, selected, draft, conflict, loading, saving, dirty,
+    searchQuery, layerFilter, projectFilter, tagFilters, tagMatch,
+    filtered, matchIds, filtering, searchError, elsewhere, projects, passesFilters, clearFilters,
+    trail, previous, goBack, reveal,
     creatingNew, canSaveNew, hasNewDraft,
     isDraft, resetDraft, resolveConflictLoadLatest, resolveConflictKeepMine,
     fetchAll, refreshSilently, select, startNew, cancelNew, save, remove, clearAll,

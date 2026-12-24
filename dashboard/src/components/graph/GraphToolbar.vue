@@ -1,40 +1,18 @@
 <script setup>
-import { computed, watch } from 'vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useAuditStore } from '../../stores/audit.js'
-import { useUiStore } from '../../stores/ui.js'
-import TagFilter from '../shared/TagFilter.vue'
+import FilterMenu from '../memories/FilterMenu.vue'
 
 const graph = useGraphStore()
 const memories = useMemoriesStore()
 const audit = useAuditStore()
-const ui = useUiStore()
-
-const ALL_LAYER_FILTERS = [
-  { label: 'All', value: 'all' },
-  { label: 'Personal', value: 'personal' },
-  { label: 'Workspace', value: 'workspace' },
-  { label: 'Org', value: 'org' },
-]
-
-// Org filter only makes sense when the server actually has [org_sync]
-// configured — otherwise it's a picker for a layer nothing can ever be in.
-const LAYER_FILTERS = computed(() =>
-  ui.orgInfo?.configured ? ALL_LAYER_FILTERS : ALL_LAYER_FILTERS.filter(f => f.value !== 'org')
-)
-// Leaving org mode with the Org filter selected resets it to All (MYND-014).
-watch(LAYER_FILTERS, fs => {
-  if (!fs.some(f => f.value === graph.layerFilter)) graph.layerFilter = 'all'
-}, { immediate: true })
 
 function jumpToMatch() {
-  const q = graph.searchQuery.trim().toLowerCase()
+  const q = memories.searchQuery.trim().toLowerCase()
   if (!q) return
-  // The canvas's own match test (GraphCanvas), so Enter never picks a node the filters dim.
-  const match = memories.all.find(m => m.title.toLowerCase().includes(q) &&
-    (graph.layerFilter === 'all' || m.layer === graph.layerFilter) && graph.matchesTagFilter(m.tags))
-  if (match) graph.selectedNodeId = match.id
+  const match = memories.filtered.find(m => m.title.toLowerCase().includes(q))
+  if (match) memories.select(match)
 }
 
 function resetZoom() {
@@ -43,25 +21,16 @@ function resetZoom() {
 </script>
 
 <template>
-  <div class="flex items-center gap-3 px-4 shrink-0"
-    style="height:52px; border-bottom:0.5px solid var(--hm-border-subtle); background:var(--hm-bg-surface)">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 shrink-0"
+    style="min-height:52px; border-bottom:0.5px solid var(--hm-border-subtle); background:var(--hm-bg-surface)">
 
     <div class="relative w-[220px] shrink-0">
       <span class="material-symbols-outlined text-[15px]! pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true"
         style="color:var(--hm-text-tertiary)">search</span>
-      <input class="hm-input pl-7" placeholder="Find node…" aria-label="Find a memory in the graph" v-model="graph.searchQuery" @keyup.enter="jumpToMatch" />
+      <input class="hm-input pl-7" placeholder="Find node…" aria-label="Find a memory in the graph" v-model="memories.searchQuery" @keyup.enter="jumpToMatch" />
     </div>
 
-    <div class="layer-switch" role="group" aria-label="Filter by layer">
-      <button v-for="f in LAYER_FILTERS" :key="f.value" type="button" class="layer-switch__item"
-        :class="{ 'layer-switch__item--active': graph.layerFilter === f.value }"
-        :aria-pressed="graph.layerFilter === f.value"
-        @click="graph.layerFilter = f.value">
-        {{ f.label }}
-      </button>
-    </div>
-
-    <TagFilter v-model="graph.tagFilter" />
+    <FilterMenu />
 
     <div class="flex items-center gap-2 ml-auto">
       <div class="zoom-group">
@@ -88,38 +57,6 @@ function resetZoom() {
 </template>
 
 <style scoped>
-.layer-switch {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--hm-bg-elevated);
-  border: 0.5px solid var(--hm-border-subtle);
-}
-
-.layer-switch__item {
-  border: none;
-  background: transparent;
-  padding: 5px 11px;
-  border-radius: 5px;
-  font-size: var(--fs-micro);
-  color: var(--hm-text-tertiary);
-  cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-}
-
-.layer-switch__item:hover {
-  color: var(--hm-text-secondary);
-}
-
-.layer-switch__item--active {
-  background: var(--hm-bg-overlay);
-  color: var(--hm-text-primary);
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-
 .zoom-group {
   display: flex;
   align-items: center;

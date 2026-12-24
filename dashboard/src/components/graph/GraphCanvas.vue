@@ -7,6 +7,7 @@ import { drag } from 'd3-drag'
 import { packSiblings } from 'd3-hierarchy'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
+import { projectOf } from '../../lib/filter.js'
 import { readStored } from '../../lib/localStore.js'
 import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
 
@@ -244,11 +245,6 @@ function hitTestNode(wx, wy) {
   return null
 }
 
-function projectOf(node) {
-  const tag = (node.tags || []).find(t => t.toLowerCase().startsWith('project:'))
-  return tag ? tag.slice(tag.indexOf(':') + 1) : null
-}
-
 // The project cluster blob + label already identify which project a node
 // belongs to — no need to repeat it as a per-node title prefix.
 function nodeLabel(node) {
@@ -397,7 +393,7 @@ function draw() {
   // every node/edge outside that node's 1-hop neighborhood, so the
   // relationship it participates in reads clearly against the rest of the graph.
   const kbId = kbActive.value ? validCursor() : null
-  const activeId = hoveredNodeId.value || kbId || graph.selectedNodeId
+  const activeId = hoveredNodeId.value || kbId || memories.selected?.id
   let activeNeighbors = null
   if (activeId) {
     activeNeighbors = new Set([activeId])
@@ -439,11 +435,6 @@ function draw() {
       ctx.globalAlpha = 0.6
       ctx.lineWidth = 2
     }
-    if (graph.selectedEdgeId && link.id === graph.selectedEdgeId) {
-      ctx.strokeStyle = getThemeColors().pending
-      ctx.globalAlpha = 1
-      ctx.lineWidth = 3.5
-    }
     if (activeNeighbors && !(activeNeighbors.has(link.source?.id) && activeNeighbors.has(link.target?.id))) {
       ctx.globalAlpha *= 0.12
     }
@@ -467,14 +458,13 @@ function draw() {
   }
 
   // Draw nodes
-  const query = graph.searchQuery.trim().toLowerCase()
+  const query = memories.searchQuery.trim().toLowerCase()
   const { text: textColor, draft: draftColor, halo: haloColor } = getThemeColors()
   for (const node of nodes) {
     const r = nodeRadius(node)
-    const isSelected = graph.selectedNodeId === node.id
+    const isSelected = memories.selected?.id === node.id
     const matchesSearch = !query || node.title.toLowerCase().includes(query)
-    const matchesLayer = graph.layerFilter === 'all' || node.layer === graph.layerFilter
-    const isMatch = matchesSearch && matchesLayer && graph.matchesTagFilter(node.tags)
+    const isMatch = matchesSearch && memories.passesFilters(node)
     const color = getThemeColors()[node.layer] || getThemeColors().personal
 
     // Ring for selected
@@ -564,7 +554,7 @@ function syncData() {
     n.title = nd.title
     n.layer = nd.layer
     n.tags = nd.tags
-    n.__project = projectOf(nd)
+    n.__project = projectOf(nd.tags)
   }
   const linkById = new Map(links.map(l => [l.id, l]))
   for (const ld of linkData.value) {
@@ -602,7 +592,7 @@ function startSimulation(force = false) {
   const pinned = loadPinned()
 
   const prevById = new Map(nodes.map(n => [n.id, n]))
-  const staged = nodeData.value.map(n => ({ ...n, __project: projectOf(n) }))
+  const staged = nodeData.value.map(n => ({ ...n, __project: projectOf(n.tags) }))
   clusterCenters = computeClusterCenters(staged, w, h)
 
   nodes = staged.map(n => {
@@ -669,12 +659,11 @@ function handleClick(e) {
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
   const node = hitTestNode(mx, my)
   if (node) {
-    graph.selectedNodeId = node.id
+    openMemory(node.id)
     emit('node-click', node.id)
     return
   }
-  graph.selectedNodeId = null
-  graph.selectedEdgeId = null
+  memories.select(null)
 }
 
 function ptSegDist(px, py, ax, ay, bx, by) {
@@ -693,17 +682,18 @@ let cursorId = null
 let requestedId = null   // focus(nodeId)'s node: where the next placeCursor starts
 const EDGE_MARGIN = 70
 
-function isVisible(node) {
-  return (graph.layerFilter === 'all' || node.layer === graph.layerFilter) && graph.matchesTagFilter(node.tags)
+function openMemory(id) {
+  const memory = memories.all.find(m => m.id === id)
+  if (memory) memories.select(memory)
 }
 
 function visiblePoints() {
-  return nodes.filter(n => n.x != null && isVisible(n)).map(n => ({ id: n.id, x: n.x, y: n.y }))
+  return nodes.filter(n => n.x != null && memories.passesFilters(n)).map(n => ({ id: n.id, x: n.x, y: n.y }))
 }
 
 function validCursor() {
   const node = cursorId && nodes.find(n => n.id === cursorId)
-  return node && isVisible(node) ? cursorId : null
+  return node && memories.passesFilters(node) ? cursorId : null
 }
 
 function focusNode(id) {
@@ -719,7 +709,7 @@ function focusNode(id) {
     at = { x: w / 2, y: h / 2 }
   }
   emit('node-hover', node, at)
-  kbMsg.value = announceNode({ title: node.title, layer: node.layer, connections: graph.edgesFor(id).length, cluster: projectOf(node) })
+  kbMsg.value = announceNode({ title: node.title, layer: node.layer, connections: graph.edgesFor(id).length, cluster: projectOf(node.tags) })
   scheduleDraw()
 }
 
@@ -728,7 +718,7 @@ function focusNode(id) {
 function placeCursor() {
   const canvas = canvasEl.value
   const [x, y] = toWorld(canvas.clientWidth / 2, canvas.clientHeight / 2)
-  const id = startNode(visiblePoints(), requestedId ?? graph.selectedNodeId, { x, y })
+  const id = startNode(visiblePoints(), requestedId ?? memories.selected?.id, { x, y })
   requestedId = null
   if (id) focusNode(id)
 }
@@ -743,7 +733,7 @@ function handleCanvasKeydown(e) {
   kbActive.value = true
   if (!cur) { placeCursor(); return }
   if (arrow) { focusNode(nextInDirection(visiblePoints(), cur, e.key) ?? cur); return }
-  graph.selectedNodeId = cur
+  openMemory(cur)
   emit('node-click', cur)
 }
 
@@ -1008,7 +998,10 @@ onUnmounted(() => {
 
 watch([nodeData, linkData], () => startSimulation())
 watch(() => graph.relayoutSeq, relayout)
-watch([() => graph.zoom, () => graph.searchQuery, () => graph.layerFilter, () => graph.tagFilter, () => graph.selectedNodeId, () => graph.selectedEdgeId], scheduleDraw)
+watch([
+  () => graph.zoom, () => memories.searchQuery, () => memories.layerFilter, () => memories.tagFilters, () => memories.tagMatch,
+  () => memories.selected?.id,
+], scheduleDraw)
 </script>
 
 <template>
