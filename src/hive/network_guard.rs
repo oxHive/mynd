@@ -188,7 +188,7 @@ pub async fn spawn_hive_stack(
                 crate::hive::tls_verify::RosterClientCertVerifier::new(roster),
             );
             Ok(rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-                rustls::crypto::ring::default_provider(),
+                rustls::crypto::aws_lc_rs::default_provider(),
             ))
             .with_protocol_versions(rustls::DEFAULT_VERSIONS)
             .map_err(|e| anyhow::anyhow!("failed to select TLS protocol versions: {e}"))?
