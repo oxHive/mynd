@@ -249,6 +249,20 @@ fn systemd_unit_exe(unit: &str) -> Option<PathBuf> {
     Some(PathBuf::from(&exec[..end]))
 }
 
+/// systemd refuses these characters in the binary path even when escaped
+/// ("Executable path contains special characters").
+#[cfg(target_os = "linux")]
+fn check_systemd_exe(exe: &Path) -> Result<()> {
+    let path = exe.display().to_string();
+    if path.contains(|c: char| "\"'\\*?[".contains(c) || c.is_ascii_control()) {
+        bail!(
+            "systemd can't run a binary whose path contains a quote, a backslash, *, ?, [ or a control character: {path}\n\
+             Move mynd to another directory, then run `mynd service install` again."
+        );
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn service_install_unit_linux(
     unit_name: &str,
@@ -256,6 +270,7 @@ fn service_install_unit_linux(
     exec_args: &[&str],
 ) -> Result<String> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
+    check_systemd_exe(&exe)?;
     let unit = systemd_unit_content(description, &exe, exec_args);
 
     let unit_path = systemd_unit_path(unit_name);
@@ -588,6 +603,26 @@ mod matrix_service_tests {
             content.contains(r#"Environment="PATH=/home/John Smith/bin:/100%%h:/a\"b:/c\\d""#),
             "{content}"
         );
+    }
+
+    #[test]
+    fn check_systemd_exe_refuses_what_systemd_cannot_run() {
+        for bad in [
+            "/a\"b/mynd",
+            "/a'b/mynd",
+            "/a\\b/mynd",
+            "/a\nb/mynd",
+            "/a*b/mynd",
+            "/a?b/mynd",
+            "/[a]/mynd",
+        ] {
+            let err = check_systemd_exe(Path::new(bad)).unwrap_err().to_string();
+            assert!(err.contains(bad), "{err}");
+            assert!(err.contains("mynd service install"), "{err}");
+        }
+        for ok in ["/usr/local/bin/mynd", "/home/John Smith/100%/$x/mynd"] {
+            check_systemd_exe(Path::new(ok)).unwrap();
+        }
     }
 
     /// A throwaway unit in the runtime dir, away from the user's own units.
