@@ -1,7 +1,7 @@
 // The API of src/api/, answered from memory for the hosted demo. Nothing here sends a request.
 // Field names and rules follow the Rust handlers; a change there needs the same change here.
 import { version } from '../../package.json'
-import { matchesTagExpr } from './tagExpr.js'
+import { matchesTagExpr } from '../lib/tagExpr.js'
 import { sampleData, tokensOf } from './sampleData.js'
 
 let db
