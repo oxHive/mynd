@@ -17,6 +17,15 @@ jobs:
           upload-coverage: true
           codecov-token: ${{ secrets.CODECOV_TOKEN }}
 
+  # Same audit the release runs, so a new advisory shows up before a tag does.
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: oxHive/pipelines/.github/actions/rust-audit@v2
+
   # rust-check above doesn't touch the dashboard.
   dashboard:
     runs-on: ubuntu-latest
