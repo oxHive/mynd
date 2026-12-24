@@ -124,7 +124,8 @@ pub enum Command {
         json: bool,
     },
     /// Upgrade to the latest release (install-script installs only; Homebrew
-    /// and cargo installs get the command to run instead)
+    /// and cargo installs get the command to run instead, a renamed binary gets
+    /// manual steps)
     Upgrade {
         /// Skip the confirmation prompt
         #[arg(long)]

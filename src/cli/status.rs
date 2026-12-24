@@ -403,8 +403,8 @@ impl ProjectStatus {
 #[derive(Clone)]
 pub struct AvailableUpdate {
     pub version: String,
-    /// `mynd upgrade`, or the package-manager command for Homebrew/cargo
-    /// installs.
+    /// The package-manager command for Homebrew/cargo installs, otherwise
+    /// `mynd upgrade` (which prints manual steps for a renamed binary).
     pub upgrade_hint: &'static str,
 }
 

@@ -2854,8 +2854,11 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
     env.set("MYND_INSTALL_SCRIPT_URL", "http://127.0.0.1:1/install");
     // The injected confirm declines, independent of the process stdin — this
     // must short-circuit before the install script.
-    // (The test binary lives under target/, so it detects as a script install.)
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("mynd");
+    fs::write(&exe, "").unwrap();
     let result = self_update::cmd_upgrade_with(
+        &exe,
         false,
         |_, _| Ok(false),
         |_| panic!("cancelled: no service check"),
@@ -2895,8 +2898,15 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
     let mut prompts = Vec::new();
     let mut restarted = Vec::new();
     let mut seen = None;
+    // Started through a symlink with another name: the service check must get
+    // the file the script writes.
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    fs::write(dir.join("mynd"), "").unwrap();
+    std::os::unix::fs::symlink(dir.join("mynd"), dir.join("hm")).unwrap();
     // `--yes`: both prompts must receive it; the fake confirm answers with it.
     let result = self_update::cmd_upgrade_with(
+        &dir.join("hm"),
         true,
         |p, yes| {
             prompts.push((p.to_string(), yes));
@@ -2916,7 +2926,7 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
         },
     );
     result.unwrap();
-    assert_eq!(seen, Some(std::env::current_exe().unwrap()));
+    assert_eq!(seen, Some(dir.join("mynd")));
     assert_eq!(prompts.len(), 2, "{prompts:?}");
     assert!(prompts.iter().all(|(_, yes)| *yes), "{prompts:?}");
     assert_eq!(
@@ -2924,6 +2934,29 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
         "mynd is running as a background service (mynd).\nRestart it now to run v99.0.0?"
     );
     assert_eq!(restarted, ["mynd"]);
+}
+
+#[test]
+fn upgrade_refuses_a_binary_not_named_mynd() {
+    let mut env = crate::test_env_lock::lock_env();
+    // Closed ports, so an accidental request fails loudly.
+    env.set("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
+    env.set("MYND_INSTALL_SCRIPT_URL", "http://127.0.0.1:1/install");
+    let tmp = tempfile::tempdir().unwrap();
+    let (bin, opt) = (tmp.path().join("bin"), tmp.path().join("opt"));
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&opt).unwrap();
+    fs::write(opt.join("mynd-0.22"), "").unwrap();
+    std::os::unix::fs::symlink(opt.join("mynd-0.22"), bin.join("mynd")).unwrap();
+    self_update::cmd_upgrade_with(
+        &bin.join("mynd"),
+        true,
+        |_, _| panic!("refused: no prompt"),
+        |_| panic!("refused: no service check"),
+        |_| panic!("refused: no restart"),
+    )
+    .unwrap();
+    assert!(!opt.join("mynd").exists());
 }
 
 #[test]
