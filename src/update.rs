@@ -30,9 +30,10 @@ pub struct UpdateState {
     pub update_started_at: Option<i64>,
     pub platform_supported: bool,
     /// How this binary was installed. Only `script` installs can be
-    /// upgraded in place; the others are owned by their package manager.
+    /// upgraded in place; the others are owned by their package manager or
+    /// have a file name the install script doesn't write.
     pub install_method: InstallMethod,
-    /// The command to run by hand when `install_method` can't self-upgrade
+    /// The command to run in a terminal when `install_method` can't self-upgrade
     /// (`None` for script installs). Serialised so the dashboard can show it
     /// in place of the Update button.
     pub upgrade_command: Option<String>,
@@ -265,12 +266,19 @@ pub(crate) async fn do_update() -> Result<()> {
     // captures the plain path, which still resolves correctly to the new
     // binary once the rename lands.
     let exe = std::env::current_exe().context("resolving current executable path")?;
-    let method = InstallMethod::detect_from(&exe);
+    restart(&replace_binary(&exe).await?)
+}
+
+/// Runs the install script for the install `exe` belongs to and returns the
+/// file the script wrote, which is not `exe` when that is a symlink. Fails
+/// without running it when this install can't be upgraded in place.
+async fn replace_binary(exe: &std::path::Path) -> Result<std::path::PathBuf> {
+    let method = InstallMethod::detect_from(exe);
     let InstallMethod::Script { install_dir } = &method else {
         anyhow::bail!("{}", method.refusal_message());
     };
     run_install_script(install_dir, ScriptOutput::Capture).await?;
-    restart(&exe)
+    Ok(install_dir.join(BINARY_NAME))
 }
 
 /// How the running `mynd` binary got onto this machine, which decides
@@ -290,9 +298,19 @@ pub enum InstallMethod {
     Homebrew,
     /// `cargo install` — lives in `$CARGO_HOME/bin`.
     Cargo,
+    /// A script-style install whose real file isn't named `mynd`, such as
+    /// `mynd-0.22` behind a `mynd` symlink. The install script would write a
+    /// new `mynd` next to it and leave this file on the old version.
+    Renamed {
+        #[serde(skip)]
+        exe: std::path::PathBuf,
+    },
 }
 
 pub const INSTALL_SCRIPT_URL: &str = "https://get.oxhive.dev/mynd";
+
+/// The file name the install script writes in `$INSTALL_DIR`.
+pub const BINARY_NAME: &str = "mynd";
 
 impl InstallMethod {
     pub fn detect() -> Self {
@@ -306,8 +324,13 @@ impl InstallMethod {
 
     pub fn detect_from(exe: &std::path::Path) -> Self {
         // Homebrew symlinks `<prefix>/bin/mynd` into the Cellar, so resolve
-        // links first; fall back to the raw path if that fails.
-        let resolved = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+        // links first; fall back to the raw path if that fails. Linux adds
+        // " (deleted)" to the path of a running binary that was replaced.
+        let resolved = std::fs::canonicalize(exe).unwrap_or_else(|_| {
+            exe.to_str()
+                .and_then(|p| p.strip_suffix(" (deleted)"))
+                .map_or_else(|| exe.to_path_buf(), std::path::PathBuf::from)
+        });
         let cargo_bin = std::env::var_os("CARGO_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cargo")))
@@ -327,6 +350,11 @@ impl InstallMethod {
         if cargo_bin.is_some_and(|bin| exe.parent() == Some(bin)) {
             return InstallMethod::Cargo;
         }
+        if exe.file_name().is_some_and(|name| name != BINARY_NAME) {
+            return InstallMethod::Renamed {
+                exe: exe.to_path_buf(),
+            };
+        }
         InstallMethod::Script {
             install_dir: exe
                 .parent()
@@ -335,8 +363,9 @@ impl InstallMethod {
         }
     }
 
-    /// The command the user must run themselves, or `None` when `mynd
-    /// upgrade` can do it.
+    /// The command to run in a terminal when the dashboard can't upgrade this
+    /// install, or `None` when it can. For a renamed binary that is `mynd
+    /// upgrade`, which refuses too but explains the manual steps.
     pub fn manual_upgrade_command(&self) -> Option<&'static str> {
         match self {
             InstallMethod::Script { .. } => None,
@@ -344,6 +373,7 @@ impl InstallMethod {
             InstallMethod::Cargo => {
                 Some("cargo install --git https://github.com/oxhive/mynd --locked oxmynd")
             }
+            InstallMethod::Renamed { .. } => Some("mynd upgrade"),
         }
     }
 
@@ -357,6 +387,16 @@ impl InstallMethod {
             InstallMethod::Script { .. } => return String::new(),
             InstallMethod::Homebrew => ("Homebrew", self.upgrade_hint()),
             InstallMethod::Cargo => ("cargo", self.upgrade_hint()),
+            InstallMethod::Renamed { exe } => {
+                return format!(
+                    "mynd can't upgrade itself: it runs from {}, but the install script would write {} and leave this file on the old version.\n\
+                     Install into the folder of the `mynd` you start instead. A symlink there is replaced by the new binary. For ~/.local/bin:\n\n  \
+                     curl -fsSL {INSTALL_SCRIPT_URL} | INSTALL_DIR=~/.local/bin sh\n\n\
+                     If mynd runs as a background service, run `mynd service install` again afterwards, with the same flags.",
+                    exe.display(),
+                    exe.with_file_name(BINARY_NAME).display()
+                );
+            }
         };
         format!(
             "mynd was installed with {how}, so it can't upgrade itself. Upgrade with:\n\n  {cmd}"
@@ -619,6 +659,75 @@ mod tests {
     }
 
     #[test]
+    fn classify_detects_a_renamed_binary() {
+        let cargo_bin = std::path::Path::new("/home/u/.cargo/bin");
+        let classify =
+            |exe: &str| InstallMethod::classify(std::path::Path::new(exe), Some(cargo_bin));
+        assert_eq!(
+            classify("/home/u/opt/mynd-0.22"),
+            InstallMethod::Renamed {
+                exe: "/home/u/opt/mynd-0.22".into()
+            }
+        );
+        assert_eq!(
+            classify("/home/u/.cargo/bin/mynd-0.22"),
+            InstallMethod::Cargo
+        );
+        assert_eq!(
+            classify("/opt/homebrew/Cellar/mynd/0.16.0/bin/mynd-0.22"),
+            InstallMethod::Homebrew
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detect_from_judges_the_file_a_symlink_points_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let script = InstallMethod::Script {
+            install_dir: dir.clone(),
+        };
+        std::fs::write(dir.join("mynd-0.22"), "").unwrap();
+        std::fs::create_dir(dir.join("bin")).unwrap();
+        std::os::unix::fs::symlink(dir.join("mynd-0.22"), dir.join("bin/mynd")).unwrap();
+        assert_eq!(
+            InstallMethod::detect_from(&dir.join("bin/mynd")),
+            InstallMethod::Renamed {
+                exe: dir.join("mynd-0.22")
+            }
+        );
+
+        std::fs::write(dir.join("mynd"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("mynd"), dir.join("bin/hm")).unwrap();
+        assert_eq!(InstallMethod::detect_from(&dir.join("bin/hm")), script);
+        // What Linux reports once the running binary has been replaced.
+        assert_eq!(
+            InstallMethod::detect_from(&dir.join("mynd (deleted)")),
+            script
+        );
+    }
+
+    #[test]
+    fn renamed_binary_refuses_and_explains_the_manual_upgrade() {
+        let renamed = InstallMethod::Renamed {
+            exe: "/home/u/opt/mynd-0.22".into(),
+        };
+        // The dashboard shows this command instead of its Update button.
+        assert_eq!(renamed.manual_upgrade_command(), Some("mynd upgrade"));
+        assert_eq!(
+            serde_json::to_value(&renamed).unwrap(),
+            json!({"kind": "renamed"})
+        );
+        assert_eq!(
+            renamed.refusal_message(),
+            "mynd can't upgrade itself: it runs from /home/u/opt/mynd-0.22, but the install script would write /home/u/opt/mynd and leave this file on the old version.\n\
+             Install into the folder of the `mynd` you start instead. A symlink there is replaced by the new binary. For ~/.local/bin:\n\n  \
+             curl -fsSL https://get.oxhive.dev/mynd | INSTALL_DIR=~/.local/bin sh\n\n\
+             If mynd runs as a background service, run `mynd service install` again afterwards, with the same flags."
+        );
+    }
+
+    #[test]
     fn only_script_installs_can_self_upgrade() {
         let script = InstallMethod::Script {
             install_dir: "/home/u/.local/bin".into(),
@@ -678,6 +787,57 @@ mod tests {
         );
         let err = format!("{:#}", fail.unwrap_err());
         assert!(err.contains("boom"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_binary_returns_what_the_script_wrote_and_refuses_a_renamed_binary() {
+        let mut env = crate::test_env_lock::lock_env();
+        tokio::runtime::Runtime::new().unwrap().block_on(
+            replace_binary_returns_what_the_script_wrote_and_refuses_a_renamed_binary_inner(
+                &mut env,
+            ),
+        );
+    }
+
+    #[cfg(unix)]
+    async fn replace_binary_returns_what_the_script_wrote_and_refuses_a_renamed_binary_inner(
+        env: &mut crate::test_env_lock::EnvGuard,
+    ) {
+        let app = Router::new().route(
+            "/install",
+            get(|| async { "echo new > \"$INSTALL_DIR/mynd\"\n" }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        env.set("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/install"));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        for (file, link) in [("opt/mynd-0.22", "bin/mynd"), ("real/mynd", "bin/hm")] {
+            for path in [file, link] {
+                std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            }
+            std::fs::write(dir.join(file), "old\n").unwrap();
+            std::os::unix::fs::symlink(dir.join(file), dir.join(link)).unwrap();
+        }
+
+        let err = replace_binary(&dir.join("bin/mynd"))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("opt/mynd-0.22"), "{err}");
+        assert!(!dir.join("opt/mynd").exists(), "the script must not run");
+
+        assert_eq!(
+            replace_binary(&dir.join("bin/hm")).await.unwrap(),
+            dir.join("real/mynd")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("real/mynd")).unwrap(),
+            "new\n"
+        );
     }
 
     #[tokio::test]
