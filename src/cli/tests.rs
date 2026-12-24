@@ -904,7 +904,7 @@ async fn build_status_data_matches_render_status_text() {
 async fn build_status_data_includes_org_memory_when_org_sync_configured() {
     use crate::{config::SyncSettings, db, store::SqliteStore};
 
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
 
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("test.db");
@@ -920,9 +920,7 @@ async fn build_status_data_includes_org_memory_when_org_sync_configured() {
     // pre-seed it directly with an org memory.
     let org_dir = tempfile::tempdir().unwrap();
     let org_db_path = org_dir.path().join("org.db");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX for the
-    // duration of this test, including the awaits below.
-    unsafe { std::env::set_var("HIVEMIND_ORG_DB_PATH", org_db_path.to_str().unwrap()) };
+    env.set("HIVEMIND_ORG_DB_PATH", org_db_path.to_str().unwrap());
 
     let org_database = db::open_database(&SyncSettings::default(), org_db_path.to_str().unwrap())
         .await
@@ -979,8 +977,6 @@ async fn build_status_data_includes_org_memory_when_org_sync_configured() {
     .await
     .unwrap();
 
-    unsafe { std::env::remove_var("HIVEMIND_ORG_DB_PATH") };
-
     let project = data.project.expect("project config found");
     assert!(
         project.loaded.iter().any(|l| l.title == "org pref"),
@@ -993,6 +989,8 @@ async fn build_status_data_includes_org_memory_when_org_sync_configured() {
 
 #[test]
 fn detect_registered_clients_empty_when_no_configs() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     let result = detect_registered_clients(home.path());
     assert!(result.is_empty());
@@ -1050,6 +1048,8 @@ fn detect_registered_clients_ignores_claude_files_without_mynd() {
 
 #[test]
 fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     // ~/.claude.json lists every opened project by path
     fs::write(
@@ -1071,6 +1071,8 @@ fn detect_registered_clients_ignores_project_paths_but_sees_plugin() {
 
 #[test]
 fn detect_registered_clients_ignores_the_pre_rename_key() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     let claude_dir = home.path().join(".claude");
     fs::create_dir_all(&claude_dir).unwrap();
@@ -1149,8 +1151,8 @@ fn detect_registered_clients_codex() {
 fn detect_registered_clients_opencode_via_config_home() {
     // detect_registered_clients reads XDG_CONFIG_HOME; hold the mutex so
     // other tests that set that env var don't interfere.
-    let _lock = crate::test_env_lock::lock_env();
-    unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join(".config").join("opencode");
     fs::create_dir_all(&dir).unwrap();
@@ -1165,6 +1167,8 @@ fn detect_registered_clients_opencode_via_config_home() {
 
 #[test]
 fn detect_registered_clients_multiple() {
+    let mut env = crate::test_env_lock::lock_env();
+    env.remove("XDG_CONFIG_HOME");
     let home = tempfile::tempdir().unwrap();
 
     let claude_dir = home.path().join(".claude");
@@ -1511,7 +1515,7 @@ fn plugin_hook_installed_requires_a_manifest_that_ships_the_hook() {
 /// the hook; the plugin's own `--plugin` call always injects.
 #[test]
 fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
@@ -1519,11 +1523,8 @@ fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(proj.join(".git")).unwrap();
     let db = base.join("memories.db");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
-        std::env::set_var("MYND_DB_PATH", &db);
-    }
+    env.set("XDG_CONFIG_HOME", base.join("cfg"));
+    env.set("MYND_DB_PATH", &db);
     let run = |plugin: bool| {
         session_start_output(&proj, &home, false, plugin)
             .unwrap()
@@ -1549,11 +1550,6 @@ fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
     let with_hook = (run(false), run(true));
     install_fake_plugin(&home, r#"{"name":"mynd","version":"0.15.1"}"#);
     let without_hook = run(false);
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_DB_PATH");
-    }
     assert_eq!(with_hook, (false, true), "(bare, --plugin) with the hook");
     assert!(
         without_hook,
@@ -1566,7 +1562,7 @@ fn bare_session_start_yields_only_to_a_plugin_that_ships_the_hook() {
 /// no log row, and no file created when there is no replica yet.
 #[test]
 fn session_start_reads_synced_stores_locally_without_the_network() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
@@ -1582,12 +1578,9 @@ fn session_start_reads_synced_stores_locally_without_the_network() {
     .unwrap();
     let db = base.join("memories.db");
     let org_db = base.join("org.db");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
-        std::env::set_var("MYND_DB_PATH", &db);
-        std::env::set_var("HIVEMIND_ORG_DB_PATH", &org_db);
-    }
+    env.set("XDG_CONFIG_HOME", base.join("cfg"));
+    env.set("MYND_DB_PATH", &db);
+    env.set("HIVEMIND_ORG_DB_PATH", &org_db);
     let empty = session_start_output(&proj, &home, false, true);
     let created_files = db.exists() || org_db.exists();
     common::block_on(async {
@@ -1613,12 +1606,6 @@ fn session_start_reads_synced_stores_locally_without_the_network() {
     })
     .unwrap();
     let loaded = session_start_output(&proj, &home, false, true);
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_DB_PATH");
-        std::env::remove_var("HIVEMIND_ORG_DB_PATH");
-    }
     assert_eq!(empty.unwrap(), "", "no replica yet: nothing to inject");
     assert!(!created_files, "the hook must not create replica files");
     let loaded = loaded.unwrap();
@@ -1700,25 +1687,22 @@ fn remove_legacy_session_hook_leaves_malformed_or_missing_files_alone() {
 
 #[test]
 fn ensure_global_config_creates_file_when_missing() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
     ensure_global_config();
-    unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
     assert!(cfg_dir.path().join("mynd").join("config.toml").exists());
 }
 
 #[test]
 fn ensure_global_config_is_idempotent() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     let config_file = cfg_dir.path().join("mynd").join("config.toml");
     fs::create_dir_all(config_file.parent().unwrap()).unwrap();
     fs::write(&config_file, "original").unwrap();
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
     ensure_global_config();
-    unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
     assert_eq!(fs::read_to_string(&config_file).unwrap(), "original");
 }
 
@@ -1726,28 +1710,23 @@ fn ensure_global_config_is_idempotent() {
 
 #[test]
 fn warn_if_not_initialized_no_config_prints_hint() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
     warn_if_not_initialized(); // exercises the "no config" branch
-    unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
 }
 
 #[test]
 fn warn_if_not_initialized_config_but_no_clients_prints_hint() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let cfg_dir = tempfile::tempdir().unwrap();
     let home_dir_tmp = tempfile::tempdir().unwrap();
     let config_file = cfg_dir.path().join("mynd").join("config.toml");
     fs::create_dir_all(config_file.parent().unwrap()).unwrap();
     fs::write(&config_file, "[server]\n").unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path()) };
-    unsafe { std::env::set_var("HOME", home_dir_tmp.path()) };
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
+    env.set("HOME", home_dir_tmp.path());
     warn_if_not_initialized(); // exercises the "config found, no clients" branch
-    unsafe { std::env::remove_var("XDG_CONFIG_HOME") };
-    unsafe { std::env::remove_var("HOME") };
 }
 
 #[test]
@@ -2100,25 +2079,15 @@ fn parses_update_as_check_only_and_upgrade_with_yes_flag() {
 /// `f`, so `common::open_store`/`open_org_store` resolve to a fresh temp
 /// database and default (no-file) config instead of the host's real ones.
 fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("MYND_DB_PATH", &db_path);
-        std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
-        // Keep `mynd status`'s version check off the real GitHub API.
-        std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
-    }
-    let result = f();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("MYND_DB_PATH");
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-    }
-    result
+    env.set("MYND_DB_PATH", &db_path);
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
+    // Keep `mynd status`'s version check off the real GitHub API.
+    env.set("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
+    f()
 }
 
 /// Like `with_isolated_cli_env`, but also writes a global config with
@@ -2126,7 +2095,7 @@ fn with_isolated_cli_env<T>(f: impl FnOnce() -> T) -> T {
 /// which reads the REST API base URL from the global config rather than
 /// an env var.
 fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce() -> T) -> T {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");
@@ -2137,21 +2106,11 @@ fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce(
         format!("[dashboard]\napi_url = \"{api_url}\"\n"),
     )
     .unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("MYND_DB_PATH", &db_path);
-        std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
-        // Keep `mynd status`'s version check off the real GitHub API.
-        std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
-    }
-    let result = f();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("MYND_DB_PATH");
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-    }
-    result
+    env.set("MYND_DB_PATH", &db_path);
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
+    // Keep `mynd status`'s version check off the real GitHub API.
+    env.set("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
+    f()
 }
 
 fn add_memory(title: &str, content: &str, tags: &[&str]) {
@@ -2839,7 +2798,7 @@ fn print_json_does_not_panic() {
 
 #[test]
 fn update_check_reports_available_and_up_to_date() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let (addr_tx, addr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2861,21 +2820,14 @@ fn update_check_reports_available_and_up_to_date() {
         });
     });
     let addr = addr_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
-    }
+    env.set("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
     cmd_update(false).unwrap();
     cmd_update(true).unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-    }
 }
 
 #[test]
 fn upgrade_without_yes_is_cancelled_without_running_install_script() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let (addr_tx, addr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2896,13 +2848,10 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
         });
     });
     let addr = addr_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX. The install
-    // script URL points at a closed port so an accidental run fails loudly
-    // instead of touching the test binary.
-    unsafe {
-        std::env::set_var("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
-        std::env::set_var("MYND_INSTALL_SCRIPT_URL", "http://127.0.0.1:1/install");
-    }
+    env.set("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
+    // A closed port, so an accidental run fails loudly instead of touching the
+    // test binary.
+    env.set("MYND_INSTALL_SCRIPT_URL", "http://127.0.0.1:1/install");
     // The injected confirm declines, independent of the process stdin — this
     // must short-circuit before the install script.
     // (The test binary lives under target/, so it detects as a script install.)
@@ -2912,17 +2861,12 @@ fn upgrade_without_yes_is_cancelled_without_running_install_script() {
         |_| panic!("cancelled: no service check"),
         |_| panic!("cancelled: no restart"),
     );
-    // SAFETY: as above.
-    unsafe {
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-        std::env::remove_var("MYND_INSTALL_SCRIPT_URL");
-    }
     result.unwrap();
 }
 
 #[test]
 fn upgrade_offers_to_restart_running_services_after_the_install_script() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let (addr_tx, addr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2946,11 +2890,8 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
         });
     });
     let addr = addr_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
-        std::env::set_var("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/install"));
-    }
+    env.set("MYND_UPDATE_CHECK_URL", format!("http://{addr}/release"));
+    env.set("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/install"));
     let mut prompts = Vec::new();
     let mut restarted = Vec::new();
     let mut seen = None;
@@ -2974,11 +2915,6 @@ fn upgrade_offers_to_restart_running_services_after_the_install_script() {
             Ok(())
         },
     );
-    // SAFETY: as above.
-    unsafe {
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-        std::env::remove_var("MYND_INSTALL_SCRIPT_URL");
-    }
     result.unwrap();
     assert_eq!(seen, Some(std::env::current_exe().unwrap()));
     assert_eq!(prompts.len(), 2, "{prompts:?}");
@@ -3125,18 +3061,10 @@ fn audit_lifecycle_against_mock_server() {
 // deterministically.
 
 fn with_isolated_home<T>(f: impl FnOnce(&Path) -> T) -> T {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("HOME", home.path());
-    }
-    let result = f(home.path());
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("HOME");
-    }
-    result
+    env.set("HOME", home.path());
+    f(home.path())
 }
 
 #[test]
@@ -3146,29 +3074,16 @@ fn mcp_install_rejects_unknown_client() {
 
 #[test]
 fn mcp_install_opencode_writes_config_when_cli_absent() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
     let xdg_config = tempfile::tempdir().unwrap();
     // Empty PATH dir so the opencode CLI is really absent, even on machines
     // that have it installed.
     let empty_path = tempfile::tempdir().unwrap();
-    let old_path = std::env::var_os("PATH");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("HOME", home.path());
-        std::env::set_var("XDG_CONFIG_HOME", xdg_config.path());
-        std::env::set_var("PATH", empty_path.path());
-    }
+    env.set("HOME", home.path());
+    env.set("XDG_CONFIG_HOME", xdg_config.path());
+    env.set("PATH", empty_path.path());
     let result = cmd_mcp_install("opencode");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("HOME");
-        std::env::remove_var("XDG_CONFIG_HOME");
-        match old_path {
-            Some(p) => std::env::set_var("PATH", p),
-            None => std::env::remove_var("PATH"),
-        }
-    }
     result.unwrap();
     let content =
         fs::read_to_string(xdg_config.path().join("opencode").join("opencode.json")).unwrap();
@@ -3246,27 +3161,19 @@ fn cmd_session_start_logs_and_prints_against_real_project_config() {
 
 #[test]
 fn cmd_migrate_reports_nothing_to_migrate_when_isolated() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let home = tempfile::tempdir().unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("HOME", home.path());
-        std::env::set_var("XDG_DATA_HOME", home.path());
-    }
+    env.set("HOME", home.path());
+    env.set("XDG_DATA_HOME", home.path());
     // legacy_db_path() is under HOME, so with no legacy db present this
     // returns via the "nothing to migrate" early-out — never touches stdin.
     let result = cmd_migrate();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("HOME");
-        std::env::remove_var("XDG_DATA_HOME");
-    }
     result.unwrap();
 }
 
 #[test]
 fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let db_dir = tempfile::tempdir().unwrap();
     let cfg_dir = tempfile::tempdir().unwrap();
     let db_path = db_dir.path().join("test.db");
@@ -3277,22 +3184,15 @@ fn cmd_status_reports_matrix_not_running_when_configured_but_no_daemon() {
         "[matrix]\nhomeserver_url = \"https://matrix.example.org\"\nuser_id = \"@bot:example.org\"\n",
     )
     .unwrap();
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("MYND_DB_PATH", &db_path);
-        std::env::set_var("XDG_CONFIG_HOME", cfg_dir.path());
-        // Keep `mynd status`'s version check off the real GitHub API.
-        std::env::set_var("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
-    }
+    env.set("MYND_DB_PATH", &db_path);
+    env.set("XDG_CONFIG_HOME", cfg_dir.path());
+    // The daemon's socket lives in the data dir.
+    env.set("XDG_DATA_HOME", db_dir.path());
+    // Keep `mynd status`'s version check off the real GitHub API.
+    env.set("MYND_UPDATE_CHECK_URL", "http://127.0.0.1:1/release");
     // No matrix daemon is running against this isolated socket path, so this
     // exercises the "configured but not running" branch deterministically.
     let result = cmd_status(true);
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("MYND_DB_PATH");
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_UPDATE_CHECK_URL");
-    }
     result.unwrap();
 }
 
@@ -3634,7 +3534,7 @@ fn agents_md_clients_are_the_ones_that_read_it() {
 
 #[test]
 fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
-    let _lock = crate::test_env_lock::lock_env();
+    let mut env = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let home = base.join("home");
@@ -3648,17 +3548,9 @@ fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
     )
     .unwrap();
     let db = base.join("memories.db");
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", base.join("cfg"));
-        std::env::set_var("MYND_DB_PATH", &db);
-    }
+    env.set("XDG_CONFIG_HOME", base.join("cfg"));
+    env.set("MYND_DB_PATH", &db);
     let result = session_start_output(&proj, &home, false, true);
-    // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-    unsafe {
-        std::env::remove_var("XDG_CONFIG_HOME");
-        std::env::remove_var("MYND_DB_PATH");
-    }
     assert!(result.is_err());
     assert!(!db.exists(), "no db file may be created");
 }

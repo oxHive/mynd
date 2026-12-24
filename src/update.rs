@@ -644,13 +644,15 @@ mod tests {
 
     #[test]
     fn install_script_runs_with_install_dir_and_reports_failure() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(install_script_runs_with_install_dir_and_reports_failure_inner());
+            .block_on(install_script_runs_with_install_dir_and_reports_failure_inner(&mut env));
     }
 
-    async fn install_script_runs_with_install_dir_and_reports_failure_inner() {
+    async fn install_script_runs_with_install_dir_and_reports_failure_inner(
+        env: &mut crate::test_env_lock::EnvGuard,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("ran");
         let script = format!(
@@ -664,14 +666,10 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/ok")) };
+        env.set("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/ok"));
         let ok = run_install_script(dir.path(), ScriptOutput::Capture).await;
-        // SAFETY: as above.
-        unsafe { std::env::set_var("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/fail")) };
+        env.set("MYND_INSTALL_SCRIPT_URL", format!("http://{addr}/fail"));
         let fail = run_install_script(dir.path(), ScriptOutput::Capture).await;
-        // SAFETY: as above.
-        unsafe { std::env::remove_var("MYND_INSTALL_SCRIPT_URL") };
 
         ok.unwrap();
         assert_eq!(

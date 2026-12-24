@@ -217,33 +217,23 @@ mod tests {
 
     #[test]
     fn startup_migration_leaves_a_database_pinned_by_the_old_env_var() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
-        let vars = ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "MYND_DB_PATH"];
-        let saved = vars.map(|v| (v, std::env::var_os(v)));
         let pinned = tmp.path().join("data/hivemind/work.db");
         fs::create_dir_all(pinned.parent().unwrap()).unwrap();
         fs::write(&pinned, "memories").unwrap();
-        unsafe {
-            std::env::set_var("HOME", tmp.path());
-            std::env::set_var("XDG_DATA_HOME", tmp.path().join("data"));
-            std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config"));
-            std::env::remove_var("MYND_DB_PATH");
-            std::env::set_var("HIVEMIND_DB_PATH", &pinned);
-        }
+        env.set("HOME", tmp.path());
+        env.set("XDG_DATA_HOME", tmp.path().join("data"));
+        env.set("XDG_CONFIG_HOME", tmp.path().join("config"));
+        env.remove("MYND_DB_PATH");
+        env.set("HIVEMIND_DB_PATH", &pinned);
 
         run_startup_migration();
         let kept = pinned.exists();
-        unsafe { std::env::remove_var("HIVEMIND_DB_PATH") };
+        env.remove("HIVEMIND_DB_PATH");
         run_startup_migration();
         let moved = tmp.path().join("data/mynd/work.db").exists();
 
-        for (name, value) in saved {
-            match value {
-                Some(v) => unsafe { std::env::set_var(name, v) },
-                None => unsafe { std::env::remove_var(name) },
-            }
-        }
         assert!(kept, "the pinned database was moved");
         assert!(moved, "without the variable the directory should move");
     }

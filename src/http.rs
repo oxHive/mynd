@@ -1257,22 +1257,15 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_pid_and_guard_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var("XDG_DATA_HOME", dir.path());
-        }
+        env.set("XDG_DATA_HOME", dir.path());
         let path = crate::db::up_pidfile_path();
         let guard = write_pidfile().unwrap();
         let contents = std::fs::read_to_string(&path).unwrap();
         assert_eq!(contents, std::process::id().to_string());
         drop(guard);
         assert!(!path.exists(), "PidGuard's Drop must remove the pidfile");
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::remove_var("XDG_DATA_HOME");
-        }
     }
 
     #[tokio::test]
@@ -1307,10 +1300,9 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_this_processs_pid_and_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path()) };
+        env.set("XDG_DATA_HOME", dir.path());
         let path = crate::db::up_pidfile_path();
 
         let guard = write_pidfile().unwrap();
@@ -1318,7 +1310,6 @@ mod tests {
         assert_eq!(contents, std::process::id().to_string());
 
         drop(guard);
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
         assert!(
             !path.exists(),
             "pidfile should be removed when the guard drops"

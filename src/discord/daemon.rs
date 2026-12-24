@@ -813,10 +813,9 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_current_pid_and_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path()) };
+        env.set("XDG_DATA_HOME", dir.path());
 
         let path = crate::db::discord_pidfile_path();
         {
@@ -829,7 +828,5 @@ mod tests {
             !path.exists(),
             "pidfile should be removed once the guard drops"
         );
-
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
     }
 }
