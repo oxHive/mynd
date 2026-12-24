@@ -30,7 +30,7 @@
     "dompurify": "^3.5.1",
     "marked": "^18.4.1",
     "pinia": "^4.1.0",
-    "vue": "^3.5.46"
+    "vue": "^3.5.47"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
