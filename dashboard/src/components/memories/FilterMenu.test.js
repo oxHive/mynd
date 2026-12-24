@@ -159,3 +159,20 @@ it('clearing a filter moves focus to the Filter button', async () => {
   expect(document.activeElement).toBe(w.find('button[aria-expanded]').element)
   expect(w.find('select').exists()).toBe(false)
 })
+
+it('unticking a tag no longer in use keeps focus in the menu, so Escape still closes it', async () => {
+  memories.tagFilters = ['gone']
+  await openMenu()
+  box('gone').element.focus()
+  await box('gone').setValue(false)
+  await w.vm.$nextTick()
+  expect(document.activeElement).toBe(w.find('input[aria-label="Search tags"]').element)
+  await w.find('input[aria-label="Search tags"]').trigger('keydown', { key: 'Escape' })
+  expect(w.find('select').exists()).toBe(false)
+})
+
+it('a tag box is named by its whole label, count included', async () => {
+  await openMenu()
+  for (const name of ['All tags', 'area:*']) expect(box(name).attributes('aria-label')).toBeUndefined()
+  expect(box('area:*').element.labels[0].textContent).toMatch(/area:\*\s*any value\s*2/)
+})

@@ -16,6 +16,7 @@ const tagQuery = ref('')
 const root = ref(null)
 const toggleBtn = ref(null)
 const projectSelect = ref(null)
+const tagSearch = ref(null)
 
 function handleDocClick(e) {
   if (open.value && !root.value.contains(e.target)) open.value = false
@@ -111,6 +112,12 @@ function pickAllTags(e) {
   e.target.checked = true // also when it already was, and the click unchecked it
 }
 
+// Unticked, a tag no memory has now loses its row and the focus with it.
+async function keepFocus(e) {
+  await nextTick()
+  if (!e.target.isConnected) tagSearch.value?.focus()
+}
+
 async function toggle() {
   open.value = !open.value
   if (!open.value) return
@@ -162,13 +169,13 @@ function onEscape(e) {
       </div>
 
       <div :id="`${id}-tags`" class="hm-label mt-3.5">Tags</div>
-      <input v-model="tagQuery" class="hm-input shrink-0" placeholder="Search tags..." aria-label="Search tags" />
+      <input ref="tagSearch" v-model="tagQuery" class="hm-input shrink-0" placeholder="Search tags..." aria-label="Search tags" />
       <div class="mt-2 flex max-h-[190px] shrink-0 flex-col overflow-y-auto" role="group" :aria-labelledby="`${id}-tags`">
         <label v-if="!tagQuery.trim()" class="filter-menu__tag">
-          <input type="checkbox" aria-label="All tags" :checked="!memories.tagFilters.length" @change="pickAllTags" />All tags
+          <input type="checkbox" :id="`${id}-all-tags`" :checked="!memories.tagFilters.length" @change="pickAllTags" />All tags
         </label>
         <label v-for="t in listed" :key="t.tag" class="filter-menu__tag">
-          <input v-model="memories.tagFilters" type="checkbox" :value="t.tag" :aria-label="t.tag" />
+          <input v-model="memories.tagFilters" type="checkbox" :id="`${id}-tag-${t.tag}`" :value="t.tag" @change="keepFocus" />
           <TagChip :tag="t.tag" />
           <span v-if="t.any" class="text-micro text-fg-muted">any value</span>
           <span class="ml-auto pr-1.5 text-caption text-fg-muted">{{ t.count }}</span>

@@ -499,3 +499,199 @@ it('a create whose follow-up read fails cannot be saved twice', async () => {
   })
   expect(memories.dirty).toBe(false)
 })
+
+const stored = () => JSON.parse(localStorage.getItem('mynd.memories.drafts') ?? '{}')
+const link = '\n\nSee also: [two](sibling:m2)'
+
+function editM1() {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+}
+async function changeOutside(content = 'changed elsewhere') {
+  server.m1.content = content
+  await memories.refreshSilently()
+}
+async function setAsideThenChanged() {
+  editM1()
+  memories.select(byId('m2'))
+  await changeOutside()
+  memories.select(byId('m1'))
+}
+function expectBanner(content = 'changed elsewhere') {
+  expect(memories.conflict?.content).toBe(content)
+  expect(memories.selected).toMatchObject({ id: 'm1', content: 'saved' })
+  expect(memories.draft.content).toBe('my edit')
+  expect(memories.dirty).toBe(true)
+}
+
+it.each([
+  ['closing it', () => memories.select(null), () => memories.select(byId('m1'))],
+  ['opening another', () => memories.select(byId('m2')), () => memories.select(byId('m1'))],
+  ['going back', () => memories.goBack(), () => memories.select(byId('m1'))],
+  ['going back to it', () => memories.select(byId('m3')), () => memories.goBack()],
+  ['starting a new one', () => memories.startNew(), () => memories.select(byId('m1'))],
+])('a conflict is still there after leaving by %s, and saving sends nothing', async (_, leave, comeBack) => {
+  memories.select(byId('m2'))
+  editM1()
+  await changeOutside()
+  expectBanner()
+  leave()
+  expect(memories.conflict).toBeNull()
+  comeBack()
+  expectBanner()
+  expect(await memories.save()).toBe(false)
+  expect(patchMemory).not.toHaveBeenCalled()
+})
+
+it('a memory changed elsewhere while its edit is set aside shows the banner when opened', async () => {
+  await setAsideThenChanged()
+  expectBanner()
+})
+
+it('so does one changed before a page reload', async () => {
+  editM1()
+  await nextTick()
+  server.m1.content = 'changed elsewhere'
+  setActivePinia(createPinia())
+  memories = useMemoriesStore()
+  await memories.fetchAll()
+  memories.select(byId('m1'))
+  expectBanner()
+})
+
+it('an edit stored without the text it was based on opens as before', async () => {
+  localStorage.setItem('mynd.memories.drafts', JSON.stringify({ m1: { title: 'm1', content: 'my edit', tags: [] } }))
+  setActivePinia(createPinia())
+  memories = useMemoriesStore()
+  await memories.fetchAll()
+  memories.select(byId('m1'))
+  expect(memories.draft.content).toBe('my edit')
+  expect(memories.conflict).toBeNull()
+})
+
+it.each([
+  ['set aside', () => memories.select(byId('m2'))],
+  ['open', () => {}],
+])('a change elsewhere that is undone there raises no banner, edit %s', async (_, leave) => {
+  editM1()
+  leave()
+  await changeOutside()
+  await changeOutside('saved')
+  if (memories.selected.id !== 'm1') memories.select(byId('m1'))
+  expect(memories.conflict).toBeNull()
+  expect(memories.draft.content).toBe('my edit')
+})
+
+it('a link added to an edit set aside raises no banner', async () => {
+  editM1()
+  memories.select(byId('m2'))
+  await graph.resolveEdge('e1', 'active')
+  memories.select(byId('m1'))
+  expect(memories.conflict).toBeNull()
+  expect(memories.selected.content).toBe('saved' + link)
+  expect(memories.draft.content).toBe('my edit' + link)
+})
+
+it('a real change found while adding that link does', async () => {
+  editM1()
+  memories.select(byId('m2'))
+  server.m1.content = 'changed elsewhere'
+  await graph.resolveEdge('e1', 'active')
+  memories.select(byId('m1'))
+  expect(memories.conflict?.content).toBe('changed elsewhere' + link)
+  expect(memories.draft.content).toBe('my edit' + link)
+  patchMemory.mockClear()
+  expect(await memories.save()).toBe(false)
+  expect(patchMemory).not.toHaveBeenCalled()
+})
+
+it('a save that waits its turn sends nothing once a change elsewhere is known, also after leaving', async () => {
+  editM1()
+  server.m1.content = 'changed elsewhere'
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  const saving = memories.save()
+  memories.select(byId('m2'))
+  release()
+  expect(await saving).toBe(false)
+  await accepting
+  expect(server.m1.content).toBe('changed elsewhere' + link)
+  memories.select(byId('m1'))
+  expect(memories.conflict?.content).toBe('changed elsewhere' + link)
+})
+
+it.each([
+  ['before the answer', true], ['after the answer', false],
+])('text typed during a save raises no banner after leaving %s', async (_, early) => {
+  const finish = await startSaving('my edit')
+  memories.draft.content = 'my edit, longer'
+  if (early) memories.select(byId('m2'))
+  await finish()
+  if (!early) memories.select(byId('m2'))
+  await memories.refreshSilently()
+  memories.select(byId('m1'))
+  expect(memories.conflict).toBeNull()
+  expect(memories.selected.content).toBe('my edit')
+  expect(memories.draft.content).toBe('my edit, longer')
+  expect(await memories.save()).toBe(true)
+  expect(server.m1.content).toBe('my edit, longer')
+})
+
+it.each([
+  ['before the answer', true], ['after the answer', false],
+])('text typed while a new memory is created is based on that memory, left %s', async (_, early) => {
+  const finish = await startCreating()
+  memories.draft.content = 'first, longer'
+  if (early) memories.select(byId('m2'))
+  await finish()
+  if (!early) memories.select(byId('m2'))
+  memories.select(byId('m4'))
+  expect(memories.conflict).toBeNull()
+  expect(memories.dirty).toBe(true)
+  memories.select(byId('m2'))
+  server.m4.content = 'changed elsewhere'
+  await memories.refreshSilently()
+  memories.select(byId('m4'))
+  expect(memories.conflict?.content).toBe('changed elsewhere')
+  expect(memories.draft.content).toBe('first, longer')
+})
+
+it('the text an edit was based on is never sent', async () => {
+  editM1()
+  memories.select(byId('m2'))
+  memories.select(byId('m1'))
+  await memories.save()
+  expect(patchMemory).toHaveBeenCalledWith('m1', { title: 'm1', content: 'my edit', tags: [] })
+  await nextTick()
+  expect(stored()).toEqual({})
+})
+
+it.each([
+  ['loading the latest', () => memories.resolveConflictLoadLatest(), 'changed elsewhere'],
+  ['keeping mine', () => memories.resolveConflictKeepMine(), 'my edit'],
+  ['discarding', () => memories.resetDraft(), 'changed elsewhere'],
+])('a restored conflict ends by %s, for good', async (_, resolve, text) => {
+  await setAsideThenChanged()
+  resolve()
+  for (let i = 0; i < 2; i++) {
+    expect(memories.conflict).toBeNull()
+    expect(memories.selected.content).toBe('changed elsewhere')
+    expect(memories.draft.content).toBe(text)
+    await nextTick()
+    expect(Object.keys(stored())).toEqual(text === 'my edit' ? ['m1'] : [])
+    memories.select(byId('m2'))
+    memories.select(byId('m1'))
+  }
+  expect(await memories.save()).toBe(text === 'my edit')
+  expect(server.m1.content).toBe(text)
+})
+
+it('discarding during a live conflict shows the latest text, not the old one', async () => {
+  editM1()
+  await changeOutside()
+  memories.resetDraft()
+  expect(memories.selected.content).toBe('changed elsewhere')
+  expect(memories.draft.content).toBe('changed elsewhere')
+  expect(memories.conflict).toBeNull()
+})

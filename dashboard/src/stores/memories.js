@@ -43,7 +43,8 @@ export const useMemoriesStore = defineStore('memories', () => {
   // there for free; switching memories used to always wipe the draft, which
   // read as an inconsistency between the two navigation paths. Persisted to
   // localStorage (loaded here, written by persistDrafts) so a page reload
-  // doesn't silently discard unsaved edits either.
+  // doesn't silently discard unsaved edits either. Each edit keeps the saved
+  // text it started from as `base`, to tell a change made elsewhere since.
   const stashedDrafts = ref(loadStashedDrafts())
   // Set when the selected memory is changed elsewhere (e.g. by an agent via
   // MCP) while a dirty draft is open here — holds the incoming server
@@ -145,6 +146,8 @@ export const useMemoriesStore = defineStore('memories', () => {
   // content, and clears any stash so switching away/back won't resurrect it.
   function resetDraft() {
     if (!selected.value) return
+    if (conflict.value) selected.value = conflict.value // the last-saved content by now
+    conflict.value = null
     draft.value = draftOf(selected.value)
     delete stashedDrafts.value[selected.value.id]
     persistDrafts()
@@ -206,18 +209,13 @@ export const useMemoriesStore = defineStore('memories', () => {
     // underneath us (not just an unrelated field/other memory refreshing).
     // Leave `selected`/`draft` untouched so the diff the user is looking at
     // stays coherent until they explicitly resolve it.
-    if (differs(match, selected.value)) conflict.value = match
+    conflict.value = differs(match, selected.value) ? match : null
   }
 
   // User chose to discard their local draft and adopt the version that
   // changed elsewhere while they were editing.
   function resolveConflictLoadLatest() {
-    if (!conflict.value) return
-    selected.value = conflict.value
-    draft.value = draftOf(conflict.value)
-    delete stashedDrafts.value[selected.value.id]
-    persistDrafts()
-    conflict.value = null
+    if (conflict.value) resetDraft()
   }
 
   // User chose to keep editing their own draft — the baseline moves forward
@@ -243,6 +241,10 @@ export const useMemoriesStore = defineStore('memories', () => {
       id = selected.value.id
       // Undone to the old text during a save, it is still an edit of what was sent.
       unsaved = dirty.value || (saveUnderWay?.id === id && differs(draft.value, saveUnderWay.sent))
+      // Only when it moved: the watcher that calls this also watches the draft.
+      if (unsaved && (!draft.value.base || differs(draft.value.base, selected.value))) {
+        draft.value.base = draftOf(selected.value)
+      }
     } else return
     if (unsaved) stashedDrafts.value[id] = draft.value
     else delete stashedDrafts.value[id]
@@ -274,6 +276,8 @@ export const useMemoriesStore = defineStore('memories', () => {
     return true
   }
 
+  const changedSince = (edit, entry) => !!edit?.base && differs(edit.base, entry)
+
   function open(entry) {
     stashCurrentDraft()
     conflict.value = null
@@ -283,7 +287,12 @@ export const useMemoriesStore = defineStore('memories', () => {
       draft.value = null
       return
     }
-    draft.value = stashedDrafts.value[entry.id] ?? draftOf(entry)
+    const edit = stashedDrafts.value[entry.id]
+    if (changedSince(edit, entry)) {
+      selected.value = { ...entry, ...draftOf(edit.base) }
+      conflict.value = entry
+    }
+    draft.value = edit ?? draftOf(entry)
   }
 
   // Opens a draft in the detail panel for composing a new memory — nothing
@@ -316,15 +325,15 @@ export const useMemoriesStore = defineStore('memories', () => {
   }
 
   // Takes in the server's answer to a write, wherever the user is by now. An
-  // edit equal to `base` holds nothing newer and is dropped; any other stays.
-  function applyAnswer(updated, base) {
+  // edit equal to `seen` holds nothing newer and is dropped; any other stays.
+  function applyAnswer(updated, seen) {
     const { id } = updated
     const idx = all.value.findIndex(m => m.id === id)
     if (idx !== -1) all.value[idx] = updated
 
     const open = selected.value?.id === id
     const edit = open ? draft.value : stashedDrafts.value[id]
-    const newer = !!edit && differs(edit, base)
+    const newer = !!edit && differs(edit, seen)
     if (!newer) delete stashedDrafts.value[id]
     if (open && newer && conflict.value) {
       conflict.value = updated
@@ -334,6 +343,13 @@ export const useMemoriesStore = defineStore('memories', () => {
       conflict.value = null
     }
     persistDrafts()
+  }
+
+  // The answer to this store's own save: what was typed since is based on it.
+  function applySaved(updated, sent) {
+    const edit = stashedDrafts.value[updated.id]
+    if (edit) edit.base = draftOf(updated)
+    applyAnswer(updated, sent)
   }
 
   async function save() {
@@ -351,11 +367,14 @@ export const useMemoriesStore = defineStore('memories', () => {
     return inTurn(async () => {
       // Read only now: the user may have switched or discarded while this waited.
       const edit = editOf(id)
-      if (!edit || (selected.value?.id === id && conflict.value)) return false
+      const changed = selected.value?.id === id
+        ? conflict.value
+        : all.value.some(m => m.id === id && changedSince(edit, m))
+      if (!edit || changed) return false
       const sent = draftOf(edit)
       saveUnderWay = { id, sent }
       try {
-        applyAnswer(await api.patchMemory(id, sent), sent)
+        applySaved(await api.patchMemory(id, sent), sent)
       } finally {
         saveUnderWay = null
       }
@@ -386,7 +405,7 @@ export const useMemoriesStore = defineStore('memories', () => {
         creatingNew.value = false
         selected.value = created
       }
-      applyAnswer(created, sent)
+      applySaved(created, sent)
       return true
     })
   }
@@ -406,6 +425,7 @@ export const useMemoriesStore = defineStore('memories', () => {
       if (edit) {
         edit.content = withMention(edit.content, edge)
         if (open) conflict.value = differs(fresh, selected.value) ? updated : null
+        else if (edit.base) edit.base.content = withMention(edit.base.content, edge)
       }
       applyAnswer(updated, open ? selected.value : fresh)
     })
