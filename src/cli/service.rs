@@ -177,9 +177,24 @@ fn systemd_unit_path(unit_name: &str) -> PathBuf {
     systemd_unit_dir().join(format!("{unit_name}.service"))
 }
 
+/// Quotes `s` as one word of a unit file setting. `$` stays single: systemd
+/// expands no variables in the binary path or in `Environment=`, and `$$`
+/// there would not turn back into `$`. systemd ends a line at `\n` and at
+/// `\r`, and drops a setting whose quote is still open there.
+#[cfg(target_os = "linux")]
+fn systemd_quote(s: &str) -> String {
+    let escaped = s
+        .replace('\\', r"\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%")
+        .replace('\n', r"\n")
+        .replace('\r', r"\r");
+    format!("\"{escaped}\"")
+}
+
 #[cfg(target_os = "linux")]
 fn systemd_unit_content(description: &str, exe: &Path, exec_args: &[&str]) -> String {
-    let mut exec = exe.display().to_string();
+    let mut exec = systemd_quote(&exe.display().to_string());
     for arg in exec_args {
         exec.push(' ');
         exec.push_str(arg);
@@ -189,6 +204,7 @@ fn systemd_unit_content(description: &str, exe: &Path, exec_args: &[&str]) -> St
     // breaks self-update (it shells out to `sh`) and any other
     // subprocess the daemon spawns by name.
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
+    let path_env = systemd_quote(&format!("PATH={path}"));
     format!(
         "[Unit]\n\
          Description={description}\n\
@@ -196,7 +212,7 @@ fn systemd_unit_content(description: &str, exe: &Path, exec_args: &[&str]) -> St
          \n\
          [Service]\n\
          Type=simple\n\
-         Environment=PATH={path}\n\
+         Environment={path_env}\n\
          ExecStart={exec}\n\
          Restart=on-failure\n\
          RestartSec=5\n\
@@ -206,12 +222,26 @@ fn systemd_unit_content(description: &str, exe: &Path, exec_args: &[&str]) -> St
     )
 }
 
-/// The binary on a unit file's `ExecStart=` line. `systemd_unit_content`
-/// writes the path unquoted before the args, and no arg contains `/`, so the
-/// path ends at the first space after its last `/`.
+/// The binary on a unit file's `ExecStart=` line, with `systemd_quote` undone.
+/// Units from versions that did not quote the path stay on disk until
+/// `mynd service install` runs again. There the path comes unquoted before the
+/// args, and no arg contains `/`, so it ends at the first space after its
+/// last `/`.
 #[cfg(target_os = "linux")]
 fn systemd_unit_exe(unit: &str) -> Option<PathBuf> {
     let exec = unit.lines().find_map(|l| l.strip_prefix("ExecStart="))?;
+    if let Some(quoted) = exec.strip_prefix('"') {
+        let mut path = String::new();
+        let mut chars = quoted.chars();
+        loop {
+            match chars.next()? {
+                '"' => return Some(PathBuf::from(path)),
+                // `\x` is `x` and `%%` is `%`: keep the second character.
+                '\\' | '%' => path.push(chars.next()?),
+                c => path.push(c),
+            }
+        }
+    }
     if !exec.starts_with('/') {
         return None;
     }
@@ -222,6 +252,36 @@ fn systemd_unit_exe(unit: &str) -> Option<PathBuf> {
     Some(PathBuf::from(&exec[..end]))
 }
 
+/// The major version in `systemctl --version` ("systemd 262 (262.2-1.fc45)").
+#[cfg(target_os = "linux")]
+fn systemd_version() -> Option<u32> {
+    command_stdout(Command::new("systemctl").arg("--version"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+/// systemd refuses these characters in the binary path even when escaped
+/// ("Executable path contains special characters"). Versions before 261 do run
+/// a path with `*`, `?` or `[`; an unknown `version` counts as a newer one.
+#[cfg(target_os = "linux")]
+fn check_systemd_exe(exe: &Path, version: Option<u32>) -> Result<()> {
+    let path = exe.display().to_string();
+    let refused = if version.is_some_and(|v| v < 261) {
+        "\"'\\"
+    } else {
+        "\"'\\*?["
+    };
+    if path.contains(|c: char| refused.contains(c) || c.is_ascii_control()) {
+        bail!(
+            "systemd can't run a binary whose path contains a quote, a backslash, *, ?, [ or a control character: {path}\n\
+             Move mynd to another directory, then run `mynd service install` again."
+        );
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn service_install_unit_linux(
     unit_name: &str,
@@ -229,6 +289,7 @@ fn service_install_unit_linux(
     exec_args: &[&str],
 ) -> Result<String> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
+    check_systemd_exe(&exe, systemd_version())?;
     let unit = systemd_unit_content(description, &exe, exec_args);
 
     let unit_path = systemd_unit_path(unit_name);
@@ -517,7 +578,7 @@ mod matrix_service_tests {
             &["matrix", "run"],
         );
         assert!(content.contains("Description=Mynd Matrix chat bot"));
-        assert!(content.contains("ExecStart=/usr/local/bin/mynd matrix run"));
+        assert!(content.contains(r#"ExecStart="/usr/local/bin/mynd" matrix run"#));
         assert!(content.contains("WantedBy=default.target"));
     }
 
@@ -529,7 +590,7 @@ mod matrix_service_tests {
             &["discord", "run"],
         );
         assert!(content.contains("Description=Mynd Discord chat bot"));
-        assert!(content.contains("ExecStart=/usr/local/bin/mynd discord run"));
+        assert!(content.contains(r#"ExecStart="/usr/local/bin/mynd" discord run"#));
         assert!(content.contains("WantedBy=default.target"));
     }
 
@@ -544,7 +605,128 @@ mod matrix_service_tests {
             &std::path::PathBuf::from("/usr/local/bin/mynd"),
             &[],
         );
-        assert!(content.contains("ExecStart=/usr/local/bin/mynd\n"));
+        assert!(content.contains("ExecStart=\"/usr/local/bin/mynd\"\n"));
+    }
+
+    #[test]
+    fn systemd_unit_content_quotes_the_path_and_env() {
+        let mut env = crate::test_env_lock::lock_env();
+        // Keep the real entries: other tests look up programs without the lock.
+        let real = std::env::var("PATH").unwrap();
+        env.set(
+            "PATH",
+            format!(r#"/home/John Smith/bin:/100%h:/a"b:/c\d:{real}"#),
+        );
+        let content =
+            systemd_unit_content("d", Path::new("/home/John Smith/100%h/$x/mynd"), &["up"]);
+        assert!(
+            content.contains("ExecStart=\"/home/John Smith/100%%h/$x/mynd\" up\n"),
+            "{content}"
+        );
+        assert!(
+            content.contains(r#"Environment="PATH=/home/John Smith/bin:/100%%h:/a\"b:/c\\d:"#),
+            "{content}"
+        );
+    }
+
+    #[test]
+    fn check_systemd_exe_refuses_what_systemd_cannot_run() {
+        for bad in [
+            "/a\"b/mynd",
+            "/a'b/mynd",
+            "/a\\b/mynd",
+            "/a\nb/mynd",
+            "/a*b/mynd",
+            "/a?b/mynd",
+            "/[a]/mynd",
+        ] {
+            let err = check_systemd_exe(Path::new(bad), Some(261))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(bad), "{err}");
+            assert!(err.contains("mynd service install"), "{err}");
+        }
+        for ok in ["/usr/local/bin/mynd", "/home/John Smith/100%/$x/mynd"] {
+            check_systemd_exe(Path::new(ok), Some(261)).unwrap();
+        }
+    }
+
+    #[test]
+    fn check_systemd_exe_allows_globs_before_systemd_261() {
+        for path in ["/a*b/mynd", "/a?b/mynd", "/[a]/mynd"] {
+            check_systemd_exe(Path::new(path), Some(260)).unwrap();
+            check_systemd_exe(Path::new(path), None).unwrap_err();
+        }
+        check_systemd_exe(Path::new("/a'b/mynd"), Some(260)).unwrap_err();
+    }
+
+    #[test]
+    fn systemd_quote_keeps_line_breaks_inside_the_quotes() {
+        assert_eq!(systemd_quote("PATH=/a:\n/b\r"), r#""PATH=/a:\n/b\r""#);
+    }
+
+    /// A throwaway unit in the runtime dir, away from the user's own units.
+    struct TestUnit {
+        name: String,
+        file: PathBuf,
+    }
+
+    impl Drop for TestUnit {
+        fn drop(&mut self) {
+            let systemctl = |verb| {
+                let _ = Command::new("systemctl")
+                    .args(["--user", verb, &self.name])
+                    .output();
+            };
+            systemctl("stop");
+            let _ = std::fs::remove_file(&self.file);
+            systemctl("reset-failed");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a running systemd user manager"]
+    fn unit_with_a_space_and_percent_in_the_path_starts() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut env = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("John Smith 100%h");
+        std::fs::create_dir(&bin).unwrap();
+        let exe = bin.join("mynd");
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\nprintf '%s' \"$PATH\" > \"$0.path\"\nexec sleep 60\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        env.set("PATH", &path);
+
+        let units =
+            PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join("systemd/user");
+        std::fs::create_dir_all(&units).unwrap();
+        let name = format!("mynd-quoting-test-{}.service", std::process::id());
+        let unit = TestUnit {
+            file: units.join(&name),
+            name,
+        };
+        std::fs::write(&unit.file, systemd_unit_content("d", &exe, &["up"])).unwrap();
+        run_ok(Command::new("systemctl").args(["--user", "start", &unit.name])).unwrap();
+
+        let seen = || std::fs::read_to_string(bin.join("mynd.path")).unwrap_or_default();
+        for _ in 0..50 {
+            if !seen().is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(seen(), path);
+        assert_eq!(
+            command_stdout(Command::new("systemctl").args(["--user", "is-active", &unit.name]))
+                .as_deref(),
+            Some("active")
+        );
     }
 
     #[test]
@@ -1252,12 +1434,41 @@ mod upgrade_restart_tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn systemd_unit_exe_keeps_a_space_in_the_path() {
-        let exe = Path::new("/home/me/my apps/mynd");
-        assert_eq!(
-            systemd_unit_exe(&systemd_unit_content("d", exe, &["matrix", "run"])).as_deref(),
-            Some(exe)
-        );
+    fn systemd_unit_exe_undoes_the_quoting() {
+        for path in [
+            "/home/John Smith/mynd",
+            "/opt/100%/mynd",
+            "/opt/%%h/mynd",
+            r#"/opt/a"b/mynd"#,
+            r"/opt/a\b/mynd",
+            r#"/opt/a\" up/mynd"#,
+        ] {
+            let exe = Path::new(path);
+            assert_eq!(
+                systemd_unit_exe(&systemd_unit_content("d", exe, &["matrix", "run"])).as_deref(),
+                Some(exe)
+            );
+        }
+        assert_eq!(systemd_unit_exe("ExecStart=\"/opt/mynd up\n"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_unit_exe_reads_an_old_unquoted_unit() {
+        for (line, exe) in [
+            ("ExecStart=/usr/local/bin/mynd\n", "/usr/local/bin/mynd"),
+            (
+                "ExecStart=/usr/local/bin/mynd up --headless\n",
+                "/usr/local/bin/mynd",
+            ),
+            (
+                "ExecStart=/home/me/my apps/mynd matrix run\n",
+                "/home/me/my apps/mynd",
+            ),
+            ("ExecStart=/opt/100%/mynd up\n", "/opt/100%/mynd"),
+        ] {
+            assert_eq!(systemd_unit_exe(line).as_deref(), Some(Path::new(exe)));
+        }
     }
 
     #[test]
