@@ -58,23 +58,31 @@ it('shows the search error', async () => {
 })
 
 it('Enter opens the best match: a title match before a content match', async () => {
-  await search().trigger('keyup.enter')
+  await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected).toBe(null) // nothing searched for
   await search().setValue('rust')
-  await search().trigger('keyup.enter')
+  await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected.id).toBe('m2')
   await search().setValue('again')
-  await search().trigger('keyup.enter')
+  await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected.id).toBe('m3')
+})
+
+it('Enter opens nothing while composing, or while held down since an earlier press', async () => {
+  await search().setValue('rust')
+  await search().trigger('keydown', { key: 'Enter', isComposing: true })
+  await search().trigger('keydown', { key: 'Enter', repeat: true })
+  await search().trigger('keyup', { key: 'Enter' })
+  expect(memories.selected).toBe(null)
 })
 
 it('Enter skips matches the layer or tag filter hides', async () => {
   memories.layerFilter = 'workspace'
   await search().setValue('rust')
-  await search().trigger('keyup.enter')
+  await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected.id).toBe('m1')
   memories.tagFilters = ['x']
-  await search().trigger('keyup.enter')
+  await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected.id).toBe('m3')
 })
 

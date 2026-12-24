@@ -1,9 +1,10 @@
-import { test, expect, createMemory, showAs } from './fixtures.js'
+import { test, expect, createMemory, showAs, API_BASE } from './fixtures.js'
 
 // One screen for graph, list, tree and the open memory (MYND-026).
 const canvas = page => page.locator('canvas')
 const details = page => page.getByRole('region', { name: 'Memory details' })
 const title = page => page.locator('#mem-title')
+const body = page => page.getByTestId('details-body')
 const search = page => page.getByRole('textbox', { name: 'Search memories' })
 const viewButton = (page, name) => page.getByRole('group', { name: 'Show memories as' }).getByRole('button', { name })
 const card = (page, name) => page.locator('.memory-card', { hasText: name })
@@ -11,6 +12,7 @@ const leaf = (page, name) => page.locator('button[data-memory-id]', { hasText: n
 const closeButton = page => page.getByRole('button', { name: 'Close details' })
 const left = page => page.getByTestId('left')
 const cursor = page => canvas(page).evaluate(el => el.style.cursor)
+const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
 const live = page => page.locator('canvas ~ [aria-live="polite"]')
 
 // Alpha at (200, 200) and Beta at (200, 320), with world space == canvas pixels (as in graph-drag.spec.js).
@@ -87,7 +89,7 @@ test('at 900px details cover the left side and the width button is hidden', asyn
   await showAs(page, 'List')
   await card(page, 'Alpha').focus()
   await page.keyboard.press('Enter')
-  await expect(details(page)).toBeFocused()
+  await expect(body(page)).toBeFocused()
   expect(await details(page).boundingBox()).toEqual(await left(page).boundingBox())
   await expect(page.getByRole('button', { name: 'Make details narrower' })).toBeHidden()
   await expect(left(page)).toHaveAttribute('inert', '')
@@ -105,12 +107,12 @@ test('at 900px details cover the left side and the width button is hidden', asyn
   // Making the window narrow while a card has focus covers that card.
   await page.setViewportSize({ width: 1280, height: 800 })
   // The page hears of the new width with its next frame.
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await nextFrame(page)
   await page.keyboard.press('Enter')
   await expect(details(page)).toBeVisible()
   await expect(card(page, 'Alpha')).toBeFocused()
   await page.setViewportSize({ width: 900, height: 800 })
-  await expect(details(page)).toBeFocused()
+  await expect(body(page)).toBeFocused()
 })
 
 test('an unsaved edit survives switching view, memory and filter', async ({ page, api }) => {
@@ -249,4 +251,264 @@ test('New, close, New: the text is still there; Cancel discards it', async ({ pa
   await expect(newButton).not.toContainText('DRAFT')
   await newButton.click()
   await expect(title(page)).toHaveValue('')
+})
+
+const auditPanel = page => page.getByRole('button', { name: 'Run audit' })
+const flagButton = page => page.getByRole('button', { name: 'Flag for review' })
+const flagOption = page => page.getByRole('button', { name: 'outdated' })
+async function openFromSearch(page, name) {
+  await search(page).fill(name)
+  await search(page).press('Enter')
+  await expect(title(page)).toHaveValue(name)
+  await search(page).fill('')
+}
+async function panCursor(page) {
+  const box = await canvas(page).boundingBox()
+  await page.mouse.move(box.x + 40, box.y + 40)
+  await page.mouse.move(box.x + 50, box.y + 50)
+  return cursor(page)
+}
+
+for (const width of [1280, 900]) {
+  test(`Escape closes an open menu first and alone, wherever the focus is, at ${width}px`, async ({ page, api }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await seed(page, api)
+    await openFromSearch(page, 'Alpha')
+    const filters = page.getByRole('group', { name: 'Filters' })
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await filters.getByText('Layer', { exact: true }).click() // not focusable
+    await page.keyboard.press('Escape')
+    await expect(filters).toBeHidden()
+    await expect(details(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(details(page)).toBeHidden()
+
+    await openFromSearch(page, 'Alpha')
+    await flagButton(page).click()
+    const box = await flagOption(page).locator('..').boundingBox()
+    await page.mouse.click(box.x + box.width / 2, box.y + 2) // the padding
+    await expect(flagOption(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(flagOption(page)).toBeHidden()
+    await expect(details(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(details(page)).toBeHidden()
+  })
+}
+
+test('the flag menu closes with its memory', async ({ page, api }) => {
+  await seed(page, api)
+  await openFromSearch(page, 'Alpha')
+  await flagButton(page).click()
+  await page.keyboard.press('/')
+  await page.keyboard.type('Beta')
+  await page.keyboard.press('Enter')
+  await expect(title(page)).toHaveValue('Beta')
+  await expect(flagOption(page)).toHaveCount(0)
+  await flagButton(page).click()
+  await closeButton(page).focus()
+  await page.keyboard.press('Enter')
+  await openFromSearch(page, 'Beta')
+  await expect(flagOption(page)).toHaveCount(0)
+})
+
+test('Enter on "N more in other projects" only clears the project filter', async ({ page, api }) => {
+  await createMemory(api, { title: 'Gamma', tags: ['project:other'] })
+  await seed(page, api)
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('group', { name: 'Filters' }).locator('select').selectOption({ label: 'other (1)' })
+  await page.getByRole('button', { name: 'Done' }).click()
+  await search(page).fill('a')
+  const more = page.getByRole('button', { name: '2 more in other projects' })
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await expect(more).toBeHidden()
+  await expect(search(page)).toBeFocused()
+  await expect(details(page)).toBeHidden()
+  await page.keyboard.press('Enter') // a press of its own opens the best match
+  await expect(details(page)).toBeVisible()
+})
+
+test("Space in the details' text scrolls; Escape from there leaves pan mode", async ({ page, api }) => {
+  const long = Array.from({ length: 80 }, (_, i) => `Line ${i}`).join('\n\n')
+  await createMemory(api, { title: 'Long', content: long })
+  await seed(page, api)
+  const scrolled = () => body(page).evaluate(el => el.scrollTop)
+  await openFromSearch(page, 'Long')
+  await details(page).getByText('Line 3', { exact: true }).click()
+  await page.keyboard.press('Space')
+  await expect.poll(scrolled).toBeGreaterThan(100)
+  expect(await panCursor(page)).not.toBe('grab')
+
+  await page.evaluate(() => document.activeElement.blur())
+  await page.keyboard.press('Space')
+  expect(await panCursor(page)).toBe('grab')
+  await body(page).click({ position: { x: 10, y: 200 } })
+  await page.keyboard.press('Escape')
+  expect(await panCursor(page)).not.toBe('grab')
+  await expect(details(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(details(page)).toBeHidden()
+
+  // Covering the left side moves the focus to the text, where Space scrolls too.
+  await page.setViewportSize({ width: 900, height: 800 })
+  await nextFrame(page)
+  await showAs(page, 'List')
+  await card(page, 'Long').focus()
+  await page.keyboard.press('Enter')
+  await expect(body(page)).toBeFocused()
+  await body(page).evaluate(el => { el.scrollTop = 0 })
+  await page.keyboard.press('Space')
+  await expect.poll(scrolled).toBeGreaterThan(100)
+})
+
+test('opening a memory or New closes the audit panel, a background refresh does not', async ({ page, api }) => {
+  const { a } = await seed(page, api)
+  const openAudit = async () => {
+    await page.getByRole('button', { name: 'audit', exact: true }).click()
+    await expect(auditPanel(page)).toBeVisible()
+    await expect(title(page)).toBeHidden()
+  }
+  const shows = async name => {
+    await expect(auditPanel(page)).toBeHidden()
+    await expect(title(page)).toBeVisible()
+    await expect(title(page)).toHaveValue(name)
+  }
+  await openAudit()
+  await clickAlpha(page)
+  await shows('Alpha')
+  await expect(canvas(page)).toBeFocused()
+
+  await openAudit() // Alpha is open behind it
+  await clickAlpha(page)
+  await shows('Alpha')
+
+  await openAudit()
+  await search(page).fill('Beta')
+  await search(page).press('Enter')
+  await shows('Beta')
+  await expect(search(page)).toBeFocused()
+  await search(page).fill('')
+
+  await showAs(page, 'List')
+  await openAudit()
+  await card(page, 'Alpha').click()
+  await shows('Alpha')
+  await expect(card(page, 'Alpha')).toBeFocused()
+
+  await openAudit()
+  const resp = await api.patch(`${API_BASE}/api/v1/memories/${a.id}`, { data: { title: 'Alpha elsewhere' } })
+  expect(resp.ok()).toBeTruthy()
+  await expect(title(page)).toHaveValue('Alpha elsewhere')
+  await expect(auditPanel(page)).toBeVisible()
+
+  const newButton = page.getByRole('button', { name: /^New/ })
+  await newButton.click()
+  await expect(auditPanel(page)).toBeHidden()
+  await expect(title(page)).toBeFocused()
+  await openAudit() // the new memory is open behind it
+  await newButton.click()
+  await expect(auditPanel(page)).toBeHidden()
+  await expect(title(page)).toBeFocused()
+
+  await page.setViewportSize({ width: 900, height: 800 })
+  await page.getByRole('button', { name: 'Close and keep the draft' }).click()
+  await openAudit()
+  await card(page, 'Beta').click()
+  await shows('Beta')
+  await expect(body(page)).toBeFocused()
+})
+
+test('Ctrl+S in a dialog saves nothing', async ({ page, api }) => {
+  await seed(page, api)
+  await clickAlpha(page)
+  await title(page).fill('Alpha edited')
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.keyboard.press('Control+s')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  await expect(page.getByText('Changes saved')).toHaveCount(0)
+})
+
+test('Escape in a dialog leaves pan mode on, also when nothing has focus', async ({ page, api }) => {
+  await seed(page, api)
+  await clickAlpha(page)
+  await page.keyboard.press('Space')
+  await page.getByRole('button', { name: 'Delete memory' }).click()
+  await page.getByRole('dialog').getByText('will be permanently deleted').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  expect(await panCursor(page)).toBe('grab')
+})
+
+test('saving by keyboard keeps the focus in the details', async ({ page, api }) => {
+  await seed(page, api)
+  const inside = () => details(page).evaluate(el => el.contains(document.activeElement))
+  await page.getByRole('button', { name: /^New/ }).click()
+  await page.keyboard.type('Typed')
+  await page.locator('#mem-content').fill('text')
+  await page.getByRole('button', { name: 'Create', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Memory created')).toBeVisible()
+  await nextFrame(page)
+  expect.soft(await inside(), 'after Create').toBe(true)
+  await title(page).fill('Typed again')
+  await page.getByRole('button', { name: 'Save', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Changes saved')).toBeVisible()
+  await nextFrame(page)
+  expect.soft(await inside(), 'after Save').toBe(true)
+})
+
+test('#/graph opened from another view stays in the address, and Back returns there', async ({ page, api }) => {
+  await createMemory(api, { title: 'Alpha' })
+  await page.goto('/#/analytics')
+  await expect(page.locator('aside > nav [aria-current="page"]')).toContainText('Analytics')
+  await page.evaluate(() => { location.hash = '#/graph' })
+  await expect(canvas(page)).toBeVisible()
+  await expect(page).toHaveURL(/#\/graph$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/#\/analytics$/)
+  await expect(canvas(page)).toBeHidden()
+})
+
+test('a background refresh leaves the flag menu open, with the focus in it', async ({ page, api }) => {
+  await seed(page, api)
+  await openFromSearch(page, 'Alpha')
+  await flagButton(page).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  const option = page.getByRole('button', { name: 'incorrect' })
+  await expect(option).toBeFocused()
+  await createMemory(api, { title: 'Unrelated' })
+  await expect(page.getByText('3 memories', { exact: true })).toBeVisible()
+  await nextFrame(page)
+  await expect(option).toBeFocused()
+})
+
+test('resetting, or choosing a version, by keyboard keeps the focus in the details', async ({ page, api }) => {
+  const { a } = await seed(page, api)
+  const inside = () => details(page).evaluate(el => el.contains(document.activeElement))
+  const press = async button => {
+    await button.focus()
+    await page.keyboard.press('Enter')
+    await expect(button).toBeHidden()
+    await nextFrame(page)
+  }
+  await openFromSearch(page, 'Alpha')
+  await title(page).fill('Mine')
+  await page.getByRole('button', { name: 'Reset', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await press(page.getByRole('dialog').getByRole('button', { name: 'Reset' }))
+  await expect(title(page)).toHaveValue('Alpha')
+  expect.soft(await inside(), 'after Reset').toBe(true)
+
+  for (const choice of ['Keep my draft', 'Load latest version']) {
+    await title(page).fill(`Mine before ${choice}`)
+    const resp = await api.patch(`${API_BASE}/api/v1/memories/${a.id}`, { data: { title: `Theirs, ${choice}` } })
+    expect(resp.ok()).toBeTruthy()
+    await press(page.getByRole('button', { name: choice }))
+    expect.soft(await inside(), `after ${choice}`).toBe(true)
+  }
 })

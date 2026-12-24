@@ -15,6 +15,7 @@ import { fmtDate, slugify } from '../../lib/format.js'
 import { createFeedback } from '../../api/feedback.js'
 import { countTokens } from '../../api/memories.js'
 import { caretCoords } from '../../lib/caret.js'
+import { dialogOpen, useMenuEscape } from '../../lib/overlays.js'
 
 defineEmits(['close'])
 const audit = useAuditStore()
@@ -28,12 +29,18 @@ const flagOpen = ref(false)
 const contentView = ref('markdown') // 'markdown' | 'raw'
 
 // New memories start in Raw view — there's no saved markdown to preview yet.
-watch(() => memories.creatingNew, async (isNew) => {
-  if (!isNew) return
-  contentView.value = 'raw'
-  await nextTick()
-  titleEl.value?.focus()
+watch(() => memories.creatingNew, (isNew) => {
+  if (isNew) contentView.value = 'raw'
 })
+// Not in the watcher: New also brings back a new memory that is open behind the audit panel.
+memories.$onAction(({ name, after }) => {
+  if (name === 'startNew') after(() => nextTick(() => titleEl.value?.focus()))
+})
+
+// The part that scrolls: focused, it takes Space and the arrow keys.
+const bodyEl = ref(null)
+const focus = () => bodyEl.value?.focus()
+defineExpose({ focus })
 
 // Downloading only makes sense for a memory that's actually saved on the
 // server with no unsaved edits in flight — a new/unsaved draft has nothing
@@ -192,12 +199,8 @@ function closeFlag() {
   flagOpen.value = false
   flagBtn.value?.focus()
 }
-// Escape closes the open menu only; once it's closed, Escape closes the details.
-function onFlagEscape(e) {
-  if (!flagOpen.value) return
-  e.stopPropagation()
-  closeFlag()
-}
+useMenuEscape(flagOpen, closeFlag)
+watch([() => memories.selected?.id, () => audit.panelOpen], () => { flagOpen.value = false })
 
 async function flag(signal) {
   closeFlag()
@@ -205,14 +208,25 @@ async function flag(signal) {
   ui.showToast(`Flagged as ${signal}`)
 }
 
+// The pressed button may be gone or disabled now, which drops the focus (the browser may still have to).
+async function keepFocus(from) {
+  await nextTick()
+  const at = document.activeElement
+  if (at !== document.body && !at.disabled) return
+  if (from?.isConnected && !from.disabled) from.focus()
+  else focus()
+}
+
 async function handleSave() {
   const wasNew = memories.creatingNew
+  const from = document.activeElement
   try {
     const saved = await memories.save()
     if (saved) ui.showToast(wasNew ? 'Memory created' : 'Changes saved')
   } catch {
     ui.showToast(wasNew ? 'Could not create the memory' : 'Could not save the changes')
   }
+  keepFocus(from)
 }
 
 function handleCancelNew() {
@@ -230,13 +244,14 @@ function handleReset() {
   showResetModal.value = false
   memories.resetDraft()
   ui.showToast('Changes reset')
+  keepFocus()
 }
 
 function handleKeydown(e) {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault()
-    // Not while an edit is out of sight.
-    if (memories.saving || ui.activeView !== 'memories' || audit.panelOpen) return
+    // Not while an edit is out of sight, or a dialog asks about it.
+    if (memories.saving || dialogOpen() || ui.activeView !== 'memories' || audit.panelOpen) return
     if (memories.creatingNew ? memories.canSaveNew : memories.selected && memories.dirty) handleSave()
   }
 }
@@ -267,8 +282,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               @click="downloadMarkdown">
               <span class="material-symbols-outlined" aria-hidden="true">download</span>
             </button>
-            <div class="relative" @keydown.esc="onFlagEscape">
+            <div class="relative">
               <button ref="flagBtn" type="button" class="hm-iconbtn" title="Flag for review" aria-label="Flag for review"
+                :aria-expanded="flagOpen"
                 @click="flagOpen = !flagOpen">
                 <span class="material-symbols-outlined" aria-hidden="true">flag</span>
               </button>
@@ -300,17 +316,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           Someone (or an agent) saved a different version of "{{ memories.conflict.title }}" while your changes here were unsaved. Choose which version to keep.
         </p>
         <div class="flex items-center gap-2 mt-2">
-          <button class="hm-btn hm-btn-primary hm-btn-sm" @click="memories.resolveConflictLoadLatest()">
+          <button class="hm-btn hm-btn-primary hm-btn-sm" @click="memories.resolveConflictLoadLatest(); keepFocus()">
             Load latest version
           </button>
-          <button class="hm-btn hm-btn-default hm-btn-sm" @click="memories.resolveConflictKeepMine()">
+          <button class="hm-btn hm-btn-default hm-btn-sm" @click="memories.resolveConflictKeepMine(); keepFocus()">
             Keep my draft
           </button>
         </div>
       </div>
 
       <!-- Body -->
-      <div class="flex-1 overflow-y-auto px-6 py-5">
+      <div ref="bodyEl" data-testid="details-body" tabindex="-1" class="flex-1 overflow-y-auto px-6 py-5 outline-none">
         <!-- Title -->
         <label class="sr-only" for="mem-title">Title</label>
         <input

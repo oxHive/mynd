@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuditStore } from '../../stores/audit.js'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
+import { dialogOpen } from '../../lib/overlays.js'
 import FilterMenu from './FilterMenu.vue'
 
 const audit = useAuditStore()
@@ -22,7 +23,9 @@ function focusView() {
 }
 defineExpose({ focusView })
 
-function openBestMatch() {
+// On the press, not the release: that can be of a press that moved the focus here.
+function openBestMatch(e) {
+  if (e.isComposing || e.repeat) return
   const q = memories.searchQuery.trim().toLowerCase()
   if (!q) return
   const match = memories.filtered.find(m => m.title.toLowerCase().includes(q)) ?? memories.filtered[0]
@@ -36,7 +39,7 @@ function showOtherProjects() {
 
 function handleSlash(e) {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
-  if (ui.activeView !== 'memories' || document.querySelector('[role="dialog"]')) return
+  if (ui.activeView !== 'memories' || dialogOpen()) return
   if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
   e.preventDefault()
   searchEl.value.focus()
@@ -59,7 +62,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
     <div class="relative min-w-0 max-w-[260px] flex-[1_1_150px]">
       <span class="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[15px]! text-fg-faint" aria-hidden="true">search</span>
       <input ref="searchEl" v-model="memories.searchQuery" class="hm-input pl-7" placeholder="Search memories…  ( / )" aria-label="Search memories"
-        @keyup.enter="openBestMatch" />
+        @keydown.enter="openBestMatch" />
     </div>
 
     <FilterMenu />

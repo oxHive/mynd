@@ -9,6 +9,7 @@ import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
 import { projectOf } from '../../lib/filter.js'
 import { readStored } from '../../lib/localStore.js'
+import { dialogOpen } from '../../lib/overlays.js'
 import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
 
 const emit = defineEmits(['node-click', 'node-hover', 'edge-hover'])
@@ -140,11 +141,10 @@ function handleKeydown(e) {
   // Not shown (List, Tree, another view), or covered by the details.
   if (canvasEl.value.offsetParent === null || canvasEl.value.closest('[inert]')) return
   if (isEditableTarget(document.activeElement)) return
-  // Keys pressed in a dialog belong to it (Space scrolls the release notes).
-  if (document.activeElement?.closest('[role="dialog"]')) return
+  if (dialogOpen()) return
   if (e.code === 'Space') {
-    // Space activates a focused control (button, select, link); don't steal it for pan mode.
-    if (document.activeElement?.closest('button, select, a[href], summary, [role="button"], [role="tab"]')) return
+    // Space activates a focused control (button, select, link) and scrolls the details (a region).
+    if (document.activeElement?.closest('[role="region"], button, select, a[href], summary, [role="button"], [role="tab"]')) return
     e.preventDefault()
     panMode.value = !panMode.value
   } else if (e.key === 'Escape') {

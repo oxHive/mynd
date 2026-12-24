@@ -4,6 +4,7 @@ import { useAuditStore } from '../stores/audit.js'
 import { useGraphStore } from '../stores/graph.js'
 import { useMemoriesStore } from '../stores/memories.js'
 import { useUiStore } from '../stores/ui.js'
+import { dialogOpen } from '../lib/overlays.js'
 import GraphCanvas from '../components/graph/GraphCanvas.vue'
 import Legend from '../components/graph/Legend.vue'
 import MiniCard from '../components/graph/MiniCard.vue'
@@ -43,7 +44,7 @@ watch([detailsShown, () => memories.selected?.id, covered], async ([shown], [, i
   await nextTick()
   if (shown) {
     // Its side was just covered, or the link that was followed is gone.
-    if (fromLeft ? covered.value : fromDetails && document.activeElement === document.body) detail.value.$el.focus()
+    if (fromLeft ? covered.value : fromDetails && document.activeElement === document.body) detail.value.focus()
   } else if (fromDetails) focusLeft(id)
 })
 
@@ -64,7 +65,7 @@ function onEscape(e) {
   if (e.key !== 'Escape' || ui.activeView !== 'memories' || !detailsShown.value) return
   const t = e.target
   if (t !== document.body && !root.value.contains(t)) return
-  if (document.querySelector('[role="dialog"]')) return
+  if (dialogOpen()) return
   // Fields keep Escape for themselves.
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return
   // One thing per Escape: this one leaves pan mode.

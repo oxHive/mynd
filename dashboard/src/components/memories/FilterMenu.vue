@@ -4,6 +4,7 @@ import { useMemoriesStore } from '../../stores/memories.js'
 import { useTagSettingsStore } from '../../stores/tagSettings.js'
 import { useUiStore } from '../../stores/ui.js'
 import { projectOf } from '../../lib/filter.js'
+import { useMenuEscape } from '../../lib/overlays.js'
 import FilterChip from '../shared/FilterChip.vue'
 import TagChip from '../shared/TagChip.vue'
 
@@ -130,18 +131,11 @@ function close() {
   open.value = false
   toggleBtn.value.focus()
 }
-
-// Escape closes the open menu and stops there (MemoriesView closes the
-// details on an Escape that reaches it); once closed, Escape bubbles as usual.
-function onEscape(e) {
-  if (!open.value) return
-  e.stopPropagation()
-  close()
-}
+useMenuEscape(open, close)
 </script>
 
 <template>
-  <div ref="root" class="relative flex min-w-0 flex-wrap items-center gap-[7px]" @keydown.esc="onEscape">
+  <div ref="root" class="relative flex min-w-0 flex-wrap items-center gap-[7px]">
     <button ref="toggleBtn" type="button" class="hm-btn hm-btn-sm hm-btn-default" :aria-expanded="open" :aria-controls="`${id}-menu`" @click="toggle">
       <span class="material-symbols-outlined text-[17px]!" aria-hidden="true">filter_list</span>Filter
     </button>

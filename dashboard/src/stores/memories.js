@@ -5,6 +5,7 @@ import { inProject, matchesTags, projectOf } from '../lib/filter.js'
 import { readStored } from '../lib/localStore.js'
 import { withMention } from '../lib/mention.js'
 import { looksLikeTagExpr, parseTagExpr } from '../lib/tagExpr.js'
+import { useAuditStore } from './audit.js'
 
 const DRAFTS_KEY = 'mynd.memories.drafts'
 // Sentinel key for the in-progress "new memory" draft in the same
@@ -252,7 +253,11 @@ export const useMemoriesStore = defineStore('memories', () => {
     persistDrafts()
   }
 
+  // The audit panel hides the details. What the user opens must show, also when it was open already.
+  const showDetails = () => useAuditStore().closePanel()
+
   function select(entry) {
+    if (entry) showDetails()
     const left = selected.value?.id
     // Opened again: its two versions are still waiting for a choice.
     if (conflict.value && entry?.id === left) return
@@ -264,6 +269,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   function goBack() {
     const entry = previous.value
     if (!entry) return
+    showDetails()
     trail.value = trail.value.slice(0, trail.value.lastIndexOf(entry.id))
     open(entry)
   }
@@ -302,6 +308,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // starts empty, tagged with the project being shown. Stashes whatever was
   // open before switching to this, same as switching to another memory.
   function startNew() {
+    showDetails()
     stashCurrentDraft()
     conflict.value = null
     selected.value = null
