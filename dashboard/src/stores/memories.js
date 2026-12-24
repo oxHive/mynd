@@ -350,28 +350,32 @@ export const useMemoriesStore = defineStore('memories', () => {
     })
   }
 
-  async function saveNew() {
+  function saveNew() {
     const composing = draft.value
     const sent = draftOf(composing)
     const body = { ...sent, title: sent.title.trim(), layer: composing.layer }
-    const { id } = await inTurn(() => api.createMemory(body))
-    await fetchAll()
-    const created = all.value.find(m => m.id === id)
-    if (!created) return true // already deleted elsewhere: the draft stays a new one
+    // One turn for all of it: no list can show the memory before its draft is handed over.
+    return inTurn(async () => {
+      const { id } = await api.createMemory(body)
+      // It exists now, so a failed read must not leave a draft that creates it again.
+      const created = await api.getMemory(id).catch(() => (
+        { ...body, id, tags: [...new Set(body.tags.map(t => t.toLowerCase()))].sort() }
+      ))
+      if (!all.value.some(m => m.id === id)) all.value.unshift(created)
 
-    // This draft, open or set aside, is now the edit of the created memory.
-    const composingOpen = creatingNew.value && draft.value === composing
-    if (composingOpen || stashedDrafts.value[NEW_DRAFT_KEY] === composing) {
-      delete stashedDrafts.value[NEW_DRAFT_KEY]
-      stashedDrafts.value[id] = composing
-      if (composingOpen || selected.value?.id === id) {
+      // This draft, open or set aside, is now the edit of the created memory.
+      const open = creatingNew.value && draft.value === composing
+      if (open || stashedDrafts.value[NEW_DRAFT_KEY] === composing) {
+        delete stashedDrafts.value[NEW_DRAFT_KEY]
+        stashedDrafts.value[id] = composing
+      }
+      if (open) {
         creatingNew.value = false
         selected.value = created
-        draft.value = composing
       }
-    }
-    applyAnswer(created, sent)
-    return true
+      applyAnswer(created, sent)
+      return true
+    })
   }
 
   // Adds an accepted suggestion's link to the memory's saved text and to its

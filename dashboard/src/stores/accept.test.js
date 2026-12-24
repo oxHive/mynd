@@ -21,9 +21,11 @@ const edge = (id, target) => ({
 const list = () => ({ memories: Object.values(structuredClone(server)) })
 const patch = (id, body) => structuredClone(Object.assign(server[id], JSON.parse(JSON.stringify(body))))
 
-const create = (body) => {
-  server.m4 = { ...memory('m4', ''), ...JSON.parse(JSON.stringify(body)) }
-  return { id: 'm4' }
+const create = (body) => { // m4, then m5
+  const id = `m${Object.keys(server).length + 1}`
+  const { tags, ...rest } = JSON.parse(JSON.stringify(body))
+  server[id] = { ...memory(id, ''), ...rest, tags: [...new Set(tags.map(t => t.toLowerCase()))].sort() }
+  return { id }
 }
 const byId = id => memories.all.find(m => m.id === id)
 
@@ -457,19 +459,43 @@ it('switching memory during a save that then fails keeps the edit', async () => 
   expect(memories.draft.content).toBe('my edit')
 })
 
-it('opening the created memory before its create is finished keeps the newer draft', async () => {
+it.each([
+  ['stays open', () => {}],
+  ['is set aside', () => memories.select(byId('m2'))],
+  ['is left for another new memory', () => memories.startNew()],
+])('text typed into a memory created in the background is kept when it %s', async (_, leave) => {
   const finish = await startCreating()
-  memories.draft.content = 'first, longer'
   memories.select(byId('m2'))
   listMemories.mockClear()
   const releaseList = holdResponse(listMemories, list)
   const finishing = finish()
-  await vi.waitFor(() => expect(listMemories).toHaveBeenCalled())
-  await memories.refreshSilently()
+  await vi.waitFor(() => expect(getMemory.mock.calls.length + listMemories.mock.calls.length).toBeGreaterThan(0))
+  const refreshing = memories.refreshSilently()
+  await vi.waitFor(() => expect(byId('m4')).toBeTruthy()) // as soon as the user can see it
   memories.select(byId('m4'))
+  memories.draft.content = 'typed here'
+  leave()
   releaseList()
-  await finishing
+  await Promise.all([finishing, refreshing])
+  if (memories.creatingNew) expect(memories.draft.content).toBe('')
+  memories.select(byId('m4'))
+  expect(memories.draft.content).toBe('typed here')
   expect(memories.selected.content).toBe('first')
-  expect(memories.draft.content).toBe('first, longer')
+  expect(memories.all.filter(m => m.id === 'm4')).toHaveLength(1)
+  expect(memories.conflict).toBeNull()
+})
+
+it('a create whose follow-up read fails cannot be saved twice', async () => {
+  memories.startNew()
+  Object.assign(memories.draft, { title: ' new ', content: 'first', tags: ['Topic:b', 'topic:a', 'topic:B'] })
+  getMemory.mockRejectedValueOnce(new Error('offline'))
+  listMemories.mockRejectedValueOnce(new Error('offline'))
+  await memories.save().catch(() => {})
+  await memories.save().catch(() => {})
+  expect(Object.keys(server)).toEqual(['m1', 'm2', 'm3', 'm4'])
   expect(memories.hasNewDraft).toBe(false)
+  expect(memories.selected).toMatchObject({
+    id: 'm4', title: 'new', content: 'first', tags: ['topic:a', 'topic:b'], layer: 'workspace',
+  })
+  expect(memories.dirty).toBe(false)
 })
