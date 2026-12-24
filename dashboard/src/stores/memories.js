@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import * as api from '../api/memories.js'
 import { readStored } from '../lib/localStore.js'
+import { withMention } from '../lib/mention.js'
 
 const DRAFTS_KEY = 'mynd.memories.drafts'
 // Sentinel key for the in-progress "new memory" draft in the same
@@ -185,11 +186,30 @@ export const useMemoriesStore = defineStore('memories', () => {
     persistDrafts()
   }
 
+  // Writes to a memory's text run one at a time: each one builds on the text
+  // the previous one saved, so two at once would drop one of the changes.
+  let lastWrite = Promise.resolve()
+  function inTurn(write) {
+    const result = lastWrite.then(write)
+    lastWrite = result.catch(() => {})
+    return result
+  }
+
+  // A list fetched while a write was under way may hold the text from before
+  // it, or a change this store doesn't know is its own yet: fetch it again.
+  async function listAfterWrites() {
+    for (;;) {
+      const seen = lastWrite
+      await seen
+      const data = await api.listMemories(1000)
+      if (seen === lastWrite) return data.memories ?? []
+    }
+  }
+
   async function fetchAll() {
     loading.value = true
     try {
-      const data = await api.listMemories(1000)
-      all.value = data.memories ?? []
+      all.value = await listAfterWrites()
     } finally {
       loading.value = false
     }
@@ -199,8 +219,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // currently open item's unsaved edits or the list's scroll position —
   // used to reflect memories changed elsewhere (e.g. via MCP) in the background.
   async function refreshSilently() {
-    const data = await api.listMemories(1000)
-    all.value = data.memories ?? []
+    all.value = await listAfterWrites()
     if (!selected.value) return
     const match = all.value.find(m => m.id === selected.value.id)
 
@@ -332,52 +351,60 @@ export const useMemoriesStore = defineStore('memories', () => {
       }
     }
     if (!selected.value || !dirty.value || conflict.value) return false
+    const id = selected.value.id
     saving.value = true
     try {
-      const updated = await api.patchMemory(selected.value.id, {
-        title: draft.value.title,
-        content: draft.value.content,
-        tags: draft.value.tags,
+      return await inTurn(async () => {
+        // The user may have switched memory or discarded while this waited.
+        if (selected.value?.id !== id || !dirty.value || conflict.value) return false
+        const updated = await api.patchMemory(id, {
+          title: draft.value.title,
+          content: draft.value.content,
+          tags: draft.value.tags,
+        })
+        const idx = all.value.findIndex(m => m.id === selected.value.id)
+        if (idx !== -1) all.value[idx] = updated
+        selected.value = updated
+        draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
+        delete stashedDrafts.value[updated.id]
+        persistDrafts()
+        conflict.value = null
+        return true
       })
-      const idx = all.value.findIndex(m => m.id === selected.value.id)
-      if (idx !== -1) all.value[idx] = updated
-      selected.value = updated
-      draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
-      delete stashedDrafts.value[updated.id]
-      persistDrafts()
-      conflict.value = null
-      return true
     } finally {
       saving.value = false
     }
   }
 
-  // Folds a memory object that changed outside the normal edit flow (e.g.
-  // an approved suggestion embedding a mention link) into `all`, and into
-  // `selected`/`draft` too when it's the open one — reusing the same
-  // not-dirty/dirty split as refreshSilently so an in-progress edit here
-  // isn't silently clobbered, just flagged as a conflict instead.
-  function applyExternalUpdate(updated) {
-    const idx = all.value.findIndex(m => m.id === updated.id)
-    if (idx !== -1) all.value[idx] = updated
-    else all.value.unshift(updated)
+  // Adds an accepted suggestion's link to the memory's saved text and to its
+  // unsaved edit, open or set aside. This is the user's own action, so it
+  // never raises a conflict.
+  function addLink(id, edge) {
+    return inTurn(async () => {
+      const source = all.value.find(m => m.id === id)
+      if (!source) return
+      const content = withMention(source.content, edge)
+      const changed = content !== source.content
+      const updated = changed ? await api.patchMemory(id, { content }) : source
+      if (changed) {
+        const idx = all.value.findIndex(m => m.id === id)
+        if (idx !== -1) all.value[idx] = updated
+      }
 
-    if (selected.value?.id !== updated.id) return
-    if (!dirty.value) {
-      selected.value = updated
-      draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
-      conflict.value = null
-    } else {
-      conflict.value = updated
-    }
-  }
-
-  // Direct content patch outside the draft/save flow — used when approving
-  // a suggested connection embeds a mention link into the source memory.
-  async function patchContent(id, content) {
-    const updated = await api.patchMemory(id, { content })
-    applyExternalUpdate(updated)
-    return updated
+      // Read only now: the user may have typed, switched or discarded meanwhile.
+      const open = selected.value?.id === id
+      const edited = open ? (dirty.value || conflict.value) && draft.value : stashedDrafts.value[id]
+      if (edited) edited.content = withMention(edited.content, edge)
+      if (open && changed) {
+        if (conflict.value) {
+          conflict.value = updated
+        } else {
+          selected.value = updated
+          if (!edited) draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
+        }
+      }
+      persistDrafts()
+    })
   }
 
   async function create({ title, content, tags, layer }) {
@@ -410,6 +437,6 @@ export const useMemoriesStore = defineStore('memories', () => {
     creatingNew, canSaveNew, hasNewDraft,
     isDraft, resetDraft, resolveConflictLoadLatest, resolveConflictKeepMine,
     fetchAll, refreshSilently, select, startNew, cancelNew, save, create, remove, clearAll,
-    applyExternalUpdate, patchContent,
+    addLink,
   }
 })

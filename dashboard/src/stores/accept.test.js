@@ -1,0 +1,224 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+const { listMemories, patchMemory, patchEdge } = vi.hoisted(() => ({
+  listMemories: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
+}))
+vi.mock('../api/memories.js', () => ({ listMemories, patchMemory }))
+vi.mock('../api/edges.js', () => ({ patchEdge }))
+
+import { useGraphStore } from './graph.js'
+import { useMemoriesStore } from './memories.js'
+import { useUiStore } from './ui.js'
+
+let server, memories, graph
+
+const memory = (id, content) => ({ id, title: id, content, tags: [], layer: 'workspace' })
+const edge = (id, target) => ({
+  id, source_id: 'm1', target_id: target, relationship: 'sibling', link_text: target, status: 'pending',
+})
+const list = () => ({ memories: Object.values(structuredClone(server)) })
+const patch = (id, body) => structuredClone(Object.assign(server[id], JSON.parse(JSON.stringify(body))))
+
+// The server handles the next call at once, but its answer waits for the returned function.
+function holdResponse(mock, handle) {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  mock.mockImplementationOnce(async (...args) => {
+    const answer = handle(...args)
+    await gate
+    return answer
+  })
+  return release
+}
+
+beforeEach(async () => {
+  localStorage.clear()
+  vi.resetAllMocks()
+  setActivePinia(createPinia())
+  server = { m1: memory('m1', 'saved'), m2: memory('m2', 'two'), m3: memory('m3', 'three') }
+  listMemories.mockImplementation(async () => list())
+  patchMemory.mockImplementation(async (id, body) => patch(id, body))
+  patchEdge.mockResolvedValue({})
+  memories = useMemoriesStore()
+  graph = useGraphStore()
+  await memories.fetchAll()
+  graph.edges = [{ ...edge('e1', 'm2'), link_text: 'two' }, edge('e2', 'm3')]
+})
+
+it('adds the link to an open unsaved edit, with no conflict', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  expect(await graph.resolveEdge('e1', 'active')).toBe(true)
+  expect(memories.draft.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+  expect(memories.selected.content).toBe('saved\n\nSee also: [two](sibling:m2)')
+  expect(memories.conflict).toBeNull()
+  expect(memories.dirty).toBe(true)
+  await memories.save()
+  expect(server.m1.content).toContain('my edit')
+  expect(server.m1.content).toContain('(sibling:m2)')
+})
+
+it('an open memory without edits takes the new text and stays clean', async () => {
+  memories.select(memories.all[0])
+  await graph.resolveEdge('e1', 'active')
+  expect(memories.draft.content).toBe('saved\n\nSee also: [two](sibling:m2)')
+  expect(memories.dirty).toBe(false)
+})
+
+it('adds the link to an edit that was set aside', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  memories.select(memories.all[1])
+  await graph.resolveEdge('e1', 'active')
+  expect(JSON.parse(localStorage.getItem('mynd.memories.drafts')).m1.content).toContain('(sibling:m2)')
+  memories.select(memories.all.find(m => m.id === 'm1'))
+  expect(memories.draft.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+it('a link already in the saved text is only added to the edit that lacks it', async () => {
+  server.m1.content = 'saved\n\nSee also: [two](sibling:m2)'
+  await memories.fetchAll()
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  await graph.resolveEdge('e1', 'active')
+  expect(patchMemory).not.toHaveBeenCalled()
+  expect(memories.draft.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+it('accept all keeps both links when they start from the same memory', async () => {
+  await graph.acceptAllPending()
+  expect(server.m1.content).toContain('(sibling:m2)')
+  expect(server.m1.content).toContain('(sibling:m3)')
+})
+
+it('two suggestions accepted by hand at the same time keep both links', async () => {
+  await Promise.all([graph.resolveEdge('e1', 'active'), graph.resolveEdge('e2', 'active')])
+  expect(server.m1.content).toContain('(sibling:m2)')
+  expect(server.m1.content).toContain('(sibling:m3)')
+})
+
+it('accept all goes on when one suggestion fails', async () => {
+  patchEdge.mockRejectedValueOnce(new Error('offline'))
+  await graph.acceptAllPending()
+  expect(graph.pendingEdges.map(e => e.id)).toEqual(['e1'])
+  expect(server.m1.content).toContain('(sibling:m3)')
+})
+
+it('accept all leaves out a suggestion rejected while it runs', async () => {
+  const release = holdResponse(patchEdge, () => ({}))
+  const accepting = graph.acceptAllPending()
+  await graph.resolveEdge('e2', 'rejected')
+  release()
+  await accepting
+  expect(graph.edges.map(e => e.status)).toEqual(['active', 'rejected'])
+})
+
+it('a refresh that lands while accepting shows no conflict', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  const refreshing = memories.refreshSilently()
+  await new Promise(resolve => setTimeout(resolve)) // time for a list to arrive before the answer
+  release()
+  await Promise.all([accepting, refreshing])
+  expect(memories.conflict).toBeNull()
+  expect(memories.draft.content).toContain('(sibling:m2)')
+})
+
+it('a refresh that started before the accept and answers after it shows no conflict', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  const release = holdResponse(listMemories, list)
+  listMemories.mockClear()
+  const refreshing = memories.refreshSilently()
+  await vi.waitFor(() => expect(listMemories).toHaveBeenCalled())
+  await graph.resolveEdge('e1', 'active')
+  release()
+  await refreshing
+  expect(memories.conflict).toBeNull()
+  expect(memories.draft.content).toContain('(sibling:m2)')
+  expect(memories.all[0].content).toContain('(sibling:m2)')
+})
+
+it('a change made elsewhere still shows the banner, and accepting keeps it', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  server.m1.content = 'changed elsewhere'
+  await memories.refreshSilently()
+  await graph.resolveEdge('e1', 'active')
+  expect(memories.conflict.content).toBe('changed elsewhere\n\nSee also: [two](sibling:m2)')
+  expect(memories.draft.content).toContain('my edit')
+  expect(memories.draft.content).toContain('(sibling:m2)')
+})
+
+it.each([
+  ['types', () => { memories.draft.content = 'my edit' }, 'my edit\n\nSee also: [two](sibling:m2)'],
+  ['switches memory', () => {
+    memories.draft.content = 'my edit'
+    memories.select(memories.all[1])
+  }, 'my edit\n\nSee also: [two](sibling:m2)'],
+  ['discards', () => {
+    memories.draft.content = 'my edit'
+    memories.resetDraft()
+  }, 'saved\n\nSee also: [two](sibling:m2)'],
+])('the draft is right when the user %s before the answer arrives', async (_, act, expected) => {
+  memories.select(memories.all[0])
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  act()
+  release()
+  await accepting
+  memories.select(memories.all.find(m => m.id === 'm1'))
+  expect(memories.draft.content).toBe(expected)
+  expect(memories.conflict).toBeNull()
+})
+
+it('saving while a suggestion is being accepted keeps the edit and the link', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  const saving = memories.save()
+  release()
+  expect(await saving).toBe(true)
+  await accepting
+  expect(server.m1.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+it('accepting while a save is on its way keeps the edit and the link', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  const release = holdResponse(patchMemory, patch)
+  const saving = memories.save()
+  const accepting = graph.resolveEdge('e1', 'active')
+  release()
+  await Promise.all([saving, accepting])
+  expect(server.m1.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+it.each([
+  ['active', 'Could not accept the suggestion'],
+  ['rejected', 'Could not reject the suggestion'],
+])('a failed change to %s keeps the suggestion and says so', async (status, message) => {
+  patchEdge.mockRejectedValueOnce(new Error('offline'))
+  expect(await graph.resolveEdge('e1', status)).toBe(false)
+  expect(graph.pendingEdges.map(e => e.id)).toContain('e1')
+  expect(useUiStore().toast.message).toBe(message)
+})
+
+it('says so when the connection was accepted but its link could not be added', async () => {
+  memories.select(memories.all[0])
+  memories.draft.content = 'my edit'
+  patchMemory.mockRejectedValueOnce(new Error('offline'))
+  expect(await graph.resolveEdge('e1', 'active')).toBe(false)
+  expect(graph.edges[0].status).toBe('active')
+  expect(memories.draft.content).toBe('my edit')
+  expect(useUiStore().toast.message).toBe('Connection accepted, but its link could not be added to the text')
+  await memories.save() // a failed write does not block the next one
+  expect(server.m1.content).toBe('my edit')
+})
