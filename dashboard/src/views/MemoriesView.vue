@@ -25,6 +25,7 @@ const root = ref(null)
 const toolbar = ref(null)
 const left = ref(null)
 const detail = ref(null)
+const list = ref(null)
 const canvasWrap = ref(null)
 const canvasRef = ref(null)
 
@@ -48,10 +49,12 @@ watch([detailsShown, () => memories.selected?.id, covered], async ([shown], [, i
   } else if (fromDetails) focusLeft(id)
 })
 
-function focusLeft(id) {
+async function focusLeft(id) {
   if (ui.memoriesView === 'graph') {
     if (canvasRef.value && memories.all.some(m => m.id === id && memories.passesFilters(m))) return canvasRef.value.focus(id)
   } else {
+    // In a collapsed group it can't take focus.
+    if (list.value?.reveal(id)) await nextTick()
     const el = left.value.querySelector(`[data-memory-id="${id}"]`)
     el?.focus()
     if (el && document.activeElement === el) return
@@ -175,7 +178,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
         <Legend v-if="ui.memoriesView === 'graph'" />
 
         <div v-else class="min-h-0 flex-1 overflow-y-auto">
-          <MemoryList v-if="ui.memoriesView === 'list'" />
+          <MemoryList v-if="ui.memoriesView === 'list'" ref="list" />
           <div v-else-if="treeProject" class="max-w-[640px] p-4">
             <select v-model="treeProject" aria-label="Project" class="hm-input" style="width:auto">
               <option v-for="p in memories.projects" :key="p" :value="p">{{ p }}</option>

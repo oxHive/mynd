@@ -208,6 +208,36 @@ test('closing returns focus to the memory in Graph, List and Tree', async ({ pag
   await expect(viewButton(page, 'List')).toBeFocused()
 })
 
+test('closing returns focus to a card in a collapsed group, opening the group', async ({ page, api }) => {
+  await seed(page, api)
+  await showAs(page, 'List')
+  await card(page, 'Beta').click()
+  const group = page.getByRole('button', { name: /^e2e/ })
+  await group.click()
+  await expect(group).toHaveAttribute('aria-expanded', 'false')
+  await expect(card(page, 'Beta')).toBeHidden()
+  await closeButton(page).click()
+  await expect(card(page, 'Beta')).toBeFocused()
+  await expect(group).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('switching to List shows the card of the open memory, far down and in a collapsed group', async ({ page, api }) => {
+  for (let i = 0; i < 30; i++) await createMemory(api, { title: `Filler ${i}`, tags: ['project:e2e'] })
+  await page.goto('/#/memories')
+  await showAs(page, 'List')
+  await expect(page.locator('.memory-card')).toHaveCount(30)
+  // Memories made in the same second have no fixed order, so take whichever is last.
+  const far = page.locator(`[data-memory-id="${await page.locator('.memory-card').last().getAttribute('data-memory-id')}"]`)
+  await expect(far).not.toBeInViewport()
+  await far.click()
+  const group = page.getByRole('button', { name: /^e2e/ })
+  await group.click()
+  await showAs(page, 'Tree')
+  await showAs(page, 'List')
+  await expect(group).toHaveAttribute('aria-expanded', 'true')
+  await expect(far).toBeInViewport()
+})
+
 test('Space in List and Tree does not turn on pan mode', async ({ page, api }) => {
   await seed(page, api)
   for (const view of ['List', 'Tree']) {

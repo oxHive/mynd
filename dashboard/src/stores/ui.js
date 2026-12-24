@@ -8,6 +8,8 @@ const DETAILS_WIDTH_KEY = 'mynd.details.width'
 export const useUiStore = defineStore('ui', () => {
   const activeView = ref('memories')
   const memoriesView = ref('graph') // 'graph' | 'list' | 'tree': the left side of Memories
+  const listGroupBy = ref('project') // 'project' | 'layer' | 'updated' | 'none'
+  const listCollapsed = ref(new Set()) // '<grouping>:<group key>'
   const detailsWide = ref(readStored(DETAILS_WIDTH_KEY) !== 'narrow')
   watch(detailsWide, wide => {
     try { localStorage.setItem(DETAILS_WIDTH_KEY, wide ? 'half' : 'narrow') } catch { /* not remembered */ }
@@ -71,7 +73,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    activeView, memoriesView, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
+    activeView, memoriesView, listGroupBy, listCollapsed, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
     registerNavigationGuard, clearNavigationGuard, requestActiveView,
     showToast, copyToClipboard, pollServerStatus,
   }
