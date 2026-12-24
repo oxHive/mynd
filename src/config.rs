@@ -1251,7 +1251,7 @@ mod tests {
 
     #[test]
     fn sync_api_keys_can_come_from_the_environment() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("config.toml");
         fs::write(
@@ -1260,16 +1260,9 @@ mod tests {
              [org_sync]\nenabled = true\nremote_url = \"http://o\"\napi_key = \"org-file\"\n",
         )
         .unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var(SYNC_API_KEY_ENV, "from-env");
-            std::env::set_var(ORG_SYNC_API_KEY_ENV, "   ");
-        }
+        env.set(SYNC_API_KEY_ENV, "from-env");
+        env.set(ORG_SYNC_API_KEY_ENV, "   ");
         let settings = load_server_settings(&path).unwrap();
-        unsafe {
-            std::env::remove_var(SYNC_API_KEY_ENV);
-            std::env::remove_var(ORG_SYNC_API_KEY_ENV);
-        }
         assert_eq!(
             settings.sync.api_key, "from-env",
             "env var wins over the file"
@@ -1758,17 +1751,11 @@ mod tests {
 
     #[test]
     fn global_config_dir_uses_xdg_when_set() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", tmp.path());
-        }
+        env.set("XDG_CONFIG_HOME", tmp.path());
         let dir = global_config_dir();
         let legacy = legacy_global_config_dir();
-        unsafe {
-            std::env::remove_var("XDG_CONFIG_HOME");
-        }
         assert_eq!(dir, tmp.path().join("mynd"));
         assert_eq!(legacy, tmp.path().join("hivemind"));
     }

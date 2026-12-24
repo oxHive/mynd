@@ -222,21 +222,19 @@ mod tests {
 
     #[test]
     fn xdg_data_dir_uses_xdg_env_when_set() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path()) };
+        env.set("XDG_DATA_HOME", dir.path());
         let result = xdg_data_dir();
         let legacy = legacy_xdg_data_dir();
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
         assert_eq!(result, dir.path().join("mynd"));
         assert_eq!(legacy, dir.path().join("hivemind"));
     }
 
     #[test]
     fn xdg_data_dir_falls_back_to_local_share() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove("XDG_DATA_HOME");
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
         let result = xdg_data_dir();
         let legacy = legacy_xdg_data_dir();
@@ -260,38 +258,33 @@ mod tests {
 
     #[test]
     fn resolve_db_path_respects_mynd_env_override() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe { std::env::set_var("MYND_DB_PATH", "/custom/path/db.sqlite") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.set("MYND_DB_PATH", "/custom/path/db.sqlite");
         let result = resolve_db_path();
-        unsafe { std::env::remove_var("MYND_DB_PATH") };
         assert_eq!(result, "/custom/path/db.sqlite");
     }
 
     #[test]
     fn resolve_db_path_ignores_the_pre_rename_env_var() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe {
-            std::env::remove_var("MYND_DB_PATH");
-            std::env::set_var("HIVEMIND_DB_PATH", "/legacy/db.sqlite");
-        }
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove("MYND_DB_PATH");
+        env.set("HIVEMIND_DB_PATH", "/legacy/db.sqlite");
         let result = resolve_db_path();
-        unsafe { std::env::remove_var("HIVEMIND_DB_PATH") };
         assert!(result.ends_with("memories.db"), "got: {result}");
     }
 
     #[test]
     fn resolve_org_db_path_respects_env_override() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe { std::env::set_var("HIVEMIND_ORG_DB_PATH", "/custom/path/org.sqlite") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.set("HIVEMIND_ORG_DB_PATH", "/custom/path/org.sqlite");
         let result = resolve_org_db_path();
-        unsafe { std::env::remove_var("HIVEMIND_ORG_DB_PATH") };
         assert_eq!(result, "/custom/path/org.sqlite");
     }
 
     #[test]
     fn resolve_org_db_path_default_ends_with_org_db() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe { std::env::remove_var("HIVEMIND_ORG_DB_PATH") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove("HIVEMIND_ORG_DB_PATH");
         let result = resolve_org_db_path();
         assert!(result.ends_with("org.db"), "got: {result}");
         assert!(result.contains("mynd"));
@@ -299,8 +292,8 @@ mod tests {
 
     #[test]
     fn resolve_db_path_default_ends_with_memories_db() {
-        let _lock = crate::test_env_lock::lock_env();
-        unsafe { std::env::remove_var("MYND_DB_PATH") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove("MYND_DB_PATH");
         let result = resolve_db_path();
         assert!(result.ends_with("memories.db"), "got: {result}");
         assert!(result.contains("mynd"), "got: {result}");
@@ -600,12 +593,12 @@ mod tests {
 
     #[test]
     fn org_db_path_sits_next_to_primary_db_path() {
-        let _lock = crate::test_env_lock::lock_env();
-        // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("XDG_DATA_HOME", "/tmp/mynd-test-xdg") };
+        let mut env = crate::test_env_lock::lock_env();
+        env.set("XDG_DATA_HOME", "/tmp/mynd-test-xdg");
+        env.remove("MYND_DB_PATH");
+        env.remove("HIVEMIND_ORG_DB_PATH");
         let primary = resolve_db_path();
         let org = resolve_org_db_path();
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
         assert_eq!(primary, "/tmp/mynd-test-xdg/mynd/memories.db");
         assert_eq!(org, "/tmp/mynd-test-xdg/mynd/org.db");
     }
