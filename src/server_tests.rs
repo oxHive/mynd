@@ -985,30 +985,18 @@ async fn memory_update_concurrent_with_delete_never_panics() {
 /// Points the global config at an empty dir so the developer's real
 /// `[defaults] recalls` cannot leak into session-start assertions.
 struct IsolatedGlobalConfig {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _env: crate::test_env_lock::EnvGuard,
     _dir: TempDir,
 }
 
 impl IsolatedGlobalConfig {
     fn new() -> Self {
-        let lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", dir.path());
-        }
+        env.set("XDG_CONFIG_HOME", dir.path());
         Self {
-            _lock: lock,
+            _env: env,
             _dir: dir,
-        }
-    }
-}
-
-impl Drop for IsolatedGlobalConfig {
-    fn drop(&mut self) {
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::remove_var("XDG_CONFIG_HOME");
         }
     }
 }
