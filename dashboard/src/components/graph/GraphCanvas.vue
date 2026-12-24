@@ -1,13 +1,13 @@
 <script setup>
-import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
-import { forceSimulation, forceLink, forceManyBody, forceCollide, forceX, forceY } from 'd3-force'
+import { ref, watch, nextTick, onBeforeUnmount, onMounted, onUnmounted, computed } from 'vue'
 import { zoom, zoomIdentity } from 'd3-zoom'
 import { select } from 'd3-selection'
 import { drag } from 'd3-drag'
-import { packSiblings } from 'd3-hierarchy'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
-import { projectOf } from '../../lib/filter.js'
+import { inProject, projectOf } from '../../lib/filter.js'
+import { LABEL_PAD, clearOverlaps, groupByProject, layoutSimulation, nodeRadius, projectBox } from '../../lib/graphLayout.js'
+import { boxLabel, clusterCenters, shownIds } from '../../lib/graphScope.js'
 import { readStored } from '../../lib/localStore.js'
 import { dialogOpen } from '../../lib/overlays.js'
 import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
@@ -20,6 +20,7 @@ const canvasEl = ref(null)
 const panMode = ref(false)
 const hoveredNodeId = ref(null)
 let sim = null
+let centers = new Map() // per project, where the layout pulls its memories
 let rafId = null
 let nodes = []
 let links = []
@@ -40,8 +41,9 @@ function loadCamera() {
   return { x: 0, y: 0, k: 1 }
 }
 
-function saveCamera() {
-  localStorage.setItem(CAMERA_KEY, JSON.stringify(transform))
+function saveCamera({ x, y, k }) {
+  if (memories.projectFilter !== null) return // the view of all projects is the one to keep
+  localStorage.setItem(CAMERA_KEY, JSON.stringify({ x, y, k }))
 }
 
 const PINNED_KEY = 'mynd.graph.pinned'
@@ -64,23 +66,98 @@ function savePinnedPosition(id, x, y) {
 let transform = loadCamera()
 // Without a remembered view, keep every memory in the window until the view is moved or a memory is clicked.
 let autoFit = !readStored(CAMERA_KEY)
-let fitting = false
-
-function fitAll() {
-  const canvas = canvasEl.value
-  const w = canvas?.clientWidth, h = canvas?.clientHeight
-  if (!autoFit || !nodes.length || !w || !h) return
-  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y)
-  const pad = 80 // node, label and project box
-  const left = Math.min(...xs) - pad, right = Math.max(...xs) + pad
-  const top = Math.min(...ys) - pad, bottom = Math.max(...ys) + pad
-  const k = Math.max(0.2, Math.min(1, w / (right - left), h / (bottom - top)))
-  fitting = true
-  select(canvas).call(zoomBehavior.transform, zoomIdentity
-    .translate(w / 2 - k * (left + right) / 2, h / 2 - k * (top + bottom) / 2).scale(k))
-  fitting = false
-}
+// The id of the memory opened last, or the one the keyboard cursor went to since. It stays
+// in view, through every change of the layout and the window, until the view is moved by
+// hand or a project is chosen or cleared.
+let held = null
+let allProjects = null // while a project is chosen: the camera to go back to, { view, autoFit }
+let heading = null // where a move of our own is going
 let zoomBehavior = null
+
+// The camera, or where it will be once the move under way has arrived.
+const aim = () => heading ?? { ...transform }
+const sameView = (a, b) => a.x === b.x && a.y === b.y && a.k === b.k
+
+function moveCamera({ x, y, k }, animate = false) {
+  const canvas = canvasEl.value
+  const sel = select(canvas)
+  const to = zoomIdentity.translate(x, y).scale(k)
+  const done = () => { heading = null }
+  sel.interrupt() // first: it ends the move under way, and with it `heading`
+  heading = to
+  if (animate && canvas.clientWidth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    sel.transition().duration(250).call(zoomBehavior.transform, to).on('end.camera interrupt.camera cancel.camera', done)
+  } else {
+    sel.call(zoomBehavior.transform, to)
+    done()
+  }
+}
+
+function centerOn(node, k) {
+  const { clientWidth: w, clientHeight: h } = canvasEl.value
+  const to = { x: w / 2 - k * node.x, y: h / 2 - k * node.y, k }
+  autoFit = false
+  saveCamera(to)
+  moveCamera(to, true)
+}
+
+function inView(node, { x, y, k }, margin) {
+  const { clientWidth: w, clientHeight: h } = canvasEl.value
+  const px = node.x * k + x, py = node.y * k + y
+  return px >= margin && px <= w - margin && py >= margin && py <= h - margin
+}
+
+// The view that fits all memories, or those of the chosen project; null when there are none.
+function fittedView() {
+  const { clientWidth: w, clientHeight: h } = canvasEl.value
+  const project = memories.projectFilter
+  const list = project === null ? nodes : nodes.filter(n => inProject(n.tags, project))
+  if (!list.length) return null
+  const pad = 80 // node and label
+  const areas = list.map(n => ({ x0: n.x - pad, y0: n.y - pad, x1: n.x + pad, y1: n.y + pad }))
+  for (const [name, all] of groupByProject(list)) if (name) areas.push(projectBox(name, all))
+  const left = Math.min(...areas.map(a => a.x0)), right = Math.max(...areas.map(a => a.x1))
+  const top = Math.min(...areas.map(a => a.y0)), bottom = Math.max(...areas.map(a => a.y1))
+  // A little less than the whole window, so that a box never touches its edge.
+  const k = Math.max(0.2, Math.min(1, (w - 16) / (right - left), (h - 16) / (bottom - top)))
+  return { x: w / 2 - k * (left + right) / 2, y: h / 2 - k * (top + bottom) / 2, k }
+}
+
+// The one rule for the camera, applied whenever the layout, the window, the open memory
+// or the project changes: fit until the view is moved, and keep the held memory in view,
+// and an open one readable. Returns whether the camera moves.
+function placeCamera(animate) {
+  if (!canvasEl.value?.clientWidth) return false // hidden: once it shows, the ResizeObserver calls this
+  const was = aim()
+  const to = (autoFit && fittedView()) || was
+  const isOpen = held === memories.selected?.id
+  const node = held && (isOpen || (kbActive.value && held === validCursor())) && nodes.find(n => n.id === held)
+  if (node && isOpen && to.k < LABEL_MIN_SCALE) centerOn(node, 1)
+  else if (node && !inView(node, to, isOpen ? EDGE_MARGIN : cursorMargin())) centerOn(node, to.k)
+  else if (!sameView(to, was)) moveCamera(to, animate)
+  return !sameView(aim(), was)
+}
+
+// The same, for a change that isn't a step of the layout.
+function moveOn(animate) {
+  if (placeCamera(animate)) handleMouseLeave() // or the card of what the mouse was on stays behind
+  const id = kbActive.value && validCursor()
+  const cursor = id && nodes.find(n => n.id === id)
+  if (cursor && inView(cursor, aim(), 0)) showCard(cursor)
+}
+
+function showProject(project) {
+  held = null
+  if (project !== null) {
+    allProjects ??= { view: aim(), autoFit }
+    autoFit = true
+    return
+  }
+  const { view, autoFit: fit } = allProjects
+  allProjects = null
+  autoFit = fit
+  if (!fit) moveCamera(view, true)
+}
 
 // Single rAF gate for all redraw triggers (sim ticks, zoom, drag, filters).
 function scheduleDraw() {
@@ -152,6 +229,9 @@ function handleKeydown(e) {
   }
 }
 
+const shown = computed(() => shownIds(memories.all, graph.edges, memories.projectFilter, memories.selected?.id))
+const isShown = n => !shown.value || shown.value.has(n.id)
+
 const nodeData = computed(() =>
   memories.all.map(m => ({ id: m.id, title: m.title, layer: m.layer, tags: m.tags || [] }))
 )
@@ -183,53 +263,6 @@ const RELATIONSHIP_COLORS = {
 // applies_to, etc.) are left in the DB unmigrated — this is their fallback color.
 const DEFAULT_EDGE_COLOR = '#9a9488'
 
-// Degree is cached on each node (set in startSimulation whenever links
-// change) instead of scanning `links` on every call — nodeRadius runs once
-// per node per animation frame plus once per node per collision-force tick,
-// so an O(links) scan there was the main cause of drag-time jank.
-function nodeRadius(n) {
-  return Math.max(10, 10 + (n.__degree || 0) * 1.5)
-}
-
-// Half the on-screen width of a node's label (10px mono ≈ 6px/char, capped
-// at the 20-char truncation draw() applies). Collision must reserve this
-// space or labels stack on top of each other even when the hexes don't touch.
-function labelHalfWidth(n) {
-  return Math.min(n.title?.length || 0, 20) * 3
-}
-
-function collideRadius(n) {
-  return Math.max(nodeRadius(n), labelHalfWidth(n)) + 14
-}
-
-// Non-overlapping cluster centers, one circle per project plus one for
-// un-projected nodes (keyed null). d3.packSiblings guarantees the circles
-// don't intersect, which is what keeps whole clusters from landing on top
-// of each other — per-node forces alone can't prevent that.
-const CLUSTER_NODE_SPACING = 65
-let clusterCenters = new Map()
-
-function computeClusterCenters(nodeList, w, h) {
-  const groups = new Map()
-  for (const n of nodeList) {
-    const key = n.__project ?? null
-    if (!groups.has(key)) groups.set(key, 0)
-    groups.set(key, groups.get(key) + 1)
-  }
-  const circles = [...groups.entries()].map(([key, count]) => ({
-    key,
-    r: CLUSTER_NODE_SPACING * Math.sqrt(count) + 80,
-  }))
-  packSiblings(circles)
-  const centers = new Map()
-  for (const c of circles) centers.set(c.key, { x: w / 2 + c.x, y: h / 2 + c.y })
-  return centers
-}
-
-function centerFor(n) {
-  return clusterCenters.get(n.__project ?? null) || { x: 0, y: 0 }
-}
-
 function hitTestNode(wx, wy) {
   // Hit padding is specified in screen px and converted to world units via
   // the current zoom — a fixed world-space padding would shrink to a couple
@@ -240,6 +273,7 @@ function hitTestNode(wx, wy) {
   // overlap the click should land on the visible (topmost) one.
   for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i]
+    if (!isShown(node)) continue
     const r = nodeRadius(node) + pad
     const dx = wx - node.x, dy = wy - node.y
     if (dx * dx + dy * dy <= r * r) return node
@@ -278,34 +312,12 @@ function projectColor(name) {
   return hue
 }
 
-// Groups nodes by their precomputed __project (set when nodes are built or
-// patched) — this runs every frame and every sim tick, so it must not redo
-// the per-tag string scanning projectOf does.
-function groupByProject(list) {
-  const groups = new Map()
-  for (const n of list) {
-    if (!n.__project) continue
-    if (!groups.has(n.__project)) groups.set(n.__project, [])
-    groups.get(n.__project).push(n)
-  }
-  return groups
-}
-
 // Draws the cluster as an axis-aligned rounded rect (dashed border) around a
 // project's nodes, with the project name + count inside the top-left corner —
 // a calculated bounding box instead of a hull-fitted blob, so it reads as a
 // deliberate "group boundary" rather than an organic shape.
-function drawClusterBox(ctx, name, members, hue, scale) {
-  const pad = 30
-  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity
-  for (const n of members) {
-    const r = nodeRadius(n)
-    minx = Math.min(minx, n.x - r)
-    miny = Math.min(miny, n.y - r)
-    maxx = Math.max(maxx, n.x + r)
-    maxy = Math.max(maxy, n.y + r)
-  }
-  minx -= pad; miny -= pad; maxx += pad; maxy += pad
+function drawClusterBox(ctx, name, all, members, hue, scale) {
+  const { x0: minx, y0: miny, x1: maxx, y1: maxy } = projectBox(name, all, members)
 
   const radius = 14
   ctx.beginPath()
@@ -329,12 +341,17 @@ function drawClusterBox(ctx, name, members, hue, scale) {
   // instead of shrinking or growing along with everything else in world space.
   // Canvas can't read CSS variables: 11 is --fs-micro, written literally.
   const screenPx = 11
-  const worldPx = Math.min(32, screenPx / Math.max(scale, 0.05))
-  ctx.font = `bold ${worldPx}px "Hanken Grotesk", sans-serif`
+  let worldPx = Math.min(32, screenPx / Math.max(scale, 0.05))
+  const font = () => `bold ${worldPx}px "Hanken Grotesk", sans-serif`
+  ctx.font = font()
+  const label = boxLabel(name, members.length, all.length)
+  // Zoomed far out, the label of a small box shrinks to stay inside it.
+  worldPx *= Math.min(1, (maxx - minx - 2 * LABEL_PAD) / ctx.measureText(label).width)
+  ctx.font = font()
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = `hsla(${hue}, 70%, 40%, 0.92)`
-  ctx.fillText(`${name.toUpperCase()} · ${members.length}`, minx + 10, miny + worldPx + 6)
+  ctx.fillText(label, minx + LABEL_PAD, miny + worldPx + 6)
 }
 
 // Draws a filled triangle at `tip`, oriented along the from->tip direction —
@@ -386,16 +403,17 @@ function draw() {
   const showNodeLabels = transform.k >= LABEL_MIN_SCALE
 
   // Draw project clusters — soft outline behind everything else.
-  const projectGroups = groupByProject(nodes)
-  for (const [name, members] of projectGroups) {
-    drawClusterBox(ctx, name, members, projectColor(name), transform.k)
+  for (const [name, all] of groupByProject(nodes)) {
+    const members = all.filter(isShown)
+    if (name && members.length) drawClusterBox(ctx, name, all, members, projectColor(name), transform.k)
   }
 
   // Neighbor highlight: hovering (falling back to the selected node) dims
   // every node/edge outside that node's 1-hop neighborhood, so the
   // relationship it participates in reads clearly against the rest of the graph.
   const kbId = kbActive.value ? validCursor() : null
-  const activeId = hoveredNodeId.value || kbId || memories.selected?.id
+  const openId = memories.selected?.id
+  const activeId = hoveredNodeId.value || kbId || openId
   let activeNeighbors = null
   if (activeId) {
     activeNeighbors = new Set([activeId])
@@ -411,7 +429,7 @@ function draw() {
   for (const link of links) {
     let sx = link.source?.x, sy = link.source?.y
     let tx = link.target?.x, ty = link.target?.y
-    if (sx == null || tx == null) continue
+    if (sx == null || tx == null || !isShown(link.source) || !isShown(link.target)) continue
 
     const dx = tx - sx, dy = ty - sy
     const dist = Math.hypot(dx, dy)
@@ -440,6 +458,12 @@ function draw() {
     if (activeNeighbors && !(activeNeighbors.has(link.source?.id) && activeNeighbors.has(link.target?.id))) {
       ctx.globalAlpha *= 0.12
     }
+    // The connection pointed at in the details. Divided by k, as the ring below.
+    const ends = [link.source.id, link.target.id]
+    if (graph.pointedId && ends.includes(graph.pointedId) && ends.includes(openId)) {
+      ctx.globalAlpha = 1
+      ctx.lineWidth = 3.5 / transform.k
+    }
     ctx.moveTo(sx, sy)
     ctx.lineTo(tx, ty)
     ctx.stroke()
@@ -460,13 +484,14 @@ function draw() {
   }
 
   // Draw nodes
-  const query = memories.searchQuery.trim().toLowerCase()
   const { text: textColor, draft: draftColor, halo: haloColor } = getThemeColors()
   for (const node of nodes) {
+    if (!isShown(node)) continue
     const r = nodeRadius(node)
-    const isSelected = memories.selected?.id === node.id
-    const matchesSearch = !query || node.title.toLowerCase().includes(query)
-    const isMatch = matchesSearch && memories.passesFilters(node)
+    const isSelected = openId === node.id
+    const isPointed = graph.pointedId === node.id
+    // In any project: what the open memory connects to is not dimmed for living elsewhere.
+    const isMatch = isSelected || isPointed || memories.matchIdsAnywhere.has(node.id)
     const color = getThemeColors()[node.layer] || getThemeColors().personal
 
     // Ring for selected
@@ -479,21 +504,21 @@ function draw() {
       ctx.globalAlpha = 1
     }
 
-    const isNeighbor = !activeNeighbors || activeNeighbors.has(node.id)
+    const isNeighbor = !activeNeighbors || isPointed || activeNeighbors.has(node.id)
 
     traceHex(ctx, node.x, node.y, r)
     ctx.fillStyle = color
-    ctx.globalAlpha = !isMatch ? 0.15 : !isNeighbor ? 0.12 : isSelected ? 1 : 0.72
+    ctx.globalAlpha = isSelected ? 1 : !isMatch ? 0.15 : !isNeighbor ? 0.12 : 0.72
     ctx.fill()
     ctx.globalAlpha = 1
 
     // Keyboard cursor ring (MYND-007): 2.5px --accent, 8px outside the node, at
     // full opacity even when search dims the node. Divided by k so it stays that
     // size on screen at every zoom.
-    if (node.id === kbId) {
+    if (node.id === kbId || isPointed) {
       traceHex(ctx, node.x, node.y, r + 8 / transform.k)
       ctx.strokeStyle = getThemeColors().accent
-      ctx.lineWidth = 2.5 / transform.k
+      ctx.lineWidth = (isPointed ? 3.5 : 2.5) / transform.k
       ctx.stroke()
     }
 
@@ -529,6 +554,7 @@ function draw() {
 }
 
 let lastTopologyKey = null
+let settled = false // the layout has come to rest: from then on only new memories move
 
 // A signature of node/link ids — cheap to compare so we can tell a real
 // topology change (a memory or edge added/removed) apart from the SSE
@@ -550,14 +576,22 @@ function topologyKey() {
 // tracks the store without a full restart.
 function syncData() {
   const nodeById = new Map(nodes.map(n => [n.id, n]))
+  let regrouped = false
   for (const nd of nodeData.value) {
     const n = nodeById.get(nd.id)
     if (!n) continue
     n.title = nd.title
     n.layer = nd.layer
     n.tags = nd.tags
-    n.__project = projectOf(nd.tags)
+    const project = projectOf(nd.tags)
+    if (project === n.__project) continue
+    n.__project = project
+    if (!centers.has(project)) centers.set(project, { x: n.x, y: n.y })
+    regrouped = true
   }
+  // Still settling: warm enough that the projects are moved apart (again), as they are now.
+  if (regrouped && nodes.some(n => n.fx == null)) sim.nodes(nodes).alpha(Math.max(sim.alpha(), 0.1))
+  if (settled) placeCamera(true)
   const linkById = new Map(links.map(l => [l.id, l]))
   for (const ld of linkData.value) {
     const l = linkById.get(ld.id)
@@ -573,9 +607,12 @@ function syncData() {
 // fixed), so a drag or an SSE refresh can never make the rest of the graph
 // drift — the main complaint with a permanently-live simulation.
 function freezeLayout() {
+  clearOverlaps(nodes)
   for (const n of nodes) {
     if (n.fx == null) { n.fx = n.x; n.fy = n.y }
   }
+  placeCamera(settled)
+  settled = true
   draw()
 }
 
@@ -595,7 +632,13 @@ function startSimulation(force = false) {
 
   const prevById = new Map(nodes.map(n => [n.id, n]))
   const staged = nodeData.value.map(n => ({ ...n, __project: projectOf(n.tags) }))
-  clusterCenters = computeClusterCenters(staged, w, h)
+  centers = clusterCenters([...groupByProject(staged)].map(([project, all]) => [project, all.length]), w, h)
+  // Where each project really is. Once at rest it stays there, whatever the new packing says.
+  const middles = new Map([...groupByProject(nodes)].map(([project, all]) => [project, {
+    x: all.reduce((sum, n) => sum + n.x, 0) / all.length,
+    y: all.reduce((sum, n) => sum + n.y, 0) / all.length,
+  }]))
+  if (settled) for (const project of centers.keys()) if (middles.has(project)) centers.set(project, { ...middles.get(project) })
 
   nodes = staged.map(n => {
     const existing = prevById.get(n.id)
@@ -605,9 +648,9 @@ function startSimulation(force = false) {
     if (pinned[n.id]) {
       return { ...n, x: pinned[n.id].x, y: pinned[n.id].y, fx: pinned[n.id].x, fy: pinned[n.id].y }
     }
-    // New node: seed near its cluster center so the settle pass only has to
-    // resolve local overlap instead of hauling it across the canvas.
-    const c = centerFor(n)
+    // New node: seed in the middle of its project, or near its cluster center, so the settle
+    // pass only has to resolve local overlap instead of hauling it across the canvas.
+    const c = middles.get(n.__project) ?? centers.get(n.__project)
     return { ...n, x: c.x + (Math.random() - 0.5) * 60, y: c.y + (Math.random() - 0.5) * 60 }
   })
 
@@ -627,21 +670,14 @@ function startSimulation(force = false) {
     l.target.__degree++
   }
 
-  sim = forceSimulation(nodes)
-    .force('link', forceLink(links).id(d => d.id).distance(130).strength(0.3))
-    // distanceMax bounds charge to nearby nodes so repulsion stays local to
-    // a cluster instead of pushing whole clusters apart from the packing
-    // centers they were assigned.
-    .force('charge', forceManyBody().strength(-350).distanceMax(350))
-    // Per-node pull toward the node's packed cluster center — this is what
-    // holds each project's nodes inside its own non-overlapping circle.
-    .force('x', forceX(d => centerFor(d).x).strength(0.08))
-    .force('y', forceY(d => centerFor(d).y).strength(0.08))
-    // Collision reserves label width, not just the hex — labels were the
-    // thing actually overlapping at nodeRadius + 8.
-    .force('collision', forceCollide().radius(collideRadius))
-    .on('tick', () => { fitAll(); scheduleDraw() })
+  sim = layoutSimulation(nodes, links, centers)
+    .on('tick', () => {
+      if (!settled) placeCamera()
+      scheduleDraw()
+    })
     .on('end', freezeLayout)
+  // A few new memories: one smooth move now and one when they have found their place, instead of following each step.
+  if (settled) placeCamera(true)
 }
 
 // Full re-layout on demand: forget pins (user drags included), repack the
@@ -649,9 +685,9 @@ function startSimulation(force = false) {
 function relayout() {
   localStorage.removeItem(PINNED_KEY)
   for (const n of nodes) { n.fx = null; n.fy = null }
-  const canvas = canvasEl.value
-  clusterCenters = computeClusterCenters(nodes, canvas?.offsetWidth || 800, canvas?.offsetHeight || 600)
-  sim?.alpha(1).restart()
+  settled = false
+  if (allProjects) autoFit = true // the chosen project's box moves
+  startSimulation(true)
 }
 
 function handleClick(e) {
@@ -689,13 +725,23 @@ function openMemory(id) {
   if (memory) memories.select(memory)
 }
 
+const canLandOn = n => isShown(n) && memories.passesFilters(n)
+
 function visiblePoints() {
-  return nodes.filter(n => n.x != null && memories.passesFilters(n)).map(n => ({ id: n.id, x: n.x, y: n.y }))
+  return nodes.filter(n => n.x != null && canLandOn(n)).map(n => ({ id: n.id, x: n.x, y: n.y }))
 }
 
 function validCursor() {
   const node = cursorId && nodes.find(n => n.id === cursorId)
-  return node && memories.passesFilters(node) ? cursorId : null
+  return node && canLandOn(node) ? cursorId : null
+}
+
+// Fitted, the outer memories are near the edge but in view.
+const cursorMargin = () => (autoFit ? 0 : EDGE_MARGIN)
+
+function showCard(node) {
+  const { x, y, k } = aim()
+  emit('node-hover', node, { x: node.x * k + x, y: node.y * k + y })
 }
 
 function focusNode(id) {
@@ -703,14 +749,9 @@ function focusNode(id) {
   const canvas = canvasEl.value
   if (!node || !canvas) return
   cursorId = id
-  const w = canvas.clientWidth, h = canvas.clientHeight
-  let at = { x: node.x * transform.k + transform.x, y: node.y * transform.k + transform.y }
-  const margin = autoFit ? 0 : EDGE_MARGIN // fitted, the outer memories are near the edge but in view
-  if (at.x < margin || at.x > w - margin || at.y < margin || at.y > h - margin) {
-    select(canvas).call(zoomBehavior.translateTo, node.x, node.y)
-    at = { x: w / 2, y: h / 2 }
-  }
-  emit('node-hover', node, at)
+  held = id
+  if (!inView(node, aim(), cursorMargin())) centerOn(node, aim().k)
+  showCard(node)
   kbMsg.value = announceNode({ title: node.title, layer: node.layer, connections: graph.edgesFor(id).length, cluster: projectOf(node.tags) })
   scheduleDraw()
 }
@@ -763,13 +804,26 @@ function focus(nodeId) {
 // panMode lets MemoriesView leave an Escape that exits pan mode to handleKeydown.
 defineExpose({ focus, panMode })
 
+// What the mouse or the cursor was on may be hidden now.
+watch(shown, () => {
+  const id = hoveredNodeId.value || (kbActive.value && cursorId)
+  if (id && !isShown({ id })) handleMouseLeave()
+  else if (hoveredEdge && !(isShown(hoveredEdge.source) && isShown(hoveredEdge.target))) hoverEdge(null)
+})
+
+let hoveredEdge = null
+function hoverEdge(edge) {
+  hoveredEdge = edge
+  emit('edge-hover', edge)
+}
+
 function handleMouseLeave() {
   if (hoveredNodeId.value !== null) {
     hoveredNodeId.value = null
     scheduleDraw()
   }
   emit('node-hover', null)
-  emit('edge-hover', null)
+  hoverEdge(null)
 }
 
 function handleMouseMove(e) {
@@ -780,7 +834,7 @@ function handleMouseMove(e) {
       scheduleDraw()
     }
     emit('node-hover', null)
-    emit('edge-hover', null)
+    hoverEdge(null)
     return
   }
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
@@ -794,14 +848,14 @@ function handleMouseMove(e) {
   let foundEdge = null
   if (!foundNode) {
     for (const link of links) {
-      if (link.status !== 'pending') continue
+      if (link.status !== 'pending' || !isShown(link.source) || !isShown(link.target)) continue
       const sx = link.source?.x, sy = link.source?.y
       const tx = link.target?.x, ty = link.target?.y
       if (sx == null || tx == null) continue
       if (ptSegDist(mx, my, sx, sy, tx, ty) <= 8) { foundEdge = link; break }
     }
   }
-  emit('edge-hover', foundEdge)
+  hoverEdge(foundEdge)
 
   canvasEl.value.style.cursor = foundNode ? 'pointer' : 'default'
 }
@@ -824,6 +878,7 @@ function handleWheel(e) {
 // dedicated pan gesture independent of whichever tool is active.
 function handleMouseDown(e) {
   autoFit = false
+  held = null
   if (e.button !== 1) return
   e.preventDefault()
   middlePanning = true
@@ -844,7 +899,6 @@ function handleWindowMouseMove(e) {
 function handleWindowMouseUp(e) {
   if (e.button !== 1 || !middlePanning) return
   middlePanning = false
-  saveCamera()
   canvasEl.value.style.cursor = panMode.value ? 'grab' : 'default'
 }
 
@@ -859,14 +913,8 @@ onMounted(() => {
     canvas.height = canvas.offsetHeight * dpr
     // A resize doesn't change the graph — the settled (frozen) layout stays
     // where it is; just resize the backing store and repaint.
-    if (!sim) {
-      startSimulation(true)
-      return
-    }
-    fitAll()
-    // Opening the details narrows the canvas: keep the keyboard cursor in view.
-    const id = kbActive.value && validCursor()
-    if (id) focusNode(id)
+    if (!sim) startSimulation(true)
+    moveOn()
     scheduleDraw()
   })
   ro.observe(canvasEl.value.parentElement)
@@ -897,14 +945,17 @@ onMounted(() => {
       }
     })
     .on('zoom', event => {
-      if (!fitting) autoFit = false
       transform.x = event.transform.x
       transform.y = event.transform.y
       transform.k = event.transform.k
+      if (!heading) { // moved by hand. Saved here: at the end of the gesture a project may have been chosen or cleared.
+        autoFit = false
+        held = null
+        saveCamera(transform)
+      }
       scheduleDraw()
     })
     .on('end', event => {
-      if (!fitting) saveCamera() // only a view someone chose is remembered
       if (event.sourceEvent?.type !== 'wheel') {
         panning = false
         if (panMode.value) canvasEl.value.style.cursor = 'grab'
@@ -912,9 +963,8 @@ onMounted(() => {
     })
   const sel = select(canvasEl.value)
   sel.call(zoomBehavior)
-  fitting = true // the starting view, not a move
-  sel.call(zoomBehavior.transform, zoomIdentity.translate(transform.x, transform.y).scale(transform.k))
-  fitting = false
+  // The starting view, not a move.
+  moveCamera(transform)
 
   // Dragging never restarts the simulation: after freezeLayout every other
   // node is fixed, so moving one node just moves that node — its edges follow
@@ -986,6 +1036,7 @@ onMounted(() => {
   sel.call(dragBehavior)
 })
 
+onBeforeUnmount(() => select(canvasEl.value).interrupt())
 onUnmounted(() => {
   ro?.disconnect()
   themeObserver?.disconnect()
@@ -1000,10 +1051,13 @@ onUnmounted(() => {
 
 watch([nodeData, linkData], () => startSimulation())
 watch(() => graph.relayoutSeq, relayout)
-watch([
-  () => graph.zoom, () => memories.searchQuery, () => memories.layerFilter, () => memories.tagFilters, () => memories.tagMatch,
-  () => memories.selected?.id,
-], scheduleDraw)
+watch([() => graph.zoom, () => graph.pointedId, () => memories.matchIdsAnywhere, () => memories.selected?.id, shown], scheduleDraw)
+watch([() => memories.projectFilter, () => memories.selected?.id], ([project, id], [wasProject = null, wasId]) => {
+  if (project !== wasProject) showProject(project)
+  // Closed, the cursor is held in its place, unless the view was moved by hand.
+  if (id !== wasId) held = id ?? (held && cursorId)
+  nextTick(() => moveOn(true)) // only then have the details narrowed the canvas
+}, { immediate: true, flush: 'post' })
 </script>
 
 <template>

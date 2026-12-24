@@ -10,6 +10,8 @@ export const useGraphStore = defineStore('graph', () => {
   // Bumped by the toolbar's re-layout button; GraphCanvas watches it and
   // repacks the layout from scratch (clearing user-pinned positions).
   const relayoutSeq = ref(0)
+  // The memory pointed at in the details' connections, lit up in the graph.
+  const pointedId = ref(null)
 
   function requestRelayout() {
     relayoutSeq.value++
@@ -67,7 +69,7 @@ export const useGraphStore = defineStore('graph', () => {
   const rejectAllPending = () => resolveAllPending('rejected')
 
   return {
-    edges, zoom, relayoutSeq, requestRelayout,
+    edges, zoom, pointedId, relayoutSeq, requestRelayout,
     pendingEdges, edgesFor, fetchEdges, resolveEdge,
     acceptAllPending, rejectAllPending,
   }

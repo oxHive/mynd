@@ -164,6 +164,7 @@ test.describe('graph keyboard (MYND-007)', () => {
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')                       // the panel shows A, and the narrowed canvas centers it
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')).x)).not.toBe(0)
+    await page.waitForTimeout(400)                           // the camera is stored before it arrives
     const box = await page.locator('canvas').boundingBox()
     await page.mouse.click(box.x + box.width / 2, box.y + cy) // click A
     await expect(panel(page)).toBeVisible()

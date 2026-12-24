@@ -226,8 +226,27 @@ test('the graph stops fitting once the view is moved', async ({ page }) => {
   expect(await edgesEmpty(page)).toBe(true)
   await page.mouse.wheel(0, -600) // zoom in
   await expect.poll(() => camera(page)).not.toBe(null)
+  // Not by what the canvas edges show: whole projects can happen to fit the zoomed view too.
+  await page.evaluate(() => {
+    window.scales = new Set()
+    const { scale } = CanvasRenderingContext2D.prototype
+    CanvasRenderingContext2D.prototype.scale = function (x, y) { window.scales.add(x); return scale.call(this, x, y) }
+  })
   await page.waitForTimeout(1500) // the layout is still settling
-  expect(await edgesEmpty(page)).toBe(false)
+  expect(await page.evaluate(() => [...window.scales])).toEqual([(await camera(page)).k])
+})
+
+test('a project chosen while the layout settles ends up fitting the window', async ({ page }) => {
+  await page.goto('/demo/#/graph')
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('group', { name: 'Filters' }).getByLabel('Project').selectOption('homelab')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await page.waitForTimeout(6000) // the layout settles
+  expect(await edgesEmpty(page)).toBe(true)
+  // The box, about 500px wide or more, covers the middle of the canvas.
+  expect(await page.getByLabel('Memory graph').evaluate(c =>
+    c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3])).toBeGreaterThan(0)
+  expect(await camera(page)).toBe(null)
 })
 
 test('the graph stays fitted while the arrow keys reach an outer memory', async ({ page }) => {

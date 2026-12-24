@@ -110,6 +110,8 @@ export const useMemoriesStore = defineStore('memories', () => {
   )
   const filtered = computed(() => inAnyProject.value.filter(m => inProject(m.tags, projectFilter.value)))
   const matchIds = computed(() => new Set(filtered.value.map(m => m.id)))
+  // What the graph draws at full strength: it hides the other projects itself, except what the open memory connects to.
+  const matchIdsAnywhere = computed(() => new Set(inAnyProject.value.map(m => m.id)))
   const looking = computed(() => !!searchQuery.value.trim() || tagFilters.value.length > 0)
   const filtering = computed(() => looking.value || layerFilter.value !== 'all' || projectFilter.value !== null)
   // Matches the project filter hides, once the user looks for something.
@@ -458,7 +460,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   return {
     all, selected, draft, conflict, loading, saving, dirty,
     searchQuery, layerFilter, projectFilter, tagFilters, tagMatch,
-    filtered, matchIds, filtering, searchError, elsewhere, projects, passesFilters, clearFilters,
+    filtered, matchIds, matchIdsAnywhere, filtering, searchError, elsewhere, projects, passesFilters, clearFilters,
     trail, previous, goBack, reveal,
     creatingNew, canSaveNew, hasNewDraft,
     isDraft, resetDraft, resolveConflictLoadLatest, resolveConflictKeepMine,
