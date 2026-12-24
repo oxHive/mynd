@@ -179,13 +179,16 @@ fn systemd_unit_path(unit_name: &str) -> PathBuf {
 
 /// Quotes `s` as one word of a unit file setting. `$` stays single: systemd
 /// expands no variables in the binary path or in `Environment=`, and `$$`
-/// there would not turn back into `$`.
+/// there would not turn back into `$`. systemd ends a line at `\n` and at
+/// `\r`, and drops a setting whose quote is still open there.
 #[cfg(target_os = "linux")]
 fn systemd_quote(s: &str) -> String {
     let escaped = s
         .replace('\\', r"\\")
         .replace('"', "\\\"")
-        .replace('%', "%%");
+        .replace('%', "%%")
+        .replace('\n', r"\n")
+        .replace('\r', r"\r");
     format!("\"{escaped}\"")
 }
 
@@ -249,12 +252,28 @@ fn systemd_unit_exe(unit: &str) -> Option<PathBuf> {
     Some(PathBuf::from(&exec[..end]))
 }
 
-/// systemd refuses these characters in the binary path even when escaped
-/// ("Executable path contains special characters").
+/// The major version in `systemctl --version` ("systemd 262 (262.2-1.fc45)").
 #[cfg(target_os = "linux")]
-fn check_systemd_exe(exe: &Path) -> Result<()> {
+fn systemd_version() -> Option<u32> {
+    command_stdout(Command::new("systemctl").arg("--version"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+/// systemd refuses these characters in the binary path even when escaped
+/// ("Executable path contains special characters"). Versions before 261 do run
+/// a path with `*`, `?` or `[`; an unknown `version` counts as a newer one.
+#[cfg(target_os = "linux")]
+fn check_systemd_exe(exe: &Path, version: Option<u32>) -> Result<()> {
     let path = exe.display().to_string();
-    if path.contains(|c: char| "\"'\\*?[".contains(c) || c.is_ascii_control()) {
+    let refused = if version.is_some_and(|v| v < 261) {
+        "\"'\\"
+    } else {
+        "\"'\\*?["
+    };
+    if path.contains(|c: char| refused.contains(c) || c.is_ascii_control()) {
         bail!(
             "systemd can't run a binary whose path contains a quote, a backslash, *, ?, [ or a control character: {path}\n\
              Move mynd to another directory, then run `mynd service install` again."
@@ -270,7 +289,7 @@ fn service_install_unit_linux(
     exec_args: &[&str],
 ) -> Result<String> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
-    check_systemd_exe(&exe)?;
+    check_systemd_exe(&exe, systemd_version())?;
     let unit = systemd_unit_content(description, &exe, exec_args);
 
     let unit_path = systemd_unit_path(unit_name);
@@ -592,7 +611,12 @@ mod matrix_service_tests {
     #[test]
     fn systemd_unit_content_quotes_the_path_and_env() {
         let mut env = crate::test_env_lock::lock_env();
-        env.set("PATH", r#"/home/John Smith/bin:/100%h:/a"b:/c\d"#);
+        // Keep the real entries: other tests look up programs without the lock.
+        let real = std::env::var("PATH").unwrap();
+        env.set(
+            "PATH",
+            format!(r#"/home/John Smith/bin:/100%h:/a"b:/c\d:{real}"#),
+        );
         let content =
             systemd_unit_content("d", Path::new("/home/John Smith/100%h/$x/mynd"), &["up"]);
         assert!(
@@ -600,7 +624,7 @@ mod matrix_service_tests {
             "{content}"
         );
         assert!(
-            content.contains(r#"Environment="PATH=/home/John Smith/bin:/100%%h:/a\"b:/c\\d""#),
+            content.contains(r#"Environment="PATH=/home/John Smith/bin:/100%%h:/a\"b:/c\\d:"#),
             "{content}"
         );
     }
@@ -616,13 +640,29 @@ mod matrix_service_tests {
             "/a?b/mynd",
             "/[a]/mynd",
         ] {
-            let err = check_systemd_exe(Path::new(bad)).unwrap_err().to_string();
+            let err = check_systemd_exe(Path::new(bad), Some(261))
+                .unwrap_err()
+                .to_string();
             assert!(err.contains(bad), "{err}");
             assert!(err.contains("mynd service install"), "{err}");
         }
         for ok in ["/usr/local/bin/mynd", "/home/John Smith/100%/$x/mynd"] {
-            check_systemd_exe(Path::new(ok)).unwrap();
+            check_systemd_exe(Path::new(ok), Some(261)).unwrap();
         }
+    }
+
+    #[test]
+    fn check_systemd_exe_allows_globs_before_systemd_261() {
+        for path in ["/a*b/mynd", "/a?b/mynd", "/[a]/mynd"] {
+            check_systemd_exe(Path::new(path), Some(260)).unwrap();
+            check_systemd_exe(Path::new(path), None).unwrap_err();
+        }
+        check_systemd_exe(Path::new("/a'b/mynd"), Some(260)).unwrap_err();
+    }
+
+    #[test]
+    fn systemd_quote_keeps_line_breaks_inside_the_quotes() {
+        assert_eq!(systemd_quote("PATH=/a:\n/b\r"), r#""PATH=/a:\n/b\r""#);
     }
 
     /// A throwaway unit in the runtime dir, away from the user's own units.
