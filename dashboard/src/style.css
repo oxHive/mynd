@@ -418,6 +418,36 @@ body {
     cursor: not-allowed;
   }
 
+  /* Icon-only buttons (OxHive IconBtn) */
+  .hm-iconbtn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    color: var(--fg-muted);
+    transition: background .15s, color .15s;
+  }
+
+  .hm-iconbtn .material-symbols-outlined { font-size: 19px; }
+
+  .hm-iconbtn:hover:not(:disabled) {
+    background: var(--chip);
+    color: var(--fg);
+  }
+
+  .hm-iconbtn-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .hm-iconbtn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
   /* Section labels (OxHive microLabel) */
   .hm-label {
     font-size: var(--fs-micro);

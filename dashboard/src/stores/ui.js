@@ -1,9 +1,17 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { getStatus } from '../api/memories.js'
+import { readStored } from '../lib/localStore.js'
+
+const DETAILS_WIDTH_KEY = 'mynd.details.width'
 
 export const useUiStore = defineStore('ui', () => {
-  const activeView = ref('graph')
+  const activeView = ref('memories')
+  const memoriesView = ref('graph') // 'graph' | 'list' | 'tree': the left side of Memories
+  const detailsWide = ref(readStored(DETAILS_WIDTH_KEY) !== 'narrow')
+  watch(detailsWide, wide => {
+    try { localStorage.setItem(DETAILS_WIDTH_KEY, wide ? 'half' : 'narrow') } catch { /* not remembered */ }
+  })
   const serverStatus = ref('checking') // 'checking'|'running'|'unreachable'|'syncing'|'sync_failed'
   const serverInfo = ref(null)
   const syncInfo = ref(null)
@@ -63,7 +71,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    activeView, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
+    activeView, memoriesView, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
     registerNavigationGuard, clearNavigationGuard, requestActiveView,
     showToast, copyToClipboard, pollServerStatus,
   }

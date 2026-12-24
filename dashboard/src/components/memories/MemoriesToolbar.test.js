@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import MemoriesToolbar from './MemoriesToolbar.vue'
+import { useAuditStore } from '../../stores/audit.js'
+import { useMemoriesStore } from '../../stores/memories.js'
+import { useUiStore } from '../../stores/ui.js'
+
+let w, memories, ui
+const button = text => w.findAll('button').find(b => b.text().includes(text))
+const search = () => w.find('input[aria-label="Search memories"]')
+const status = () => w.find('[role="status"]').text()
+
+beforeEach(() => {
+  localStorage.clear()
+  setActivePinia(createPinia())
+  memories = useMemoriesStore()
+  ui = useUiStore()
+  memories.all = [
+    { id: 'm1', title: 'One', content: 'mentions rust', tags: ['project:a'], layer: 'workspace' },
+    { id: 'm2', title: 'Rust notes', content: '', tags: ['project:a', 'x'], layer: 'personal' },
+    { id: 'm3', title: 'Three', content: 'rust again', tags: ['project:b', 'x'], layer: 'workspace' },
+  ]
+  w = mount(MemoriesToolbar, { attachTo: document.body, global: { stubs: { FilterMenu: true } } })
+})
+afterEach(() => w.unmount())
+
+it('switches view with pressed buttons', async () => {
+  const pressed = () => w.findAll('[role="group"][aria-label="Show memories as"] button').map(b => b.attributes('aria-pressed'))
+  expect(pressed()).toEqual(['true', 'false', 'false'])
+  await button('List').trigger('click')
+  expect(ui.memoriesView).toBe('list')
+  expect(pressed()).toEqual(['false', 'true', 'false'])
+})
+
+it('shows "3 memories", then "1 of 3" in a status while filtering', async () => {
+  expect(status()).toBe('3 memories')
+  memories.layerFilter = 'personal'
+  await w.vm.$nextTick()
+  expect(status()).toBe('1 of 3')
+})
+
+it('offers "2 more in other projects", which clears the project filter', async () => {
+  memories.projectFilter = 'b'
+  await search().setValue('rust')
+  await button('2 more in other projects').trigger('click')
+  expect(memories.projectFilter).toBe(null)
+  expect(memories.searchQuery).toBe('rust')
+  expect(button('in other projects')).toBeUndefined()
+  expect(document.activeElement).toBe(search().element) // the button is gone
+})
+
+it('shows the search error', async () => {
+  await search().setValue('tag:x &')
+  expect(status()).toBe('Unfinished tag expression')
+  await search().setValue('tag:x')
+  expect(status()).toBe('2 of 3')
+})
+
+it('Enter opens the best match: a title match before a content match', async () => {
+  await search().trigger('keyup.enter')
+  expect(memories.selected).toBe(null) // nothing searched for
+  await search().setValue('rust')
+  await search().trigger('keyup.enter')
+  expect(memories.selected.id).toBe('m2')
+  await search().setValue('again')
+  await search().trigger('keyup.enter')
+  expect(memories.selected.id).toBe('m3')
+})
+
+it('Enter skips matches the layer or tag filter hides', async () => {
+  memories.layerFilter = 'workspace'
+  await search().setValue('rust')
+  await search().trigger('keyup.enter')
+  expect(memories.selected.id).toBe('m1')
+  memories.tagFilters = ['x']
+  await search().trigger('keyup.enter')
+  expect(memories.selected.id).toBe('m3')
+})
+
+it('marks New with DRAFT when one is waiting', async () => {
+  expect(button('New').text()).not.toContain('DRAFT')
+  await button('New').trigger('click')
+  expect(memories.creatingNew).toBe(true)
+  memories.draft.title = 'half a thought'
+  memories.select(null)
+  await w.vm.$nextTick()
+  expect(button('New').text()).toContain('DRAFT')
+})
+
+it('opens the audit panel', async () => {
+  await button('audit').trigger('click')
+  expect(useAuditStore().panelOpen).toBe(true)
+})
+
+it('/ focuses search, but only on this screen and outside fields and dialogs', async () => {
+  const press = () => {
+    document.activeElement.blur()
+    const e = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(e)
+    return e.defaultPrevented && document.activeElement === search().element
+  }
+  expect(press()).toBe(true)
+  ui.activeView = 'settings'
+  expect(press()).toBe(false)
+  ui.activeView = 'memories'
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  expect(press()).toBe(false)
+  dialog.remove()
+})

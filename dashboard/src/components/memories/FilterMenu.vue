@@ -131,8 +131,8 @@ function close() {
   toggleBtn.value.focus()
 }
 
-// Escape closes the open menu and stops there (GraphView closes its detail
-// panel on an Escape that reaches it); once closed, Escape bubbles as usual.
+// Escape closes the open menu and stops there (MemoriesView closes the
+// details on an Escape that reaches it); once closed, Escape bubbles as usual.
 function onEscape(e) {
   if (!open.value) return
   e.stopPropagation()

@@ -16,11 +16,7 @@ const typeColors = {
 }
 
 function navToMemory() {
-  const mem = memories.all.find(m => m.id === props.item.memory_id)
-  if (mem) {
-    memories.select(mem)
-    ui.requestActiveView('memories')
-  }
+  if (memories.reveal(props.item.memory_id)) ui.requestActiveView('memories')
 }
 </script>
 

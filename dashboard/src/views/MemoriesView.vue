@@ -1,15 +1,193 @@
 <script setup>
-import MemoryList from '../components/memories/MemoryList.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAuditStore } from '../stores/audit.js'
+import { useGraphStore } from '../stores/graph.js'
+import { useMemoriesStore } from '../stores/memories.js'
+import { useUiStore } from '../stores/ui.js'
+import GraphCanvas from '../components/graph/GraphCanvas.vue'
+import Legend from '../components/graph/Legend.vue'
+import MiniCard from '../components/graph/MiniCard.vue'
+import MemoriesToolbar from '../components/memories/MemoriesToolbar.vue'
 import MemoryDetail from '../components/memories/MemoryDetail.vue'
+import MemoryList from '../components/memories/MemoryList.vue'
+import MemoryTree from '../components/memories/MemoryTree.vue'
+import EmptyState from '../components/shared/EmptyState.vue'
 import PendingBar from '../components/shared/PendingBar.vue'
+import Tooltip from '../components/shared/Tooltip.vue'
+
+const audit = useAuditStore()
+const graph = useGraphStore()
+const memories = useMemoriesStore()
+const ui = useUiStore()
+
+const root = ref(null)
+const toolbar = ref(null)
+const left = ref(null)
+const detail = ref(null)
+const canvasWrap = ref(null)
+const canvasRef = ref(null)
+
+// At this width the details cover the left side (MemoryDetail.vue has the same query).
+const narrowWindow = window.matchMedia?.('(max-width: 960px)')
+const narrow = ref(!!narrowWindow?.matches)
+const onNarrowChange = e => { narrow.value = e.matches }
+
+const detailsShown = computed(() => (!!memories.selected || memories.creatingNew) && !audit.panelOpen)
+const covered = computed(() => narrow.value && detailsShown.value)
+
+// Keeps focus on something the user can see. Runs before the page updates, to know where focus was.
+watch([detailsShown, () => memories.selected?.id, covered], async ([shown], [, id]) => {
+  const at = document.activeElement
+  const fromDetails = detail.value.$el.contains(at)
+  const fromLeft = left.value.contains(at)
+  await nextTick()
+  if (shown) {
+    // Its side was just covered, or the link that was followed is gone.
+    if (fromLeft ? covered.value : fromDetails && document.activeElement === document.body) detail.value.$el.focus()
+  } else if (fromDetails) focusLeft(id)
+})
+
+function focusLeft(id) {
+  if (ui.memoriesView === 'graph') {
+    if (canvasRef.value && memories.all.some(m => m.id === id && memories.passesFilters(m))) return canvasRef.value.focus(id)
+  } else {
+    const el = left.value.querySelector(`[data-memory-id="${id}"]`)
+    el?.focus()
+    if (el && document.activeElement === el) return
+  }
+  toolbar.value.focusView()
+}
+
+// On document: before GraphCanvas's window handler, which leaves pan mode, and also when
+// nothing has focus. Modals and the audit panel are outside this view and close themselves.
+function onEscape(e) {
+  if (e.key !== 'Escape' || ui.activeView !== 'memories' || !detailsShown.value) return
+  const t = e.target
+  if (t !== document.body && !root.value.contains(t)) return
+  if (document.querySelector('[role="dialog"]')) return
+  // Fields keep Escape for themselves.
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return
+  // One thing per Escape: this one leaves pan mode.
+  if (ui.memoriesView === 'graph' && !covered.value && canvasRef.value?.panMode) return
+  memories.select(null)
+}
+
+onMounted(() => {
+  narrowWindow?.addEventListener('change', onNarrowChange)
+  document.addEventListener('keydown', onEscape)
+})
+onBeforeUnmount(() => {
+  narrowWindow?.removeEventListener('change', onNarrowChange)
+  document.removeEventListener('keydown', onEscape)
+})
+
+const hoveredNode = ref(null)
+const hoveredEdge = ref(null)
+const mouseX = ref(0)       // viewport-space, for the fixed-position Tooltip
+const mouseY = ref(0)
+const wrapX = ref(0)        // canvas-wrap-relative, for the absolute-positioned MiniCard
+const wrapY = ref(0)
+const wrapBounds = ref({ w: 0, h: 0 })
+
+function onCanvasMouseMove(e) {
+  mouseX.value = e.clientX
+  mouseY.value = e.clientY
+  const rect = canvasWrap.value?.getBoundingClientRect()
+  if (rect) {
+    wrapX.value = e.clientX - rect.left
+    wrapY.value = e.clientY - rect.top
+    wrapBounds.value = { w: rect.width, h: rect.height }
+  }
+}
+
+// Hover from the mouse, or from the keyboard cursor, which passes the node's
+// canvas position (`at`) since there's no mouse position to place the card by.
+function onNodeHover(node, at) {
+  hoveredNode.value = node
+  if (at) {
+    wrapX.value = at.x
+    wrapY.value = at.y
+    wrapBounds.value = { w: canvasWrap.value.offsetWidth, h: canvasWrap.value.offsetHeight }
+  }
+}
+
+const hoveredMemory = computed(() =>
+  hoveredNode.value ? memories.all.find(m => m.id === hoveredNode.value.id) : null
+)
+const hoveredConnectionCount = computed(() =>
+  hoveredNode.value ? graph.edgesFor(hoveredNode.value.id).length : 0
+)
+const tooltipText = computed(() => {
+  if (hoveredEdge.value) return hoveredEdge.value.relationship || 'pending link'
+  return ''
+})
+
+const treeProject = ref('')
+watch(() => memories.projects, ps => {
+  if (!ps.includes(treeProject.value)) treeProject.value = ps[0] || ''
+}, { immediate: true })
+const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'workspace'))
 </script>
 
 <template>
-  <div class="flex flex-col flex-1 overflow-hidden">
+  <div ref="root" class="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <MemoriesToolbar ref="toolbar" />
     <PendingBar />
-    <div class="flex flex-1 overflow-hidden">
-      <MemoryList />
-      <MemoryDetail />
+
+    <div class="relative flex min-h-0 flex-1">
+      <div ref="left" data-testid="left" class="flex min-w-0 flex-1 flex-col" :inert="covered">
+        <!-- Stays mounted, so the graph keeps its layout and camera while List or Tree shows. -->
+        <div v-show="ui.memoriesView === 'graph'" ref="canvasWrap" class="relative min-h-0 flex-1 overflow-hidden" @mousemove="onCanvasMouseMove">
+          <EmptyState
+            v-if="!memories.all.length"
+            message="No connections to display."
+            hint="Store some memories first; edges appear as they share tags or get linked."
+          />
+          <template v-else>
+            <GraphCanvas ref="canvasRef" @node-hover="onNodeHover" @edge-hover="hoveredEdge = $event" />
+            <div class="absolute bottom-3.5 right-3.5 z-[6] flex items-center gap-0.5 rounded-lg border border-line bg-card p-0.5">
+              <button type="button" class="hm-iconbtn" title="Zoom out" aria-label="Zoom out" @click="graph.zoom = Math.max(1, graph.zoom - 1)">
+                <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+              </button>
+              <span class="min-w-[22px] text-center text-micro tabular-nums text-fg-muted">L{{ graph.zoom }}</span>
+              <button type="button" class="hm-iconbtn" title="Reset zoom" aria-label="Reset zoom" @click="graph.zoom = 2">
+                <span class="material-symbols-outlined" aria-hidden="true">fit_screen</span>
+              </button>
+              <button type="button" class="hm-iconbtn" title="Zoom in" aria-label="Zoom in" @click="graph.zoom = Math.min(3, graph.zoom + 1)">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+              </button>
+              <button type="button" class="hm-iconbtn" title="Re-layout graph" aria-label="Re-layout graph" @click="graph.requestRelayout()">
+                <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+              </button>
+            </div>
+          </template>
+
+          <MiniCard
+            v-if="hoveredNode && hoveredMemory"
+            :node="hoveredMemory"
+            :x="wrapX"
+            :y="wrapY"
+            :connection-count="hoveredConnectionCount"
+            :bounds="wrapBounds"
+          />
+        </div>
+        <Legend v-if="ui.memoriesView === 'graph'" />
+
+        <div v-else class="min-h-0 flex-1 overflow-y-auto">
+          <MemoryList v-if="ui.memoriesView === 'list'" />
+          <div v-else-if="treeProject" class="max-w-[640px] p-4">
+            <select v-model="treeProject" aria-label="Project" class="hm-input" style="width:auto">
+              <option v-for="p in memories.projects" :key="p" :value="p">{{ p }}</option>
+            </select>
+            <MemoryTree :project="treeProject" :layer="treeLayer" />
+          </div>
+          <p v-else class="p-6 text-center text-caption text-fg-muted">No memory has a project tag yet.</p>
+        </div>
+      </div>
+
+      <MemoryDetail v-show="detailsShown" ref="detail" @close="memories.select(null)" />
     </div>
+
+    <Tooltip :visible="!hoveredNode && !!hoveredEdge" :text="tooltipText" :x="mouseX" :y="mouseY" />
   </div>
 </template>

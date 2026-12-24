@@ -36,5 +36,6 @@ describe('MemoryTree', () => {
 
     await wrapper.findAll('button').find(b => b.text().startsWith('leaf')).trigger('click')
     expect(select).toHaveBeenCalledWith(memories.all[0])
+    expect(wrapper.findAll('button[data-memory-id]').map(b => b.attributes('data-memory-id'))).toEqual(['r', 'l', 'o'])
   })
 })

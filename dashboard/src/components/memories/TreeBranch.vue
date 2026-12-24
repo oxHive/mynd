@@ -11,7 +11,7 @@ const emit = defineEmits(['open'])
 <template>
   <details v-if="props.children.has(props.node.id)" open>
     <summary class="flex flex-col gap-0.5 cursor-pointer py-1">
-      <button class="text-left" :style="props.selectedId === props.node.id ? 'color:var(--hm-accent)' : 'color:var(--hm-text-primary)'"
+      <button class="text-left" :data-memory-id="props.node.id" :style="props.selectedId === props.node.id ? 'color:var(--hm-accent)' : 'color:var(--hm-text-primary)'"
         @click.prevent="emit('open', props.node.id)">
         {{ props.node.title }}
         <span v-if="props.node.role" class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">{{ props.node.role }}</span>
@@ -27,7 +27,7 @@ const emit = defineEmits(['open'])
     </div>
   </details>
   <div v-else class="flex flex-col gap-0.5 py-1 pl-3">
-    <button class="text-left" :style="props.selectedId === props.node.id ? 'color:var(--hm-accent)' : 'color:var(--hm-text-primary)'"
+    <button class="text-left" :data-memory-id="props.node.id" :style="props.selectedId === props.node.id ? 'color:var(--hm-accent)' : 'color:var(--hm-text-primary)'"
       @click="emit('open', props.node.id)">
       {{ props.node.title }}
     </button>

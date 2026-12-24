@@ -137,6 +137,8 @@ function isEditableTarget(el) {
 function handleKeydown(e) {
   // The canvas already used this key (Space opens the keyboard cursor's node).
   if (e.defaultPrevented) return
+  // Not shown (List, Tree, another view), or covered by the details.
+  if (canvasEl.value.offsetParent === null || canvasEl.value.closest('[inert]')) return
   if (isEditableTarget(document.activeElement)) return
   // Keys pressed in a dialog belong to it (Space scrolls the release notes).
   if (document.activeElement?.closest('[role="dialog"]')) return
@@ -752,13 +754,13 @@ function handleBlur() {
   scheduleDraw()
 }
 
-// Focuses the canvas, optionally with the cursor on `nodeId` (GraphView uses
-// this so closing the detail panel never drops focus).
+// Focuses the canvas, optionally with the cursor on `nodeId` (MemoriesView uses
+// this so closing the details never drops focus).
 function focus(nodeId) {
   requestedId = nodeId || null
   canvasEl.value?.focus()
 }
-// panMode lets GraphView leave an Escape that exits pan mode to handleKeydown.
+// panMode lets MemoriesView leave an Escape that exits pan mode to handleKeydown.
 defineExpose({ focus, panMode })
 
 function handleMouseLeave() {
@@ -862,7 +864,7 @@ onMounted(() => {
       return
     }
     fitAll()
-    // Opening the detail panel narrows the canvas: keep the keyboard cursor in view.
+    // Opening the details narrows the canvas: keep the keyboard cursor in view.
     const id = kbActive.value && validCursor()
     if (id) focusNode(id)
     scheduleDraw()
@@ -1034,6 +1036,8 @@ watch([
   font-size: var(--fs-caption); color: var(--fg-muted); pointer-events: none; box-shadow: var(--shadow-sm);
 }
 .kbhint span { display: inline-flex; align-items: center; gap: 3px; }
+/* Beside open details the pill and the zoom buttons don't fit on one row. */
+@media (max-width: 1080px) { .kbhint { bottom: 62px; } }
 .kbhint kbd {
   font-family: var(--font-mono); font-size: var(--fs-micro); line-height: 1;
   padding: 3px 5px; min-width: 18px; text-align: center;

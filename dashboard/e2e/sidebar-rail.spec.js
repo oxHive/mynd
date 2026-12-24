@@ -32,7 +32,7 @@ test('at 1279px it is a 68px rail and every item keeps its name', async ({ page 
   await page.setViewportSize({ width: 1279, height: 800 })
   await page.goto('/#/memories')
   expect((await box(aside(page))).width).toBe(68)
-  for (const name of ['Memories', 'Graph', 'Analytics', 'Feedback', 'Settings']) {
+  for (const name of ['Memories', 'Analytics', 'Feedback', 'Settings']) {
     await expect(navItem(page, name)).toHaveCount(1)
     await expect(navLabel(page, name)).toHaveCSS('opacity', '0')
     await expect(navLabel(page, name)).not.toHaveCSS('display', 'none')
@@ -42,12 +42,12 @@ test('at 1279px it is a 68px rail and every item keeps its name', async ({ page 
 
 test('a rail label shows 12px right of its item on hover and on keyboard focus', async ({ page }) => {
   await page.goto('/#/memories')
-  await navItem(page, 'Graph').hover()
-  await expect(navLabel(page, 'Graph')).toHaveCSS('opacity', '1')
-  const [i, l] = [await box(navItem(page, 'Graph')), await box(navLabel(page, 'Graph'))]
+  await navItem(page, 'Feedback').hover()
+  await expect(navLabel(page, 'Feedback')).toHaveCSS('opacity', '1')
+  const [i, l] = [await box(navItem(page, 'Feedback')), await box(navLabel(page, 'Feedback'))]
   expect(Math.abs(l.x - (i.x + i.width + 12))).toBeLessThanOrEqual(1)
   await page.mouse.move(600, 400)
-  await expect(navLabel(page, 'Graph')).toHaveCSS('opacity', '0')
+  await expect(navLabel(page, 'Feedback')).toHaveCSS('opacity', '0')
   await tabTo(page, navItem(page, 'Analytics'))
   await expect(navLabel(page, 'Analytics')).toHaveCSS('opacity', '1')
 })

@@ -17,6 +17,7 @@ const test = base.extend({
 
 const signIn = page => page.getByRole('heading', { name: 'Sign in to Mynd' })
 const nav = (page, name) => page.getByRole('navigation').first().getByRole('button', { name })
+const showAs = (page, view) => page.getByRole('group', { name: 'Show memories as' }).getByRole('button', { name: view }).click()
 const demoBar = page => page.getByRole('region', { name: 'About this demo' })
 
 // As in e2e/icons.spec.js: an unknown icon name is drawn as its text, wider than one em.
@@ -38,7 +39,7 @@ test('sign-in to demo, every view has content', async ({ page }) => {
   await expect(page.getByLabel('Memory graph')).toBeVisible()
   await expectIconsDrawn(page)
 
-  await nav(page, 'Memories').click()
+  await showAs(page, 'List')
   await expect(page.getByText('teapot root').first()).toBeVisible()
   await expectIconsDrawn(page)
   await nav(page, 'Analytics').click()
@@ -79,7 +80,8 @@ test('/demo opens the demo', async ({ page }) => {
 
 const openMemory = async (page, title) => {
   await page.goto('/demo/#/memories')
-  await page.getByLabel('Search memories').fill(title)
+  await showAs(page, 'List')
+  await page.getByRole('textbox', { name: 'Search memories' }).fill(title)
   await page.getByText(title, { exact: true }).filter({ visible: true }).first().click()
   await expect(page.locator('#mem-title')).toHaveValue(title)
 }
@@ -90,7 +92,7 @@ test('the demo opens without loading more code', async ({ page }) => {
   await page.route(/\.js$/, r => r.abort()) // offline, or a tab opened before a new deploy
   await page.getByRole('button', { name: 'Try the demo' }).click()
   await expect(demoBar(page)).toBeVisible()
-  await expect(nav(page, 'Graph')).toContainText('4')
+  await expect(nav(page, 'Memories')).toContainText('4')
 })
 
 test('edits last until Reset', async ({ page }) => {
@@ -103,6 +105,7 @@ test('edits last until Reset', async ({ page }) => {
   await page.getByRole('button', { name: 'Reset demo' }).click()
   await expect(page.getByText('Sample data restored')).toBeVisible()
   await expect(demoBar(page)).toBeVisible()
+  await showAs(page, 'List')
   await page.getByLabel('Search memories').fill('Stock is')
   await expect(page.getByText('Stock is reserved at checkout', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Stock is held for an hour', { exact: true })).toHaveCount(0)
@@ -129,7 +132,7 @@ test("an edit left open doesn't come back after a reload", async ({ page }) => {
 
 test('a suggestion and an audit fix update the page', async ({ page }) => {
   await page.goto('/demo/#/graph')
-  const badge = nav(page, 'Graph')
+  const badge = nav(page, 'Memories')
   await expect(badge).toContainText('4') // three connections and one fix
   await page.getByRole('button', { name: 'audit' }).click()
   await page.getByRole('button', { name: 'Approve' }).first().click()
@@ -149,7 +152,7 @@ test('the counts follow Clear all and a new memory', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button').last().click()
   const counts = page.getByRole('complementary').first()
   await expect(counts).toContainText(/Memories\s*0\s*Conflicts\s*0/)
-  for (const name of ['Memories', 'Graph', 'Feedback']) await expect(nav(page, name)).not.toContainText(/\d$/)
+  for (const name of ['Memories', 'Feedback']) await expect(nav(page, name)).not.toContainText(/\d$/)
   await page.getByRole('button', { name: 'New', exact: true }).click()
   await page.locator('#mem-title').fill('First')
   await page.locator('#mem-content').fill('Some text')
@@ -206,7 +209,7 @@ const camera = page => page.evaluate(() => JSON.parse(localStorage.getItem('mynd
 
 for (const [how, open] of [
   ['opened first', async page => page.goto('/demo/#/graph')],
-  ['opened after another view', async page => { await page.goto('/demo/#/memories'); await page.waitForTimeout(6000); await nav(page, 'Graph').click() }],
+  ['opened after another view', async page => { await page.goto('/demo/#/analytics'); await page.waitForTimeout(6000); await nav(page, 'Memories').click() }],
 ]) {
   test(`the graph fits the window, ${how}`, async ({ page }) => {
     await open(page)

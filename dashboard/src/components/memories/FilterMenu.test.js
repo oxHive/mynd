@@ -129,7 +129,7 @@ it('Clear all clears the filters and keeps the search', async () => {
   expect(memories.$state).toMatchObject({ projectFilter: null, tagFilters: [], tagMatch: 'any', searchQuery: 'x' })
 })
 
-// GraphView closes its details on an Escape that reaches it.
+// MemoriesView closes its details on an Escape that reaches it.
 it('Escape closes the menu, focuses the button and stops there; when closed it bubbles', async () => {
   await openMenu()
   await w.find('select').trigger('keydown', { key: 'Escape' })

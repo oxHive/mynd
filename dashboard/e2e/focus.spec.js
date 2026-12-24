@@ -1,6 +1,7 @@
-import { test, expect, createMemory, API_BASE } from './fixtures.js'
+import { test, expect, createMemory, showAs, API_BASE } from './fixtures.js'
 
-const VIEWS = ['analytics', 'memories', 'graph', 'feedback', 'settings']
+// Memories once per left view.
+const VIEWS = [['analytics'], ['memories', 'List'], ['memories', 'Tree'], ['memories', 'Graph'], ['feedback'], ['settings']]
 const RING = ':where(button, a[href], summary, input[type="range"], [tabindex]:not([tabindex="-1"]))'
 
 // Two linked memories, so hub rows and connection rows render.
@@ -52,6 +53,7 @@ test.describe('focus ring (MYND-006)', () => {
   test('memory cards show the ring 1px out', async ({ page, api }) => {
     await createMemory(api, { title: 'Focus ring card' })
     await page.goto('/#/memories')
+    await showAs(page, 'List')
     const card = page.getByRole('button', { name: /Focus ring card/ }).first()
     await tabTo(page, card)
     await expect.poll(() => ring(card)).toMatchObject({ style: 'solid', width: '2px', offset: '1px' })
@@ -66,11 +68,12 @@ test.describe('focus ring (MYND-006)', () => {
 
   test('every Tab stop in every view shows a ring and has a name', async ({ page, api }) => {
     await seed(api)
-    for (const view of VIEWS) {
+    for (const [view, left] of VIEWS) {
       await page.goto('/#/' + view)
       // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
       await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
-      if (view === 'memories') await page.getByRole('button', { name: /Tab walk alpha/ }).first().click()
+      if (left) await showAs(page, left)
+      if (left === 'List') await page.getByRole('button', { name: /Tab walk alpha/ }).first().click()
       // Same document across views, so clear the previous walk's marks. blur() would
       // leave Tab's starting point on the clicked card; focusing <body> moves it to the top.
       await page.evaluate(() => {
@@ -92,13 +95,13 @@ test.describe('focus ring (MYND-006)', () => {
         }, RING)
         if (!s) break
         stops++
-        const at = `${view}: ${s.desc}`
+        const at = `${left ?? view}: ${s.desc}`
         if (stops === 1) expect(s.inSidebar, `${at} is the first stop, so the walk skipped the top of the page`).toBe(true)
         // Fields keep their own glow (theme.contrast.test.js), so only ring elements are checked here.
         if (s.ringEl) expect.soft(s.style !== 'none' && s.width >= 2, `${at} ring`).toBe(true)
         await expect.soft(page.locator(':focus'), `${at} name`).toHaveAccessibleName(/\S/)
       }
-      expect(stops, `${view} Tab stops`).toBeGreaterThan(5)
+      expect(stops, `${left ?? view} Tab stops`).toBeGreaterThan(5)
     }
   })
 

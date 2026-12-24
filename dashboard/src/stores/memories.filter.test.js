@@ -52,6 +52,15 @@ describe('search and filters', () => {
     expect(ids()).toEqual(['ab'])
   })
 
+  it.each([
+    ['tag:a &', 'Unfinished'], ['tag:', 'Unfinished'], ['(tag:a', 'Unfinished'], ['(tag:a | ', 'Unfinished'], ['tag:a & !ta', 'Unfinished'],
+    ['tag:a tag:b', 'Invalid'], ['tag:a)', 'Invalid'], ['(tag:a tag:b', 'Invalid'], ['tag:a & shop', 'Invalid'],
+    ['('.repeat(33), 'Invalid'], ['tag:' + 'a'.repeat(1024), 'Invalid'],
+  ])('says whether %j is unfinished or invalid', (query, kind) => {
+    memories.searchQuery = query
+    expect(memories.searchError).toBe(`${kind} tag expression`)
+  })
+
   it('combines search, layer, project and tags', () => {
     memories.all = [
       mem('yes', ['project:a', 'x', 'y']), mem('tag', ['project:a', 'x']), mem('project', ['x', 'y']),

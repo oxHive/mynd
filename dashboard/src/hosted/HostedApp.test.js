@@ -72,11 +72,13 @@ describe('HostedApp', () => {
     start()
     const ui = useUiStore(), tags = useTagSettingsStore()
     ui.activeView = 'settings'
+    ui.memoriesView = 'list'
     tags.namespaces.mine = { color: '#000000' }
     expect(tags.isDirty).toBe(true)
     await goTo('/')
     expect(tags.isDirty).toBe(false)
-    expect(ui.activeView).toBe('graph')
+    expect(ui.activeView).toBe('memories')
+    expect(ui.memoriesView).toBe('graph')
     expect(onSignIn()).toBe(true)
   })
 

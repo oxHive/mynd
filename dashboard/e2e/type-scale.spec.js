@@ -1,6 +1,7 @@
-import { test, expect, createMemory } from './fixtures.js'
+import { test, expect, createMemory, showAs } from './fixtures.js'
 
-const VIEWS = ['analytics', 'memories', 'graph', 'feedback', 'settings']
+// Memories once per left view.
+const VIEWS = [['analytics'], ['memories', 'Graph'], ['memories', 'List'], ['memories', 'Tree'], ['feedback'], ['settings']]
 
 test.describe('type scale (MYND-009)', () => {
   test.beforeEach(async ({ page }) => {
@@ -24,19 +25,21 @@ test.describe('type scale (MYND-009)', () => {
     // Real content, so lists, cards and tag pills render at their new sizes.
     await createMemory(api, { title: 'Type scale check', tags: ['project:mynd', 'kind:decision'] })
     await page.goto('/#/memories')
+    await showAs(page, 'List')
     // Open it, so the detail pane renders too.
     await page.getByRole('button', { name: /Type scale check/ }).first().click()
-    for (const view of VIEWS) {
+    for (const [view, left] of VIEWS) {
       await page.goto('/#/' + view)
       // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
       await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
+      if (left) await showAs(page, left)
       // `main` clips overflow, so measure each element against the window instead.
       const past = await page.evaluate(() =>
         [...document.querySelectorAll('main *')]
           .map(el => ({ el, r: el.getBoundingClientRect() }))
           .filter(({ el, r }) => r.width > 0 && r.right > window.innerWidth + 1 && !el.closest('canvas'))
           .map(({ el, r }) => `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 3).join('.')} right=${Math.round(r.right)}`))
-      expect(past, `${view} at 1024px`).toEqual([])
+      expect(past, `${view} ${left ?? ''} at 1024px`).toEqual([])
     }
   })
 })

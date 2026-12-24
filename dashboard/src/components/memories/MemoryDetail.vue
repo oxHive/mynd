@@ -3,18 +3,21 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 import { useGraphStore } from '../../stores/graph.js'
+import { useAuditStore } from '../../stores/audit.js'
 import LayerBadge from '../shared/LayerBadge.vue'
 import TagInput from '../shared/TagInput.vue'
-import EmptyState from '../shared/EmptyState.vue'
 import DeleteConfirmModal from './DeleteConfirmModal.vue'
 import MarkdownContent from '../shared/MarkdownContent.vue'
 import ConfirmModal from '../shared/ConfirmModal.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import CopyIdButton from '../shared/CopyIdButton.vue'
 import { fmtDate, slugify } from '../../lib/format.js'
 import { createFeedback } from '../../api/feedback.js'
 import { countTokens } from '../../api/memories.js'
 import { caretCoords } from '../../lib/caret.js'
 
+defineEmits(['close'])
+const audit = useAuditStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
 const graph = useGraphStore()
@@ -25,8 +28,11 @@ const flagOpen = ref(false)
 const contentView = ref('markdown') // 'markdown' | 'raw'
 
 // New memories start in Raw view — there's no saved markdown to preview yet.
-watch(() => memories.creatingNew, (isNew) => {
-  if (isNew) contentView.value = 'raw'
+watch(() => memories.creatingNew, async (isNew) => {
+  if (!isNew) return
+  contentView.value = 'raw'
+  await nextTick()
+  titleEl.value?.focus()
 })
 
 // Downloading only makes sense for a memory that's actually saved on the
@@ -78,6 +84,7 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(tokenDebounceTimer))
 
+const titleEl = ref(null)
 const contentEl = ref(null)
 const mention = ref(null) // { start, query, top, left } | null
 const mentionIndex = ref(0)
@@ -185,6 +192,12 @@ function closeFlag() {
   flagOpen.value = false
   flagBtn.value?.focus()
 }
+// Escape closes the open menu only; once it's closed, Escape closes the details.
+function onFlagEscape(e) {
+  if (!flagOpen.value) return
+  e.stopPropagation()
+  closeFlag()
+}
 
 async function flag(signal) {
   closeFlag()
@@ -194,8 +207,12 @@ async function flag(signal) {
 
 async function handleSave() {
   const wasNew = memories.creatingNew
-  const saved = await memories.save()
-  if (saved) ui.showToast(wasNew ? 'Memory created' : 'Changes saved')
+  try {
+    const saved = await memories.save()
+    if (saved) ui.showToast(wasNew ? 'Memory created' : 'Changes saved')
+  } catch {
+    ui.showToast(wasNew ? 'Could not create the memory' : 'Could not save the changes')
+  }
 }
 
 function handleCancelNew() {
@@ -209,10 +226,6 @@ async function handleDelete() {
   ui.showToast('Memory deleted')
 }
 
-function openInGraph() {
-  ui.requestActiveView('graph')
-}
-
 function handleReset() {
   showResetModal.value = false
   memories.resetDraft()
@@ -222,7 +235,8 @@ function handleReset() {
 function handleKeydown(e) {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault()
-    if (memories.saving) return
+    // Not while an edit is out of sight.
+    if (memories.saving || ui.activeView !== 'memories' || audit.panelOpen) return
     if (memories.creatingNew ? memories.canSaveNew : memories.selected && memories.dirty) handleSave()
   }
 }
@@ -232,46 +246,50 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <!-- min-w-0: a long nowrap title must not push the pane past the window. -->
-  <div class="flex flex-col h-full min-w-0 flex-1" style="background:var(--hm-bg-base)">
-
-    <!-- Empty state -->
-    <EmptyState v-if="!memories.selected && !memories.creatingNew"
-      message="Select a memory to view or edit"
-      hint="Press / to search, Ctrl+S to save changes" />
-
-    <template v-else>
-      <!-- Toolbar -->
-      <div class="flex items-center justify-between px-5 py-2.5"
-        style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <span class="flex min-w-0 items-center gap-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          <span class="truncate">{{ memories.creatingNew ? 'New memory (unsaved)' : memories.selected.id }}</span>
-          <CopyIdButton v-if="!memories.creatingNew" :id="memories.selected.id" />
-        </span>
-        <div v-if="memories.selected" class="flex shrink-0 gap-1">
-          <button v-if="!memories.creatingNew" class="hm-btn hm-btn-ghost hm-btn-sm" title="View in graph" @click="openInGraph">
-            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">graph_3</span> Go to graph
-          </button>
-          <button class="hm-btn hm-btn-ghost hm-btn-sm"
-            :disabled="!canDownload"
-            :title="memories.dirty ? 'Save changes before downloading' : 'Download as Markdown'"
-            @click="downloadMarkdown">
-            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">download</span> Download
-          </button>
-          <div class="relative" @keydown.esc="closeFlag">
-            <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
-              @click="flagOpen = !flagOpen">
-              <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">flag</span>
+  <div role="region" :aria-label="memories.creatingNew ? 'New memory' : 'Memory details'" tabindex="-1"
+    class="details outline-none" :class="{ 'details--half': ui.detailsWide }">
+    <template v-if="memories.selected || memories.creatingNew">
+      <!-- Bar -->
+      <div data-testid="details-bar" class="flex h-[52px] shrink-0 items-center gap-1 border-b border-line px-[18px]">
+        <button type="button" class="details__width hm-iconbtn -ml-2 mr-1"
+          :title="ui.detailsWide ? 'Make details narrower' : 'Back to half and half'"
+          :aria-label="ui.detailsWide ? 'Make details narrower' : 'Back to half and half'"
+          @click="ui.detailsWide = !ui.detailsWide">
+          <span class="material-symbols-outlined" aria-hidden="true">vertical_split</span>
+        </button>
+        <span class="truncate text-caption text-fg-faint">{{ memories.creatingNew ? 'New memory, not saved yet' : memories.selected.id }}</span>
+        <CopyIdButton v-if="memories.selected" :id="memories.selected.id" />
+        <div class="ml-auto flex shrink-0 gap-1">
+          <template v-if="memories.selected">
+            <button type="button" class="hm-iconbtn" aria-label="Download as Markdown"
+              :disabled="!canDownload"
+              :title="memories.dirty ? 'Save changes before downloading' : 'Download as Markdown'"
+              @click="downloadMarkdown">
+              <span class="material-symbols-outlined" aria-hidden="true">download</span>
             </button>
-            <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
-            <div v-if="flagOpen" class="absolute right-0 mt-1 rounded-md py-1"
-              style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); z-index:10">
-              <button v-for="r in ['incorrect','outdated','duplicate','other']" :key="r"
-                class="flag-option block w-full text-left px-3 py-1.5"
-                @click="flag(r)">{{ r }}</button>
+            <div class="relative" @keydown.esc="onFlagEscape">
+              <button ref="flagBtn" type="button" class="hm-iconbtn" title="Flag for review" aria-label="Flag for review"
+                @click="flagOpen = !flagOpen">
+                <span class="material-symbols-outlined" aria-hidden="true">flag</span>
+              </button>
+              <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
+              <div v-if="flagOpen" class="absolute right-0 mt-1 rounded-md py-1"
+                style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); z-index:10; min-width:110px">
+                <button v-for="r in ['incorrect','outdated','duplicate','other']" :key="r"
+                  class="flag-option block w-full text-left px-3 py-1.5"
+                  @click="flag(r)">{{ r }}</button>
+              </div>
             </div>
-          </div>
-          <button class="hm-btn hm-btn-danger hm-btn-sm" aria-label="Delete memory" @click="showDeleteModal = true">Delete</button>
+            <button type="button" class="hm-iconbtn hm-iconbtn-danger" title="Delete memory" aria-label="Delete memory" @click="showDeleteModal = true">
+              <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+            </button>
+          </template>
+          <button type="button" class="hm-iconbtn"
+            :title="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"
+            :aria-label="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"
+            @click="$emit('close')">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
         </div>
       </div>
 
@@ -294,17 +312,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       <!-- Body -->
       <div class="flex-1 overflow-y-auto px-6 py-5">
         <!-- Title -->
-        <label class="hm-label" for="mem-title">TITLE</label>
+        <label class="sr-only" for="mem-title">Title</label>
         <input
           id="mem-title"
-          class="mem-title-input mb-6"
+          ref="titleEl"
+          class="mem-title-input"
           placeholder="Untitled memory"
           :value="memories.draft?.title"
           @input="memories.draft.title = $event.target.value"
         />
+        <div v-if="memories.selected" class="mt-4 flex items-center gap-2 text-caption text-fg-muted">
+          <LayerBadge :layer="memories.selected.layer" />
+          updated {{ fmtDate(memories.selected.updated_at) }}
+        </div>
 
         <!-- Content -->
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="mt-6 mb-1.5 flex items-center justify-between">
           <label class="hm-label" style="margin-bottom:0" for="mem-content">CONTENT</label>
           <div class="flex items-center gap-3">
             <span v-if="maxContentTokens != null" class="font-mono"
@@ -350,8 +373,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </button>
           </div>
         </div>
-        <div v-else id="mem-content" class="mb-6 overflow-y-auto"
-          style="height:40vh; min-height:160px; padding:10px 12px; border-radius:6px; border:0.5px solid var(--hm-border-default); background:var(--hm-mono-bg)">
+        <div v-else id="mem-content" class="mb-6">
           <MarkdownContent :text="memories.draft?.content" @navigate="goToMemory" />
         </div>
 
@@ -401,17 +423,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
       </div>
 
       <!-- Footer -->
-      <div class="flex items-center justify-between px-5"
-        style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
-        <span v-if="memories.selected" class="flex items-center gap-2 font-mono"
-          style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          updated {{ fmtDate(memories.selected.updated_at) }}
-          <LayerBadge :layer="memories.selected.layer" />
-        </span>
-        <span v-else class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          not saved yet
-        </span>
-        <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center border-t border-line bg-panel px-6 py-3">
+        <CopyButton v-if="memories.selected" :command="`/memory-edit ${memories.selected.id}`" label="/memory-edit" />
+        <div class="ml-auto flex items-center gap-2">
           <button v-if="memories.creatingNew" class="hm-btn hm-btn-default hm-btn-sm"
             :disabled="memories.saving"
             @click="handleCancelNew">
@@ -424,7 +438,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           </button>
           <button class="hm-btn hm-btn-primary hm-btn-sm"
             :disabled="(memories.creatingNew ? !memories.canSaveNew : !memories.dirty) || memories.saving || !!memories.conflict"
-            :title="memories.conflict ? 'Resolve the conflict above before saving' : undefined"
+            :title="memories.conflict ? 'Resolve the conflict above before saving' : 'Ctrl+S'"
             @click="handleSave">
             {{ memories.saving ? (memories.creatingNew ? 'Creating…' : 'Saving…') : (memories.creatingNew ? 'Create' : 'Save') }}
           </button>
@@ -452,6 +466,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </template>
 
 <style scoped>
+.details {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  width: clamp(380px, 36vw, 520px);
+  background: var(--bg);
+  border-left: 1px solid var(--line-strong);
+}
+
+.details--half {
+  width: 50%;
+}
+
+/* Covers the graph, list or tree until closed (MemoriesView.vue has the same query). */
+@media (max-width: 960px) {
+  .details {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    width: auto;
+    border-left: 0;
+  }
+
+  .details__width {
+    display: none;
+  }
+}
+
 .mem-title-input {
   display: block;
   width: 100%;

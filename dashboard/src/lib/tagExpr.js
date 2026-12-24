@@ -7,6 +7,9 @@ export function looksLikeTagExpr(q) {
   return t.startsWith('tag:') || t.startsWith('!tag:') || t.startsWith('(')
 }
 
+// An expression that only needs more typing.
+const unfinished = message => Object.assign(new Error(message), { unfinished: true })
+
 // Parses everything up front, so a bad expression throws even with nothing to match.
 export function parseTagExpr(expr) {
   const bytes = new TextEncoder().encode(expr).length
@@ -31,9 +34,11 @@ export function parseTagExpr(expr) {
     }
     if (t === '(') {
       const inner = nested(or)
+      if (pos === tokens.length) throw unfinished('missing ) in tag expression')
       if (tokens[pos++] !== ')') throw new Error('missing ) in tag expression')
       return inner
     }
+    if (pos >= tokens.length && 'tag:'.startsWith(t ?? '')) throw unfinished('expected a tag at the end of the tag expression')
     if (!t?.startsWith('tag:') || t === 'tag:') throw new Error(`expected a tag in tag expression, found "${t ?? ''}"`)
     const tag = t.slice(4).toLowerCase()
     return tags => tags.includes(tag)

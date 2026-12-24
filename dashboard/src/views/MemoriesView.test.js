@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+const api = vi.hoisted(() => ({
+  countTokens: vi.fn(async () => ({ tokens: 1, max_content_tokens: 100 })),
+  patchMemory: vi.fn(),
+  deleteMemory: vi.fn(async () => null),
+  getProjectTree: vi.fn(async () => ({ project: 'a', layer: 'workspace', root_id: null, nodes: [] })),
+}))
+vi.mock('../api/memories.js', () => api)
+
+import MemoriesView from './MemoriesView.vue'
+import { useAuditStore } from '../stores/audit.js'
+import { useMemoriesStore } from '../stores/memories.js'
+import { useUiStore } from '../stores/ui.js'
+
+let w, memories, ui
+const mounted = vi.fn()
+const unmounted = vi.fn()
+const canvasFocus = vi.fn()
+const GraphCanvas = {
+  name: 'GraphCanvas', template: '<canvas tabindex="0" />', mounted, unmounted,
+  data: () => ({ panMode: false }),
+  methods: { focus(id) { canvasFocus(id); this.$el.focus() } },
+}
+
+function start() {
+  setActivePinia(createPinia())
+  memories = useMemoriesStore()
+  ui = useUiStore()
+  memories.all = [
+    { id: 'm2', title: 'Two', content: 'c', tags: ['project:z'], layer: 'personal', updated_at: 1 },
+    { id: 'm1', title: 'One', content: 'c', tags: ['project:a'], layer: 'workspace', updated_at: 1 },
+  ]
+  w = mount(MemoriesView, { attachTo: document.body, global: { stubs: { GraphCanvas, PendingBar: true } } })
+}
+const details = () => w.find('[role="region"]')
+const button = name => w.find(`button[aria-label="${name}"]`)
+const show = view => { ui.memoriesView = view; return flushPromises() }
+const open = async id => { memories.select(memories.all.find(m => m.id === id)); await flushPromises() }
+const escape = async (at = document.activeElement) => {
+  at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flushPromises()
+}
+
+beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); start() })
+afterEach(() => { w.unmount(); vi.unstubAllGlobals() })
+
+it('keeps the canvas mounted in List and Tree', async () => {
+  for (const view of ['list', 'tree']) {
+    await show(view)
+    expect(w.find('canvas').isVisible()).toBe(false)
+  }
+  expect(w.text()).toContain('No root index for a yet') // the first project by name
+  await show('graph')
+  expect(w.find('canvas').isVisible()).toBe(true)
+  expect(mounted).toHaveBeenCalledTimes(1)
+  expect(unmounted).not.toHaveBeenCalled()
+})
+
+it('shows the details only while a memory is open or a new one is written', async () => {
+  expect(details().isVisible()).toBe(false)
+  await open('m1')
+  expect(details().isVisible()).toBe(true)
+  memories.startNew()
+  await flushPromises()
+  expect(details().isVisible()).toBe(true)
+  expect(document.activeElement.id).toBe('mem-title')
+  memories.cancelNew()
+  await flushPromises()
+  expect(details().isVisible()).toBe(false)
+})
+
+it('hides the details while the audit panel is open and keeps the draft', async () => {
+  await open('m1')
+  await w.find('#mem-title').setValue('Edited')
+  useAuditStore().openPanel()
+  await flushPromises()
+  expect(details().isVisible()).toBe(false)
+  await escape(document.body) // must not close what nobody sees
+  useAuditStore().closePanel()
+  await flushPromises()
+  expect(details().isVisible()).toBe(true)
+  expect(w.find('#mem-title').element.value).toBe('Edited')
+})
+
+it('remembers the details width', async () => {
+  expect(ui.detailsWide).toBe(true)
+  await open('m1')
+  await button('Make details narrower').trigger('click')
+  expect(button('Back to half and half').exists()).toBe(true)
+  expect(localStorage.getItem('mynd.details.width')).toBe('narrow')
+  w.unmount()
+  start()
+  expect(ui.detailsWide).toBe(false)
+  await open('m1')
+  await button('Back to half and half').trigger('click')
+  expect(localStorage.getItem('mynd.details.width')).toBe('half')
+})
+
+it('the conflict banner shows in every left view', async () => {
+  await open('m1')
+  memories.draft.title = 'Mine'
+  memories.conflict = { ...memories.selected, title: 'Theirs' }
+  for (const view of ['graph', 'list', 'tree']) {
+    await show(view)
+    expect(details().isVisible()).toBe(true)
+    expect(details().text()).toContain('This memory was updated elsewhere')
+  }
+})
+
+it('closing hands focus to the memory, or to the view button when it is not shown', async () => {
+  const close = async () => { button('Close details').element.focus(); await button('Close details').trigger('click'); await flushPromises() }
+  const viewButton = () => w.find('[aria-label="Show memories as"] [aria-pressed="true"]').element
+  await open('m1')
+  await close()
+  expect(canvasFocus).toHaveBeenCalledWith('m1')
+  expect(document.activeElement.tagName).toBe('CANVAS')
+
+  await show('list')
+  await open('m1')
+  await close()
+  expect(document.activeElement.dataset.memoryId).toBe('m1')
+
+  memories.layerFilter = 'personal'
+  for (const view of ['list', 'graph']) {
+    await show(view)
+    await open('m1')
+    await close()
+    expect(document.activeElement).toBe(viewButton())
+  }
+})
+
+it('deleting the open memory leaves focus on the view button', async () => {
+  await open('m1')
+  button('Delete memory').element.focus()
+  await button('Delete memory').trigger('click')
+  await flushPromises()
+  ;[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Delete').click()
+  await flushPromises()
+  expect(memories.all.map(m => m.id)).toEqual(['m2'])
+  expect(document.activeElement).toBe(w.find('[aria-label="Show memories as"] [aria-pressed="true"]').element)
+})
+
+it('Escape leaves pan mode first, but only where the graph shows', async () => {
+  const canvas = w.findComponent({ name: 'GraphCanvas' })
+  canvas.vm.panMode = true
+  await open('m1')
+  await escape(document.body)
+  expect(memories.selected.id).toBe('m1')
+  await show('list') // pan mode can't be left from here
+  await escape(document.body)
+  expect(memories.selected).toBe(null)
+})
+
+it('Escape in a field, a dialog or another view keeps the details', async () => {
+  await open('m1')
+  await escape(w.find('#mem-title').element)
+  await button('Delete memory').trigger('click')
+  await flushPromises()
+  await escape(document.body)
+  await flushPromises()
+  expect(document.querySelector('[role="dialog"]')).toBe(null)
+  ui.activeView = 'settings'
+  await escape(document.body)
+  expect(memories.selected.id).toBe('m1')
+})
+
+it('in a narrow window the covered side is inert, and focus moves with the details', async () => {
+  w.unmount()
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+  start()
+  await show('list')
+  // jsdom has no inert property, so Vue writes the attribute as text.
+  const inert = () => w.find('[data-testid="left"]').attributes('inert')
+  const card = () => w.find('[data-memory-id="m1"]')
+  expect(inert()).toBe('false')
+  card().element.focus()
+  await card().trigger('click')
+  await flushPromises()
+  expect(inert()).toBe('true')
+  expect(document.activeElement).toBe(details().element)
+  useAuditStore().openPanel()
+  await flushPromises()
+  expect(inert()).toBe('false')
+  expect(document.activeElement).toBe(card().element)
+  useAuditStore().closePanel()
+  await flushPromises()
+  expect(document.activeElement).toBe(details().element)
+  await escape()
+  expect(inert()).toBe('false')
+  expect(document.activeElement).toBe(card().element)
+})

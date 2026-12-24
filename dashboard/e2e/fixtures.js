@@ -33,3 +33,7 @@ export function ratio(a, b) {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
+
+// Shows Memories as 'Graph', 'List' or 'Tree'.
+export const showAs = (page, view) =>
+  page.getByRole('group', { name: 'Show memories as' }).getByRole('button', { name: view }).click()

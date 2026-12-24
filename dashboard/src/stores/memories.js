@@ -82,20 +82,21 @@ export const useMemoriesStore = defineStore('memories', () => {
     Object.prototype.hasOwnProperty.call(stashedDrafts.value, NEW_DRAFT_KEY)
   )
 
-  const matchesSearch = computed(() => {
+  const search = computed(() => {
     const q = searchQuery.value.trim()
     if (!looksLikeTagExpr(q)) {
       const text = q.toLowerCase()
-      return m => [m.title, m.content, ...(m.tags || [])].some(t => t?.toLowerCase().includes(text))
+      return { matches: m => [m.title, m.content, ...(m.tags || [])].some(t => t?.toLowerCase().includes(text)) }
     }
     try {
       const matches = parseTagExpr(q)
-      return m => matches((m.tags || []).map(t => t.toLowerCase()))
-    } catch {
-      return null
+      return { matches: m => matches((m.tags || []).map(t => t.toLowerCase())) }
+    } catch (e) {
+      return { error: `${e.unfinished ? 'Unfinished' : 'Invalid'} tag expression` }
     }
   })
-  const searchError = computed(() => (matchesSearch.value ? '' : 'Unfinished tag expression'))
+  const matchesSearch = computed(() => search.value.matches)
+  const searchError = computed(() => search.value.error ?? '')
 
   // Layer and tags only: what the graph's keyboard cursor may land on.
   function passesFilters(m) {

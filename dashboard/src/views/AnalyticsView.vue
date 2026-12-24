@@ -39,10 +39,7 @@ const growth = computed(() => buildBuckets(memories.value, activeRange.value.d, 
 const pct = (v, of) => (of ? (v / of) * 100 : 0)
 
 function openMemory(id) {
-  const mem = memoriesStore.all.find((m) => m.id === id)
-  if (!mem) return
-  memoriesStore.select(mem)
-  ui.requestActiveView('memories')
+  if (memoriesStore.reveal(id)) ui.requestActiveView('memories')
 }
 </script>
 

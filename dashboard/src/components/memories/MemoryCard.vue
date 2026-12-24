@@ -39,6 +39,7 @@ const displayTags = computed(() => {
     tabindex="0"
     role="button"
     :aria-current="selected || undefined"
+    :data-memory-id="mem.id"
     class="memory-card"
     :class="{
       'memory-card--selected-personal': selected && mem.layer === 'personal',

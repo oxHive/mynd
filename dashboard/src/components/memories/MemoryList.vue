@@ -1,106 +1,28 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import MemoryCard from './MemoryCard.vue'
-import FilterMenu from './FilterMenu.vue'
-import FilterChip from '../shared/FilterChip.vue'
 import SkeletonCard from '../shared/SkeletonCard.vue'
-import MemoryTree from './MemoryTree.vue'
 
 const memories = useMemoriesStore()
-const searchEl = ref(null)
-
-function handleSlash(e) {
-  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
-  const tag = document.activeElement?.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return
-  e.preventDefault()
-  searchEl.value?.focus()
-}
-
-onMounted(() => window.addEventListener('keydown', handleSlash))
-onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
-
-const view = ref('list')
-const treeProject = ref('')
-watch(() => memories.projects, ps => {
-  if (!ps.includes(treeProject.value)) treeProject.value = ps[0] || ''
-}, { immediate: true })
-const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'workspace'))
 </script>
 
 <template>
-  <div class="flex flex-col h-full shrink-0"
-    style="width:clamp(240px, 26vw, 320px); border-right:0.5px solid var(--hm-border-subtle)">
-
-    <!-- Header -->
-    <div class="px-4 pt-4 pb-3" style="border-bottom:0.5px solid var(--hm-border-subtle)">
-      <div class="flex items-center gap-2 mb-3">
-        <div class="relative flex-1">
-          <span class="material-symbols-outlined text-[15px]! absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true"
-            style="color:var(--hm-text-tertiary)">search</span>
-          <input
-            ref="searchEl"
-            class="hm-input pl-7"
-            placeholder="Search…  ( / )"
-            aria-label="Search memories"
-            :value="memories.searchQuery"
-            @input="memories.searchQuery = $event.target.value"
-          />
-        </div>
-        <button class="hm-btn hm-btn-primary hm-btn-sm shrink-0 gap-1" title="New memory"
-          @click="memories.startNew()">
-          <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">add</span>
-          New
-          <span v-if="memories.hasNewDraft" class="font-mono rounded-sm px-1"
-            style="font-size:var(--fs-micro); background:var(--hm-warning-bg); color:var(--hm-warning)">DRAFT</span>
-        </button>
+  <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2.5 p-4">
+    <template v-if="memories.loading">
+      <SkeletonCard v-for="i in 5" :key="i" />
+    </template>
+    <template v-else>
+      <MemoryCard
+        v-for="mem in memories.filtered"
+        :key="mem.id"
+        :mem="mem"
+        :selected="memories.selected?.id === mem.id"
+        @select="memories.select($event)"
+      />
+      <div v-if="!memories.filtered.length" class="col-span-full p-6 text-center"
+        style="font-size:var(--fs-caption); color:var(--hm-text-secondary)">
+        No memories match your filter.
       </div>
-      <FilterMenu />
-      <div class="flex items-center gap-1.5 mt-2">
-        <FilterChip label="list" value="list" :active="view === 'list'" @select="view = $event" />
-        <FilterChip label="tree" value="tree" :active="view === 'tree'" @select="view = $event" />
-        <select v-if="view === 'tree' && memories.projects.length" v-model="treeProject" aria-label="Project" class="hm-input"
-          style="height:24px; font-size:var(--fs-micro); width:auto">
-          <option v-for="p in memories.projects" :key="p" :value="p">{{ p }}</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- List -->
-    <div v-if="view === 'tree'" class="flex-1 overflow-y-auto">
-      <MemoryTree v-if="treeProject" :project="treeProject" :layer="treeLayer" />
-      <div v-else class="p-6 text-center" style="font-size:var(--fs-caption); color:var(--hm-text-secondary)">
-        No memory has a project tag yet.
-      </div>
-    </div>
-    <div v-else class="flex-1 overflow-y-auto flex flex-col gap-2 p-2">
-      <template v-if="memories.loading">
-        <SkeletonCard v-for="i in 5" :key="i" />
-      </template>
-      <template v-else>
-        <MemoryCard
-          v-for="mem in memories.filtered"
-          :key="mem.id"
-          :mem="mem"
-          :selected="memories.selected?.id === mem.id"
-          @select="memories.select($event)"
-        />
-        <div v-if="!memories.filtered.length" class="p-6 text-center"
-          style="font-size:var(--fs-caption); color:var(--hm-text-secondary)">
-          No memories match your filter.
-        </div>
-      </template>
-    </div>
-
-    <!-- Footer -->
-    <div class="px-4 flex items-center" style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
-      <span class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-        <template v-if="memories.filtering">
-          {{ memories.filtered.length }} of {{ memories.all.length }} memories
-        </template>
-        <template v-else>{{ memories.all.length }} memories</template>
-      </span>
-    </div>
+    </template>
   </div>
 </template>
