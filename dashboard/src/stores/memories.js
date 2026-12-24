@@ -14,6 +14,14 @@ function isNewDraftFilled(d) {
   return !!(d && (d.title?.trim() || d.content?.trim() || (d.tags && d.tags.length)))
 }
 
+const draftOf = (m) => ({ title: m.title, content: m.content, tags: [...(m.tags || [])] })
+
+function differs(a, b) {
+  return a.title !== b.title ||
+    a.content !== b.content ||
+    JSON.stringify(a.tags || []) !== JSON.stringify(b.tags || [])
+}
+
 function loadStashedDrafts() {
   try {
     const raw = readStored(DRAFTS_KEY)
@@ -127,14 +135,9 @@ export const useMemoriesStore = defineStore('memories', () => {
     return list
   })
 
-  const dirty = computed(() => {
-    if (!selected.value || !draft.value) return false
-    return (
-      draft.value.title !== selected.value.title ||
-      draft.value.content !== selected.value.content ||
-      JSON.stringify(draft.value.tags) !== JSON.stringify(selected.value.tags || [])
-    )
-  })
+  const dirty = computed(() =>
+    !!(selected.value && draft.value) && differs(draft.value, selected.value)
+  )
 
   // Whether a memory has unsaved edits — either it's the currently selected
   // one and dirty, or it has a stash from being switched away from earlier.
@@ -177,11 +180,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // content, and clears any stash so switching away/back won't resurrect it.
   function resetDraft() {
     if (!selected.value) return
-    draft.value = {
-      title: selected.value.title,
-      content: selected.value.content,
-      tags: [...(selected.value.tags || [])],
-    }
+    draft.value = draftOf(selected.value)
     delete stashedDrafts.value[selected.value.id]
     persistDrafts()
   }
@@ -233,7 +232,7 @@ export const useMemoriesStore = defineStore('memories', () => {
 
     if (!dirty.value) {
       selected.value = match
-      draft.value = { title: match.title, content: match.content, tags: [...(match.tags || [])] }
+      draft.value = draftOf(match)
       conflict.value = null
       return
     }
@@ -242,13 +241,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     // underneath us (not just an unrelated field/other memory refreshing).
     // Leave `selected`/`draft` untouched so the diff the user is looking at
     // stays coherent until they explicitly resolve it.
-    const changed =
-      match.title !== selected.value.title ||
-      match.content !== selected.value.content ||
-      JSON.stringify(match.tags || []) !== JSON.stringify(selected.value.tags || [])
-    if (changed) {
-      conflict.value = match
-    }
+    if (differs(match, selected.value)) conflict.value = match
   }
 
   // User chose to discard their local draft and adopt the version that
@@ -256,11 +249,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   function resolveConflictLoadLatest() {
     if (!conflict.value) return
     selected.value = conflict.value
-    draft.value = {
-      title: conflict.value.title,
-      content: conflict.value.content,
-      tags: [...(conflict.value.tags || [])],
-    }
+    draft.value = draftOf(conflict.value)
     delete stashedDrafts.value[selected.value.id]
     persistDrafts()
     conflict.value = null
@@ -303,8 +292,7 @@ export const useMemoriesStore = defineStore('memories', () => {
       draft.value = null
       return
     }
-    draft.value = stashedDrafts.value[entry.id]
-      ?? { title: entry.title, content: entry.content, tags: [...(entry.tags || [])] }
+    draft.value = stashedDrafts.value[entry.id] ?? draftOf(entry)
   }
 
   // Opens a draft in the detail panel for composing a new memory — nothing
@@ -328,91 +316,94 @@ export const useMemoriesStore = defineStore('memories', () => {
     persistDrafts()
   }
 
-  async function save() {
-    if (creatingNew.value) {
-      if (!canSaveNew.value) return false
-      saving.value = true
-      try {
-        const id = await create({
-          title: draft.value.title.trim(),
-          content: draft.value.content,
-          tags: draft.value.tags,
-          layer: draft.value.layer,
-        })
-        // create() -> select(created) re-stashes this draft under
-        // NEW_DRAFT_KEY on the way (creatingNew was still true when it
-        // ran) since it can't tell "switching away" from "just saved" —
-        // clear it now that it's actually persisted as a real memory.
-        delete stashedDrafts.value[NEW_DRAFT_KEY]
-        persistDrafts()
-        return !!id
-      } finally {
-        saving.value = false
-      }
+  // The unsaved edit of a memory, open or set aside.
+  function editOf(id) {
+    if (selected.value?.id === id) return dirty.value ? draft.value : null
+    return stashedDrafts.value[id]
+  }
+
+  // Takes in the server's answer to a write, wherever the user is by now. An
+  // edit equal to `base` holds nothing newer and is dropped; any other stays.
+  function applyAnswer(updated, base) {
+    const { id } = updated
+    const idx = all.value.findIndex(m => m.id === id)
+    if (idx !== -1) all.value[idx] = updated
+
+    const open = selected.value?.id === id
+    const edit = open ? draft.value : stashedDrafts.value[id]
+    const newer = !!edit && differs(edit, base)
+    if (!newer) delete stashedDrafts.value[id]
+    if (open && newer && conflict.value) {
+      conflict.value = updated
+    } else if (open) {
+      selected.value = updated
+      if (!newer) draft.value = draftOf(updated)
+      conflict.value = null
     }
-    if (!selected.value || !dirty.value || conflict.value) return false
-    const id = selected.value.id
+    persistDrafts()
+  }
+
+  async function save() {
+    if (creatingNew.value ? !canSaveNew.value : !dirty.value || conflict.value) return false
     saving.value = true
     try {
-      return await inTurn(async () => {
-        // The user may have switched memory or discarded while this waited.
-        if (selected.value?.id !== id || !dirty.value || conflict.value) return false
-        const updated = await api.patchMemory(id, {
-          title: draft.value.title,
-          content: draft.value.content,
-          tags: draft.value.tags,
-        })
-        const idx = all.value.findIndex(m => m.id === selected.value.id)
-        if (idx !== -1) all.value[idx] = updated
-        selected.value = updated
-        draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
-        delete stashedDrafts.value[updated.id]
-        persistDrafts()
-        conflict.value = null
-        return true
-      })
+      return creatingNew.value ? await saveNew() : await saveEdit(selected.value.id)
     } finally {
       saving.value = false
     }
   }
 
+  function saveEdit(id) {
+    return inTurn(async () => {
+      // Read only now: the user may have switched or discarded while this waited.
+      const edit = editOf(id)
+      if (!edit || (selected.value?.id === id && conflict.value)) return false
+      const sent = draftOf(edit)
+      applyAnswer(await api.patchMemory(id, sent), sent)
+      return true
+    })
+  }
+
+  async function saveNew() {
+    const composing = draft.value
+    const sent = draftOf(composing)
+    const body = { ...sent, title: sent.title.trim(), layer: composing.layer }
+    const { id } = await inTurn(() => api.createMemory(body))
+    await fetchAll()
+    const created = all.value.find(m => m.id === id)
+
+    // Same draft still open: it becomes the edit of the created memory.
+    const open = creatingNew.value && draft.value === composing
+    const aside = stashedDrafts.value[NEW_DRAFT_KEY]
+    if (open || (aside && !differs(aside, sent))) delete stashedDrafts.value[NEW_DRAFT_KEY]
+    if (open && created) {
+      creatingNew.value = false
+      selected.value = created
+    }
+    if (created) applyAnswer(created, sent)
+    persistDrafts()
+    return true
+  }
+
   // Adds an accepted suggestion's link to the memory's saved text and to its
-  // unsaved edit, open or set aside. This is the user's own action, so it
-  // never raises a conflict.
+  // unsaved edit, open or set aside. The link itself never raises a conflict.
   function addLink(id, edge) {
     return inTurn(async () => {
       const source = all.value.find(m => m.id === id)
       if (!source) return
       const content = withMention(source.content, edge)
-      const changed = content !== source.content
-      const updated = changed ? await api.patchMemory(id, { content }) : source
-      if (changed) {
-        const idx = all.value.findIndex(m => m.id === id)
-        if (idx !== -1) all.value[idx] = updated
-      }
+      const updated = content === source.content ? source : await api.patchMemory(id, { content })
 
       // Read only now: the user may have typed, switched or discarded meanwhile.
-      const open = selected.value?.id === id
-      const edited = open ? (dirty.value || conflict.value) && draft.value : stashedDrafts.value[id]
-      if (edited) edited.content = withMention(edited.content, edge)
-      if (open && changed) {
-        if (conflict.value) {
-          conflict.value = updated
-        } else {
-          selected.value = updated
-          if (!edited) draft.value = { title: updated.title, content: updated.content, tags: [...(updated.tags || [])] }
-        }
+      const edit = editOf(id)
+      const base = selected.value?.id === id ? selected.value : source
+      if (edit) {
+        edit.content = withMention(edit.content, edge)
+        // Another title or tags came from elsewhere, not from this link.
+        if (base === selected.value && differs({ ...updated, content: base.content }, base)) conflict.value = updated
       }
-      persistDrafts()
+      applyAnswer(updated, base)
     })
-  }
-
-  async function create({ title, content, tags, layer }) {
-    const res = await api.createMemory({ title, content, tags, layer })
-    await fetchAll()
-    const created = all.value.find(m => m.id === res.id)
-    if (created) select(created)
-    return res.id
   }
 
   async function remove(id) {
@@ -436,7 +427,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     tagExprResults, tagFilter,
     creatingNew, canSaveNew, hasNewDraft,
     isDraft, resetDraft, resolveConflictLoadLatest, resolveConflictKeepMine,
-    fetchAll, refreshSilently, select, startNew, cancelNew, save, create, remove, clearAll,
+    fetchAll, refreshSilently, select, startNew, cancelNew, save, remove, clearAll,
     addLink,
   }
 })

@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-const { listMemories, patchMemory, patchEdge } = vi.hoisted(() => ({
-  listMemories: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
+const { listMemories, createMemory, patchMemory, patchEdge } = vi.hoisted(() => ({
+  listMemories: vi.fn(), createMemory: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
 }))
-vi.mock('../api/memories.js', () => ({ listMemories, patchMemory }))
+vi.mock('../api/memories.js', () => ({ listMemories, createMemory, patchMemory }))
 vi.mock('../api/edges.js', () => ({ patchEdge }))
 
 import { useGraphStore } from './graph.js'
@@ -19,6 +19,12 @@ const edge = (id, target) => ({
 })
 const list = () => ({ memories: Object.values(structuredClone(server)) })
 const patch = (id, body) => structuredClone(Object.assign(server[id], JSON.parse(JSON.stringify(body))))
+
+const create = (body) => {
+  server.m4 = { ...memory('m4', ''), ...JSON.parse(JSON.stringify(body)) }
+  return { id: 'm4' }
+}
+const byId = id => memories.all.find(m => m.id === id)
 
 // The server handles the next call at once, but its answer waits for the returned function.
 function holdResponse(mock, handle) {
@@ -38,6 +44,7 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   server = { m1: memory('m1', 'saved'), m2: memory('m2', 'two'), m3: memory('m3', 'three') }
   listMemories.mockImplementation(async () => list())
+  createMemory.mockImplementation(async body => create(body))
   patchMemory.mockImplementation(async (id, body) => patch(id, body))
   patchEdge.mockResolvedValue({})
   memories = useMemoriesStore()
@@ -221,4 +228,156 @@ it('says so when the connection was accepted but its link could not be added', a
   expect(useUiStore().toast.message).toBe('Connection accepted, but its link could not be added to the text')
   await memories.save() // a failed write does not block the next one
   expect(server.m1.content).toBe('my edit')
+})
+
+it.each([
+  ['title', 'renamed elsewhere'],
+  ['tags', ['added:elsewhere']],
+])('a changed %s that arrives with the accept shows the banner', async (field, value) => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  server.m1[field] = value
+  await graph.resolveEdge('e1', 'active')
+  expect(memories.conflict?.[field]).toEqual(value)
+  expect(memories.selected.content).toBe('saved')
+  expect(memories.draft.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+})
+
+async function startSaving(content) {
+  memories.select(byId('m1'))
+  memories.draft.content = content
+  const release = holdResponse(patchMemory, patch)
+  const saving = memories.save()
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  return async () => {
+    release()
+    expect(await saving).toBe(true)
+  }
+}
+
+it('switching memory while a save runs leaves the other memory alone', async () => {
+  const finish = await startSaving('my edit')
+  memories.select(byId('m2'))
+  memories.draft.content = 'other edit'
+  await finish()
+  expect(memories.all.map(m => [m.id, m.content])).toEqual([['m1', 'my edit'], ['m2', 'two'], ['m3', 'three']])
+  expect(memories.selected.id).toBe('m2')
+  expect(memories.selected.content).toBe('two')
+  expect(memories.draft.content).toBe('other edit')
+  expect(memories.isDraft('m1')).toBe(false)
+})
+
+it('text typed while a save runs and then set aside is kept', async () => {
+  const finish = await startSaving('my edit')
+  memories.draft.content = 'my edit, longer'
+  memories.select(byId('m2'))
+  await finish()
+  expect(memories.selected.id).toBe('m2')
+  memories.select(byId('m1'))
+  expect(memories.selected.content).toBe('my edit')
+  expect(memories.draft.content).toBe('my edit, longer')
+})
+
+it('text typed while a save runs stays as an unsaved edit', async () => {
+  const finish = await startSaving('my edit')
+  memories.draft.content = 'my edit, longer'
+  await finish()
+  expect(memories.selected.content).toBe('my edit')
+  expect(memories.draft.content).toBe('my edit, longer')
+  expect(memories.dirty).toBe(true)
+})
+
+async function startCreating() {
+  memories.startNew()
+  Object.assign(memories.draft, { title: 'new', content: 'first' })
+  const release = holdResponse(createMemory, create)
+  const saving = memories.save()
+  await vi.waitFor(() => expect(createMemory).toHaveBeenCalled())
+  return async () => {
+    release()
+    expect(await saving).toBe(true)
+  }
+}
+
+it('a new memory opens as saved', async () => {
+  await (await startCreating())()
+  expect(memories.selected.id).toBe('m4')
+  expect(memories.creatingNew).toBe(false)
+  expect(memories.dirty).toBe(false)
+  expect(memories.hasNewDraft).toBe(false)
+})
+
+it('text typed while a new memory is created stays as an unsaved edit of it', async () => {
+  const finish = await startCreating()
+  memories.draft.content = 'first, longer'
+  await finish()
+  expect(memories.creatingNew).toBe(false)
+  expect(memories.selected.content).toBe('first')
+  expect(memories.draft.content).toBe('first, longer')
+  expect(memories.dirty).toBe(true)
+  expect(memories.hasNewDraft).toBe(false)
+})
+
+it.each([
+  ['unchanged is removed', 'first', false],
+  ['changed is kept', 'first, longer', true],
+])('opening another memory during a create stays there, and a new draft left %s', async (_, content, kept) => {
+  const finish = await startCreating()
+  memories.draft.content = content
+  memories.select(byId('m2'))
+  await finish()
+  expect(memories.selected.id).toBe('m2')
+  expect(byId('m4').content).toBe('first')
+  expect(memories.hasNewDraft).toBe(kept)
+})
+
+it('a refresh that started before a create does not close the new memory', async () => {
+  const release = holdResponse(listMemories, list)
+  listMemories.mockClear()
+  const refreshing = memories.refreshSilently()
+  await vi.waitFor(() => expect(listMemories).toHaveBeenCalled())
+  await (await startCreating())()
+  release()
+  await refreshing
+  expect(memories.selected?.id).toBe('m4')
+})
+
+it('a save that waits its turn still goes through after switching memory', async () => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  const saving = memories.save()
+  memories.select(byId('m2'))
+  release()
+  expect(await saving).toBe(true)
+  await accepting
+  expect(server.m1.content).toBe('my edit\n\nSee also: [two](sibling:m2)')
+  expect(memories.selected.id).toBe('m2')
+  expect(memories.isDraft('m1')).toBe(false)
+})
+
+it('a save that waits its turn does nothing once the edit was discarded', async () => {
+  memories.select(byId('m1'))
+  memories.draft.content = 'my edit'
+  const release = holdResponse(patchMemory, patch)
+  const accepting = graph.resolveEdge('e1', 'active')
+  await vi.waitFor(() => expect(patchMemory).toHaveBeenCalled())
+  const saving = memories.save()
+  memories.resetDraft()
+  release()
+  expect(await saving).toBe(false)
+  await accepting
+  expect(server.m1.content).toBe('saved\n\nSee also: [two](sibling:m2)')
+})
+
+it('leaving a new draft and coming back during its create still opens it as saved', async () => {
+  const finish = await startCreating()
+  memories.select(byId('m2'))
+  memories.startNew()
+  await finish()
+  expect(memories.selected?.id).toBe('m4')
+  expect(memories.dirty).toBe(false)
+  expect(memories.hasNewDraft).toBe(false)
 })
