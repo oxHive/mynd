@@ -302,6 +302,7 @@ async fn sync_relationship_edges(
 pub(crate) async fn insert_memory_tx(
     tx: &libsql::Transaction,
     m: &NewMemoryRow<'_>,
+    created_at: i64,
     now: i64,
     token_count: i64,
     hive_hash: &str,
@@ -323,7 +324,7 @@ pub(crate) async fn insert_memory_tx(
            layer = excluded.layer,
            memory_type = excluded.memory_type,
            hive_content_hash = excluded.hive_content_hash",
-        params![m.id, m.title, m.content, now, now, token_count, m.layer, m.memory_type, hive_hash],
+        params![m.id, m.title, m.content, created_at, now, token_count, m.layer, m.memory_type, hive_hash],
     )
     .await?;
 
@@ -741,9 +742,15 @@ impl SqliteStore {
     /// Import's write: like `store`, but never refuses a second root for a
     /// scope, the way hive apply doesn't. An export of a store that sync gave
     /// two roots must import again; `/memory-audit` reports the duplicate.
-    pub async fn restore(&self, m: &NewMemoryRow<'_>) -> Result<()> {
+    ///
+    /// A new row keeps `created_at` from the import. `updated_at` is always
+    /// now: hive settles deletions by it, so an old one could let a peer's
+    /// tombstone delete the restored memory again.
+    pub async fn restore(&self, m: &NewMemoryRow<'_>, created_at: Option<i64>) -> Result<()> {
         self.check_content_size(m.title, m.content).await?;
-        self.store_with_timestamp(m, chrono_now()).await
+        let now = chrono_now();
+        let created_at = created_at.unwrap_or(now).clamp(0, now);
+        self.store_at(m, created_at, now).await
     }
 
     /// Like `store`, but stamps `updated_at` (and `created_at` for a brand-new
@@ -758,10 +765,14 @@ impl SqliteStore {
         m: &NewMemoryRow<'_>,
         updated_at: i64,
     ) -> Result<()> {
+        self.store_at(m, updated_at, updated_at).await
+    }
+
+    async fn store_at(&self, m: &NewMemoryRow<'_>, created_at: i64, updated_at: i64) -> Result<()> {
         let (token_count, hive_hash) = self.prepare_row(m).await?;
         let _w = self.write().await;
         let tx = self.begin().await?;
-        insert_memory_tx(&tx, m, updated_at, token_count, &hive_hash).await?;
+        insert_memory_tx(&tx, m, created_at, updated_at, token_count, &hive_hash).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -827,7 +838,7 @@ impl SqliteStore {
             &parent.layer,
             &parent.memory_type,
         );
-        insert_memory_tx(&tx, m, now, token_count, &hive_hash).await?;
+        insert_memory_tx(&tx, m, now, now, token_count, &hive_hash).await?;
         // Strictly newer than the version it replaces: hive last-write-wins
         // treats equal timestamps with different content as a conflict, and
         // several appends can land on one parent within a second.
