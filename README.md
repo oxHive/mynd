@@ -885,6 +885,48 @@ Yes, as long as the agent supports MCP over stdio. These clients have no session
 
 ---
 
+## Local lab
+
+For working on Mynd itself: `just lab-up` starts fresh containers that run the
+`mynd` binary just built on your machine, with dummy data. Your own Mynd, its
+data and your keyring are not touched, and can keep running beside it. Needs
+Linux, Podman, `podman-compose`, `just`, `jq` and Bun.
+
+| Container | API | Dashboard | State |
+| --- | --- | --- | --- |
+| `laptop` | <http://127.0.0.1:4456> | <http://127.0.0.1:4459> | dummy data, paired with `desktop`, in the org |
+| `desktop` | <http://127.0.0.1:4556> | <http://127.0.0.1:4559> | other dummy data, paired with `laptop`, in the org |
+| `pi` | <http://127.0.0.1:4656> | <http://127.0.0.1:4659> | empty, Hive on, not paired |
+| `wardn` | <http://127.0.0.1:7788> | | org "Lab" with two members |
+| `sqld` | | | holds the org memories |
+
+```sh
+just lab-up        # wipe the lab, then build and start a fresh one
+just lab-restart   # rebuild mynd and restart the devices, keeping their data
+just lab-check     # check that Hive and org sync work
+just lab-down      # remove the containers and their data
+```
+
+`lab-up` builds [Wardn](https://github.com/oxHive/wardn) from the checkout in
+`../wardn`. Set `WARDN_DIR` to use another checkout, or `WARDN_VERSION` to use a
+release: `WARDN_VERSION=v0.1.0 just lab-up`.
+
+- **CLI on a device:** `podman exec mynd-lab-laptop mynd status`
+- **Pair `pi`:** run `podman exec mynd-lab-laptop mynd hive pair`, then
+  `podman exec mynd-lab-pi` followed by the `mynd hive join ...` command it prints.
+- **Take a device offline:** `podman network disconnect mynd-lab_default mynd-lab-desktop`,
+  and `podman network connect mynd-lab_default mynd-lab-desktop` to bring it back.
+
+Known limits:
+
+- Mynd shows Wardn as disconnected until
+  [oxHive/wardn#33](https://github.com/oxHive/wardn/issues/33) is done.
+- A memory that arrives through Hive is dated by its last update, so each growth
+  chart shows the other device's dummy data as added today.
+- systemd, reboots and `mynd service install` can't be tested here.
+
+---
+
 ## Integrating with Mynd
 
 Detailed docs for connecting your own app, script, or AI agent to Mynd's MCP tools and REST API: [docs/INTEGRATING.md](docs/INTEGRATING.md)

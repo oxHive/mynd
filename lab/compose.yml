@@ -1,0 +1,80 @@
+# Started by lab/lab.sh, which sets the binaries and keys.
+x-device: &device
+  image: localhost/mynd-lab
+  init: true
+  stop_grace_period: 2s
+  # gnome-keyring locks its memory and won't start without this.
+  cap_add: [IPC_LOCK]
+  # Lets the containers read target/ without relabelling it for SELinux.
+  security_opt: [label=disable]
+
+services:
+  laptop:
+    <<: *device
+    container_name: mynd-lab-laptop
+    hostname: laptop
+    environment:
+      PORT: "4456"
+      SEED: /seed/laptop.json
+      WARDN_KEY: ${LAPTOP_KEY:-}
+    ports: ["127.0.0.1:4456:14456", "127.0.0.1:4459:14459"]
+    volumes:
+      - ${MYND_BIN:-/dev/null}:/usr/local/bin/mynd:ro
+      - ./seed:/seed:ro
+      - laptop:/root
+
+  desktop:
+    <<: *device
+    container_name: mynd-lab-desktop
+    hostname: desktop
+    environment:
+      PORT: "4556"
+      SEED: /seed/desktop.json
+      WARDN_KEY: ${DESKTOP_KEY:-}
+    ports: ["127.0.0.1:4556:14556", "127.0.0.1:4559:14559"]
+    volumes:
+      - ${MYND_BIN:-/dev/null}:/usr/local/bin/mynd:ro
+      - ./seed:/seed:ro
+      - desktop:/root
+
+  # Empty and unpaired, for testing a first run and a join.
+  pi:
+    <<: *device
+    container_name: mynd-lab-pi
+    hostname: pi
+    environment:
+      PORT: "4656"
+    ports: ["127.0.0.1:4656:14656", "127.0.0.1:4659:14659"]
+    volumes:
+      - ${MYND_BIN:-/dev/null}:/usr/local/bin/mynd:ro
+      - pi:/root
+
+  # No auth: Wardn can't issue tokens yet (oxHive/wardn#31).
+  sqld:
+    image: ghcr.io/tursodatabase/libsql-server:v0.24.33
+    container_name: mynd-lab-sqld
+    environment:
+      SQLD_HTTP_LISTEN_ADDR: 0.0.0.0:8080
+    volumes: ["sqld:/var/lib/sqld"]
+
+  wardn:
+    image: localhost/mynd-lab
+    container_name: mynd-lab-wardn
+    init: true
+    security_opt: [label=disable]
+    entrypoint: ["wardn"]
+    command: ["serve"]
+    environment:
+      WARDN_DB_PATH: /data/org.db
+      WARDN_LISTEN_ADDR: 0.0.0.0:7787
+    ports: ["127.0.0.1:7788:7787"]
+    volumes:
+      - ${WARDN_BIN:-/dev/null}:/usr/local/bin/wardn:ro
+      - wardn:/data
+
+volumes:
+  laptop:
+  desktop:
+  pi:
+  sqld:
+  wardn:

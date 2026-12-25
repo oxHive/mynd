@@ -464,7 +464,7 @@ impl SqliteStore {
                         layer,
                         memory_type: "project",
                     };
-                    insert_memory_tx(tx, &row, now, tokens, &hash).await?;
+                    insert_memory_tx(tx, &row, now, now, tokens, &hash).await?;
                     touched.push(id.clone());
                     if let (Some(p), Some(ptr)) = (parent, pointer) {
                         let pid = ids.get(p).cloned().unwrap_or_else(|| p.clone());
