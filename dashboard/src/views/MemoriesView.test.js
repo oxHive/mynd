@@ -52,7 +52,7 @@ it('keeps the canvas mounted in List and Tree', async () => {
     await show(view)
     expect(w.find('canvas').isVisible()).toBe(false)
   }
-  expect(w.text()).toContain('No root index for a yet') // the first project by name
+  expect(w.findAll('h2').map(h => h.text())).toEqual([expect.stringContaining('a'), expect.stringContaining('z')]) // both at once
   await show('graph')
   expect(w.find('canvas').isVisible()).toBe(true)
   expect(mounted).toHaveBeenCalledTimes(1)
@@ -70,6 +70,18 @@ it('shows the details only while a memory is open or a new one is written', asyn
   memories.cancelNew()
   await flushPromises()
   expect(details().isVisible()).toBe(false)
+})
+
+it('cancelling a new memory in Tree, with none open before, focuses the view switch', async () => {
+  await show('tree')
+  memories.startNew()
+  await flushPromises()
+  const cancel = w.findAll('button').find(b => b.text() === 'Cancel')
+  cancel.element.focus()
+  await cancel.trigger('click')
+  await flushPromises()
+  expect(document.activeElement.tagName).toBe('BUTTON') // not <body>
+  expect(document.activeElement.textContent).toContain('Tree')
 })
 
 it('hides the details while the audit panel is open and keeps the draft', async () => {
@@ -130,6 +142,35 @@ it('closing hands focus to the memory, or to the view button when it is not show
     await close()
     expect(document.activeElement).toBe(viewButton())
   }
+})
+
+it('closing in Tree hands focus to the row, also under a folded index', async () => {
+  const node = (id, points = []) => ({ id, title: id, homes: [], reachable: true, pointers: points.map(target_id => ({ target_id, text: '' })) })
+  memories.all.push(...['r', 'i'].map(id => ({ id, title: id, content: 'c', tags: ['project:a'], layer: 'workspace', updated_at: 1 })))
+  api.getProjectTree.mockImplementation(async project => (project === 'a'
+    ? { root_id: 'r', nodes: [node('r', ['i']), node('i', ['m1']), node('m1')] }
+    : { root_id: null, nodes: [] }))
+  await show('tree')
+  await open('m1')
+  await button('Fold i').trigger('click')
+  expect(w.find('[data-memory-id="m1"]').exists()).toBe(false)
+  button('Close details').element.focus()
+  await button('Close details').trigger('click')
+  await flushPromises()
+  expect(document.activeElement.dataset.memoryId).toBe('m1')
+})
+
+it('"Show in the list" lands on the memories without a project, also with a memory open', async () => {
+  memories.all.push({ id: 'p', title: 'Loose', content: 'c', tags: [], layer: 'personal', updated_at: 1 })
+  ui.listGroupBy = 'layer'
+  ui.listCollapsed.add('project:')
+  await open('m1')
+  await show('tree')
+  await w.findAll('button').find(b => b.text() === 'Show in the list').trigger('click')
+  await flushPromises()
+  expect(document.activeElement.textContent).toContain('No project')
+  expect(document.activeElement.getAttribute('aria-expanded')).toBe('true')
+  expect(ui.listTarget).toBeNull()
 })
 
 it('deleting the open memory leaves focus on the view button', async () => {

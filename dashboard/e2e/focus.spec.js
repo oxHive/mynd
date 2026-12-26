@@ -1,4 +1,4 @@
-import { test, expect, createMemory, showAs, API_BASE } from './fixtures.js'
+import { test, expect, createMemory, createTree, showAs, API_BASE } from './fixtures.js'
 
 // Memories once per left view.
 const VIEWS = [['analytics'], ['memories', 'List'], ['memories', 'Tree'], ['memories', 'Graph'], ['feedback'], ['settings']]
@@ -11,6 +11,7 @@ async function seed(api) {
   const b = await createMemory(api, { title: 'Tab walk beta', tags })
   const resp = await api.post(`${API_BASE}/api/v1/edges`, { data: { source_id: a.id, target_id: b.id, relationship: 'sibling' } })
   expect(resp.ok()).toBeTruthy()
+  await createTree(api, 'tabwalk')
 }
 
 // Presses Tab until `locator` has focus; keyboard focus is what :focus-visible
@@ -73,6 +74,7 @@ test.describe('focus ring (MYND-006)', () => {
       // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
       await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
       if (left) await showAs(page, left)
+      if (left === 'Tree') await expect(page.getByRole('button', { name: 'Deep leaf' })).toBeVisible()
       if (left === 'List') await page.getByRole('button', { name: /Tab walk alpha/ }).first().click()
       // Same document across views, so clear the previous walk's marks. blur() would
       // leave Tab's starting point on the clicked card; focusing <body> moves it to the top.

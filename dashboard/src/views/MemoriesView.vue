@@ -11,7 +11,7 @@ import MiniCard from '../components/graph/MiniCard.vue'
 import MemoriesToolbar from '../components/memories/MemoriesToolbar.vue'
 import MemoryDetail from '../components/memories/MemoryDetail.vue'
 import MemoryList from '../components/memories/MemoryList.vue'
-import MemoryTree from '../components/memories/MemoryTree.vue'
+import ProjectTrees from '../components/memories/ProjectTrees.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PendingBar from '../components/shared/PendingBar.vue'
 import Tooltip from '../components/shared/Tooltip.vue'
@@ -26,6 +26,7 @@ const toolbar = ref(null)
 const left = ref(null)
 const detail = ref(null)
 const list = ref(null)
+const tree = ref(null)
 const canvasWrap = ref(null)
 const canvasRef = ref(null)
 
@@ -53,9 +54,9 @@ async function focusLeft(id) {
   if (ui.memoriesView === 'graph') {
     if (canvasRef.value && memories.all.some(m => m.id === id && memories.passesFilters(m))) return canvasRef.value.focus(id)
   } else {
-    // In a collapsed group it can't take focus.
+    // In a collapsed group or under a folded index it can't take focus.
     if (list.value?.reveal(id)) await nextTick()
-    const el = left.value.querySelector(`[data-memory-id="${id}"]`)
+    const el = tree.value ? await tree.value.unfoldTo(id) : left.value.querySelector(`[data-memory-id="${id}"]`)
     el?.focus()
     if (el && document.activeElement === el) return
   }
@@ -125,12 +126,6 @@ const tooltipText = computed(() => {
   if (hoveredEdge.value) return hoveredEdge.value.relationship || 'pending link'
   return ''
 })
-
-const treeProject = ref('')
-watch(() => memories.projects, ps => {
-  if (!ps.includes(treeProject.value)) treeProject.value = ps[0] || ''
-}, { immediate: true })
-const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'workspace'))
 </script>
 
 <template>
@@ -179,13 +174,7 @@ const treeLayer = computed(() => (memories.layerFilter === 'org' ? 'org' : 'work
 
         <div v-else class="min-h-0 flex-1 overflow-y-auto">
           <MemoryList v-if="ui.memoriesView === 'list'" ref="list" />
-          <div v-else-if="treeProject" class="max-w-[640px] p-4">
-            <select v-model="treeProject" aria-label="Project" class="hm-input" style="width:auto">
-              <option v-for="p in memories.projects" :key="p" :value="p">{{ p }}</option>
-            </select>
-            <MemoryTree :project="treeProject" :layer="treeLayer" />
-          </div>
-          <p v-else class="p-6 text-center text-caption text-fg-muted">No memory has a project tag yet.</p>
+          <ProjectTrees v-else ref="tree" />
         </div>
       </div>
 

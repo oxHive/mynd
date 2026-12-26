@@ -93,7 +93,7 @@ describe('sample data', () => {
     for (const p of projects) {
       const outline = buildOutline(await memories.getProjectTree(p))
       expect(outline.root, p).toBeTruthy()
-      expect(outline.unhomed.map(n => n.title), p).toEqual([])
+      expect(outline.unfiled.map(n => n.title), p).toEqual([])
     }
   })
 

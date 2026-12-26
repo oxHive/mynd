@@ -1,4 +1,4 @@
-import { test, expect, createMemory, showAs } from './fixtures.js'
+import { test, expect, createMemory, createTree, showAs } from './fixtures.js'
 
 // Memories once per left view.
 const VIEWS = [['analytics'], ['memories', 'Graph'], ['memories', 'List'], ['memories', 'Tree'], ['feedback'], ['settings']]
@@ -24,6 +24,7 @@ test.describe('type scale (MYND-009)', () => {
     await page.setViewportSize({ width: 1024, height: 800 })
     // Real content, so lists, cards and tag pills render at their new sizes.
     await createMemory(api, { title: 'Type scale check', tags: ['project:mynd', 'kind:decision'] })
+    await createTree(api, 'typescale', 'A long title that has to wrap somewhere, deep in the tree beside the open details')
     await page.goto('/#/memories')
     await showAs(page, 'List')
     // Open it, so the detail pane renders too.
@@ -33,6 +34,7 @@ test.describe('type scale (MYND-009)', () => {
       // A hash-only goto resolves before the hashchange handler swaps views; wait for it.
       await expect(page.locator('aside > nav [aria-current="page"]')).toContainText(new RegExp(view, 'i'))
       if (left) await showAs(page, left)
+      if (left === 'Tree') await expect(page.getByRole('button', { name: /^A long title/ })).toBeVisible()
       // `main` clips overflow, so measure each element against the window instead.
       const past = await page.evaluate(() =>
         [...document.querySelectorAll('main *')]

@@ -10,6 +10,9 @@ export const useUiStore = defineStore('ui', () => {
   const memoriesView = ref('graph') // 'graph' | 'list' | 'tree': the left side of Memories
   const listGroupBy = ref('project') // 'project' | 'layer' | 'updated' | 'none'
   const listCollapsed = ref(new Set()) // '<grouping>:<group key>'
+  const listTarget = ref(null) // the key of a project group the list should scroll to and focus, then clear
+  const treeFolded = ref(new Set()) // treeKey(project, layer, index id): '' is the project, 'unfiled' its unfiled memories
+  const treeTarget = ref(null) // the id of a memory the tree should unfold, scroll to and focus, then clear
   const detailsWide = ref(readStored(DETAILS_WIDTH_KEY) !== 'narrow')
   watch(detailsWide, wide => {
     try { localStorage.setItem(DETAILS_WIDTH_KEY, wide ? 'half' : 'narrow') } catch { /* not remembered */ }
@@ -73,7 +76,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    activeView, memoriesView, listGroupBy, listCollapsed, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
+    activeView, memoriesView, listGroupBy, listCollapsed, listTarget, treeFolded, treeTarget, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
     registerNavigationGuard, clearNavigationGuard, requestActiveView,
     showToast, copyToClipboard, pollServerStatus,
   }

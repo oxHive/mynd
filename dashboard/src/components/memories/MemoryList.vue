@@ -42,7 +42,19 @@ async function showSelected() {
 
 // The id, not the memory: a background refresh replaces the object and must not scroll.
 watch([() => memories.selected?.id, () => ui.listGroupBy], showSelected)
-onMounted(showSelected)
+
+// Instead of the open memory: the group the user asked for.
+async function showTarget() {
+  const group = groups.value.findIndex(g => g.key === ui.listTarget)
+  ui.listTarget = null
+  if (group < 0) return
+  ui.listCollapsed.delete(collapseKey(groups.value[group]))
+  await nextTick()
+  const toggle = root.value?.querySelectorAll('.cgroup__toggle')[group]
+  toggle?.scrollIntoView?.({ block: 'start' })
+  toggle?.focus({ preventScroll: true })
+}
+onMounted(() => (ui.listTarget === null ? showSelected() : showTarget()))
 
 defineExpose({ reveal })
 </script>
