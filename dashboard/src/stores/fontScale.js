@@ -35,6 +35,7 @@ export const useFontScaleStore = defineStore('fontScale', () => {
   // px value is saved, so a failed write doesn't lose the migrated setting.
   watch(px, (v) => {
     document.documentElement.style.zoom = String(v / DEFAULT_PX)
+    document.documentElement.style.setProperty('--zoom', String(v / DEFAULT_PX)) // for sizes in vh
     try {
       localStorage.setItem(STORAGE_KEY, String(v))
       localStorage.removeItem(LEGACY_PERCENT_KEY)

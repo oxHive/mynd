@@ -141,7 +141,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   }
 
   function persistDrafts() {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(stashedDrafts.value))
+    try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(stashedDrafts.value)) } catch { /* blocked or full: kept until a reload */ }
   }
 
   // Keeps the currently-open draft in the persisted stash live, not just at
@@ -207,7 +207,25 @@ export const useMemoriesStore = defineStore('memories', () => {
   // Re-fetches without the loading flag, and without disturbing the
   // currently open item's unsaved edits or the list's scroll position —
   // used to reflect memories changed elsewhere (e.g. via MCP) in the background.
-  async function refreshSilently() {
+  // One at a time: asked again meanwhile, it runs once more. Each one waits out the
+  // writes under way, so one per event would fetch the list for every write again.
+  let refreshing = null, refreshAgain = false
+  function refreshSilently() {
+    refreshAgain = true
+    refreshing ??= (async () => {
+      try {
+        while (refreshAgain) {
+          refreshAgain = false
+          await refresh().catch(e => { if (!refreshAgain) throw e })
+        }
+      } finally {
+        refreshing = null
+      }
+    })()
+    return refreshing
+  }
+
+  async function refresh() {
     all.value = await listAfterWrites()
     if (!selected.value) return
     const match = all.value.find(m => m.id === selected.value.id)
@@ -229,10 +247,11 @@ export const useMemoriesStore = defineStore('memories', () => {
 
     // Dirty: only flag a conflict if the server version actually changed
     // underneath us (not just an unrelated field/other memory refreshing).
-    // Then leave `selected`/`draft` untouched so the diff the user is looking
-    // at stays coherent until they explicitly resolve it.
+    // Then leave the text of `selected`/`draft` untouched so the diff the user is
+    // looking at stays coherent until they explicitly resolve it.
     conflict.value = differs(match, selected.value) ? match : null
-    if (!conflict.value) selected.value = match // the same text, but it may be deleted now, or back
+    // It may be deleted now, or back, also with another text.
+    selected.value = conflict.value ? { ...selected.value, deleted: match.deleted } : match
   }
 
   // User chose to discard their local draft and adopt the version that
@@ -483,7 +502,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     await api.deleteAllMemories()
     all.value = all.value.filter(m => m.layer === 'org')
     select(null) // first: it sets the open draft aside
-    stashedDrafts.value = {}
+    stashedDrafts.value = Object.fromEntries(all.value.filter(m => stashedDrafts.value[m.id]).map(m => [m.id, stashedDrafts.value[m.id]]))
     persistDrafts()
   }
 

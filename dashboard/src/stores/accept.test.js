@@ -712,6 +712,32 @@ it.each([
   expect(stored()).toEqual({})
 })
 
+it.each(['open', 'set aside'])('deleting all memories keeps an edit of an org memory, %s', async how => {
+  server.m1.layer = 'org'
+  await memories.fetchAll()
+  editM1()
+  await nextTick()
+  const edited = memories.draft.content
+  if (how === 'set aside') memories.select(byId('m2'))
+  await memories.clearAll()
+  memories.select(byId('m1'))
+  expect(memories.draft.content).toBe(edited)
+  expect(Object.keys(stored())).toEqual(['m1'])
+})
+
+it('opens, switches and closes memories when the browser stores nothing', () => {
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+  try {
+    memories.select(byId('m1'))
+    memories.select(byId('m2'))
+    expect(memories.selected.id).toBe('m2')
+    memories.select(null)
+    expect(memories.selected).toBeNull()
+  } finally {
+    full.mockRestore()
+  }
+})
+
 it('the New button loses its draft mark when the memory is created after closing', async () => {
   memories.startNew()
   Object.assign(memories.draft, { title: 'new', content: 'text' })
@@ -827,4 +853,41 @@ it('deleting a memory with an unsaved edit never brings it back', async () => {
   await Promise.all([removed, refreshed])
   expect(memories.selected).toBeNull()
   expect(byId('m1')).toBeUndefined()
+})
+
+it.each([
+  ['Load latest', () => memories.resolveConflictLoadLatest()],
+  ['Reset', () => memories.resetDraft()],
+])('%s keeps a memory that came back with another text', async (_, act) => {
+  editM1()
+  await nextTick()
+  await deleteOutside()
+  server.m1 = memory('m1', 'restored')
+  await memories.refreshSilently()
+  expect(memories.conflict.content).toBe('restored')
+  expect(memories.selected).toMatchObject({ content: 'saved', deleted: undefined })
+  act()
+  expect(memories.selected.content).toBe('restored')
+  expect(byId('m1').content).toBe('restored')
+})
+
+it('a burst of changes fetches the list one at a time, then once more', async () => {
+  listMemories.mockClear()
+  const release = holdResponse(listMemories, () => list())
+  const first = memories.refreshSilently()
+  await vi.waitFor(() => expect(listMemories).toHaveBeenCalledTimes(1))
+  server.m1.content = 'changed'
+  const burst = Array.from({ length: 5 }, () => memories.refreshSilently())
+  release()
+  await Promise.all([first, ...burst])
+  expect(listMemories).toHaveBeenCalledTimes(2)
+  expect(byId('m1').content).toBe('changed')
+})
+
+it('a refresh that fails does not drop the one asked for meanwhile', async () => {
+  listMemories.mockImplementationOnce(async () => { throw new Error('offline') })
+  const first = memories.refreshSilently()
+  server.m1.content = 'changed'
+  await Promise.all([first, memories.refreshSilently()])
+  expect(byId('m1').content).toBe('changed')
 })

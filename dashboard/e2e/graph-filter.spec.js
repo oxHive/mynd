@@ -634,3 +634,13 @@ test('a background refresh keeps the label of a connection the mouse is on', asy
   await stores(page, 'memories.select(null)') // now Beta two is hidden, and the connection with it
   await expect(label).toHaveCount(0)
 })
+
+test('the graph zooms when the browser stores nothing', async ({ page, api }) => {
+  await seed(page, api)
+  // Until the layout rests, it redraws by itself.
+  await expect.poll(() => page.evaluate(() => performance.now() - window.drawn.at), { timeout: 15000 }).toBeGreaterThan(1000)
+  await canvas(page).hover({ position: { x: 500, y: 500 } })
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') } })
+  await page.mouse.wheel(0, -400)
+  await expect.poll(() => page.evaluate(() => window.drawn.k)).toBeGreaterThan(1.2)
+})

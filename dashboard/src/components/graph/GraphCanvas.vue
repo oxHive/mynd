@@ -43,7 +43,7 @@ function loadCamera() {
 
 function saveCamera({ x, y, k }) {
   if (memories.projectFilter !== null) return // the view of all projects is the one to keep
-  localStorage.setItem(CAMERA_KEY, JSON.stringify({ x, y, k }))
+  try { localStorage.setItem(CAMERA_KEY, JSON.stringify({ x, y, k })) } catch { /* not remembered */ }
 }
 
 const PINNED_KEY = 'mynd.graph.pinned'

@@ -542,3 +542,29 @@ test('resetting, or choosing a version, by keyboard keeps the focus in the detai
     expect.soft(await inside(), `after ${choice}`).toBe(true)
   }
 })
+
+for (const [width, px] of [[1366, 20], [1366, 14], [800, 14]]) {
+  test(`the filter menu fits a ${width}px window at a ${px}px base font size`, async ({ page, api }) => {
+    await page.setViewportSize({ width, height: 650 })
+    await page.addInitScript(size => localStorage.setItem('mynd.baseFontPx', size), px)
+    await seed(page, api)
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    const menu = await page.getByRole('group', { name: 'Filters' }).boundingBox()
+    expect(menu.x).toBeGreaterThanOrEqual(0)
+    expect(menu.x + menu.width).toBeLessThanOrEqual(width)
+    expect(menu.y + menu.height).toBeLessThanOrEqual(650)
+    await page.getByRole('button', { name: 'Done' }).click({ timeout: 2000 })
+    await expect(page.getByRole('group', { name: 'Filters' })).toHaveCount(0)
+  })
+}
+
+test('narrower details are narrower at a large base font size too', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1366, height: 700 })
+  await page.addInitScript(() => localStorage.setItem('mynd.baseFontPx', '20'))
+  await seed(page, api)
+  await showAs(page, 'List')
+  await card(page, 'Alpha').click()
+  const { width } = await details(page).boundingBox()
+  await page.getByRole('button', { name: 'Make details narrower' }).click()
+  expect((await details(page).boundingBox()).width).toBeLessThan(width)
+})

@@ -135,7 +135,7 @@ useMenuEscape(open, close)
 </script>
 
 <template>
-  <div ref="root" class="relative flex min-w-0 flex-wrap items-center gap-[7px]">
+  <div ref="root" class="filter flex min-w-0 flex-wrap items-center gap-[7px]">
     <button ref="toggleBtn" type="button" class="hm-btn hm-btn-sm hm-btn-default" :aria-expanded="open" :aria-controls="`${id}-menu`" @click="toggle">
       <span class="material-symbols-outlined text-[17px]!" aria-hidden="true">filter_list</span>Filter
     </button>
@@ -198,13 +198,15 @@ useMenuEscape(open, close)
 </template>
 
 <style scoped>
+.filter { position: relative; }
+
 .filter-menu {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
   z-index: 40;
   width: 300px;
-  max-height: 70vh;
+  max-height: calc(70vh / var(--zoom, 1)); /* the base font size zooms vh too */
   overflow-y: auto;
   padding: 16px;
   display: flex;
@@ -213,6 +215,12 @@ useMenuEscape(open, close)
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
+}
+
+/* Too narrow to open under the button: it lines up with the right end of the toolbar. */
+@container (max-width: 860px) {
+  .filter { position: static; }
+  .filter-menu { left: auto; right: 16px; }
 }
 
 .filter-menu__tag {

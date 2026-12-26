@@ -520,7 +520,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   flex-direction: column;
   flex: none;
   min-width: 0;
-  width: clamp(380px, 36vw, 520px);
+  /* Never as wide as half: a larger base font size zooms the px and vw, not the %. */
+  width: min(clamp(380px, 36vw, 520px), 45%);
   background: var(--bg);
   border-left: 1px solid var(--line-strong);
 }

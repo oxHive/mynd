@@ -49,7 +49,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
 </script>
 
 <template>
-  <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-[9px] border-b border-line bg-panel px-4 py-[11px]">
+  <!-- @container: FilterMenu.vue asks for its width. Raised, so the menu shows over what is below. -->
+  <div class="@container relative z-40 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-[9px] border-b border-line bg-panel px-4 py-[11px]">
     <div ref="viewSwitch" class="flex gap-0.5 rounded-lg border border-line p-0.5" role="group" aria-label="Show memories as">
       <button
         v-for="v in VIEWS" :key="v.id" type="button"
