@@ -243,6 +243,8 @@ pub(crate) fn parse_relationship_links(
 /// `link_text: None` and have no content link to begin with; without this
 /// scope, saving a memory for any reason (even a title-only edit) would
 /// wipe every such edge since none of them match a currently-parsed link.
+/// Pending edges are kept too: a suggestion's link only enters the content
+/// once it is accepted.
 async fn sync_relationship_edges(
     tx: &libsql::Transaction,
     source_id: &str,
@@ -267,7 +269,7 @@ async fn sync_relationship_edges(
     if links.is_empty() {
         tx.execute(
             "DELETE FROM edges WHERE source_id = ?1 AND relationship IN ('parent', 'child', 'sibling') \
-             AND link_text IS NOT NULL",
+             AND link_text IS NOT NULL AND status != 'pending'",
             params![source_id],
         )
         .await?;
@@ -283,7 +285,7 @@ async fn sync_relationship_edges(
             .collect();
         let sql = format!(
             "DELETE FROM edges WHERE source_id = ?1 AND relationship IN ('parent', 'child', 'sibling') \
-             AND link_text IS NOT NULL AND NOT ({})",
+             AND link_text IS NOT NULL AND status != 'pending' AND NOT ({})",
             conditions.join(" OR ")
         );
         let mut p: Vec<libsql::Value> = vec![libsql::Value::Text(source_id.to_string())];

@@ -22,18 +22,17 @@ const audit = useAuditStore()
 const update = useUpdateStore()
 
 const NAV_ITEMS = [
-  { id: 'memories', label: 'Memories', icon: 'neurology' },
-  { id: 'graph', label: 'Graph', icon: 'graph_3' },
+  { id: 'memories', label: 'Memories', icon: 'graph_3' },
   { id: 'analytics', label: 'Analytics', icon: 'insights' },
   { id: 'feedback', label: 'Feedback', icon: 'rate_review' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-// Pending audit fixes and connection suggestions: badged on the two pages that surface them
-// (both show the review bar), same treatment as the feedback count.
+// Pending audit fixes and connection suggestions: badged on the page that shows the
+// review bar, same treatment as the feedback count.
 function navBadgeCount(id) {
   if (id === 'feedback') return feedback.conflicts.length + feedback.feedbackItems.length
-  if (id === 'memories' || id === 'graph') return graph.pendingEdges.length + audit.proposals.length
+  if (id === 'memories') return graph.pendingEdges.length + audit.proposals.length
   return 0
 }
 

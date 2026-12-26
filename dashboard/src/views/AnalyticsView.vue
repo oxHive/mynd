@@ -18,7 +18,7 @@ const graphStore = useGraphStore()
 const analyticsStore = useAnalyticsStore()
 const ui = useUiStore()
 
-const memories = computed(() => memoriesStore.all)
+const memories = computed(() => memoriesStore.all.filter(m => !m.deleted))
 const edges = computed(() => graphStore.edges)
 const now = ref(Math.floor(Date.now() / 1000))
 // The view stays mounted, so a tab left open for days would miss new memories.
@@ -39,10 +39,7 @@ const growth = computed(() => buildBuckets(memories.value, activeRange.value.d, 
 const pct = (v, of) => (of ? (v / of) * 100 : 0)
 
 function openMemory(id) {
-  const mem = memoriesStore.all.find((m) => m.id === id)
-  if (!mem) return
-  memoriesStore.select(mem)
-  ui.requestActiveView('memories')
+  if (memoriesStore.reveal(id)) ui.requestActiveView('memories')
 }
 </script>
 

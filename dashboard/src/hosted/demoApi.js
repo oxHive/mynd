@@ -1,7 +1,6 @@
 // The API of src/api/, answered from memory for the hosted demo. Nothing here sends a request.
 // Field names and rules follow the Rust handlers; a change there needs the same change here.
 import { version } from '../../package.json'
-import { matchesTagExpr } from './tagExpr.js'
 import { sampleData, tokensOf } from './sampleData.js'
 
 let db
@@ -82,16 +81,6 @@ function remove(gone) {
 const memory = id => find(db.memories, id, 'memory')
 const pendingConflicts = () => db.conflicts.filter(c => c.status === 'pending').length
 
-function search(query) {
-  const q = query.get('q')
-  let matches
-  if (/^\s*(!?tag:|\()/.test(q)) {
-    try { matches = m => matchesTagExpr(q, m.tags); matches({ tags: [] }) } catch (e) { fail(422, e.message) }
-  } else matches = m => [m.title, m.content, ...m.tags].some(t => t.toLowerCase().includes(q.toLowerCase()))
-  const results = newestFirst(db.memories.filter(matches), 'updated_at').slice(0, 20)
-  return { count: results.length, results }
-}
-
 // See memory_tree in src/store.rs: what the root reaches, breadth first, then the project's other memories.
 function tree(project, layer) {
   const pointers = m => links(m).filter(l => l.kind === 'child')
@@ -135,11 +124,11 @@ const ROUTES = [
     changed('audit_proposals')
     return { deleted }
   }],
+  ['GET', /^memories\/([^/]+)$/, ({ id }) => memory(id)],
   ['PATCH', /^memories\/([^/]+)$/, ({ id, body }) => write(memory(id), body)],
   ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
   ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],
   ['POST', /^memories\/([^/]+)\/tags\/remove$/, ({ id, body }) => write(memory(id), { tags: memory(id).tags.filter(t => !cleanTags(body.tags).includes(t)) })],
-  ['GET', /^search$/, ({ query }) => search(query)],
   ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'workspace')],
 
   ['GET', /^edges$/, () => ({ count: db.edges.length, edges: newestFirst(db.edges, 'created_at') })],

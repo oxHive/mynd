@@ -2,23 +2,30 @@
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
-import { useGraphStore } from '../../stores/graph.js'
+import { useAuditStore } from '../../stores/audit.js'
+import { useTreesStore } from '../../stores/trees.js'
+import ConnectionList from './ConnectionList.vue'
 import LayerBadge from '../shared/LayerBadge.vue'
 import TagInput from '../shared/TagInput.vue'
-import EmptyState from '../shared/EmptyState.vue'
 import DeleteConfirmModal from './DeleteConfirmModal.vue'
 import MarkdownContent from '../shared/MarkdownContent.vue'
 import ConfirmModal from '../shared/ConfirmModal.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import CopyIdButton from '../shared/CopyIdButton.vue'
 import { fmtDate, slugify } from '../../lib/format.js'
 import { createFeedback } from '../../api/feedback.js'
 import { countTokens } from '../../api/memories.js'
 import { caretCoords } from '../../lib/caret.js'
-import { diffPreview } from '../../lib/mention.js'
+import { projectOf } from '../../lib/filter.js'
+import { pathTo } from '../../lib/tree.js'
+import { dialogOpen, useMenuEscape } from '../../lib/overlays.js'
 
+const props = defineProps({ covering: Boolean }) // on top of the graph, list or tree
+const emit = defineEmits(['close'])
+const audit = useAuditStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
-const graph = useGraphStore()
+const trees = useTreesStore()
 
 const showDeleteModal = ref(false)
 const showResetModal = ref(false)
@@ -29,6 +36,50 @@ const contentView = ref('markdown') // 'markdown' | 'raw'
 watch(() => memories.creatingNew, (isNew) => {
   if (isNew) contentView.value = 'raw'
 })
+// Not in the watcher: New also brings back a new memory that is open behind the audit panel.
+memories.$onAction(({ name, after }) => {
+  if (name === 'startNew') after(() => nextTick(() => titleEl.value?.focus()))
+})
+
+// The part that scrolls: focused, it takes Space and the arrow keys.
+const bodyEl = ref(null)
+const focus = () => bodyEl.value?.focus()
+const focusSuggestion = () => bodyEl.value?.querySelector('[data-accept]')?.focus()
+defineExpose({ focus, focusSuggestion })
+watch(() => memories.selected?.id, () => { if (bodyEl.value) bodyEl.value.scrollTop = 0 })
+
+const closeBtn = ref(null)
+
+// Where the memory is filed: its project, then the indexes down to it once the tree is there.
+const project = computed(() => projectOf(memories.selected?.tags))
+const treeLayer = computed(() => (memories.selected?.layer === 'org' ? 'org' : 'workspace'))
+watch([project, treeLayer, () => memories.all, () => ui.activeView], () => {
+  if (project.value && ui.activeView === 'memories') trees.load(project.value, treeLayer.value)
+}, { immediate: true })
+const path = computed(() => {
+  if (!project.value) return []
+  const outline = trees.get(project.value, treeLayer.value)?.outline
+  return [project.value, ...(outline ? pathTo(outline, memories.selected.id).map(i => i.title) : [])]
+})
+function showInTree() {
+  const { id } = memories.selected
+  memories.reveal(id)
+  ui.memoriesView = 'tree'
+  ui.treeTarget = id
+  if (props.covering) emit('close')
+}
+
+// The title wraps, but holds no line breaks.
+function onTitleInput(e) {
+  const { value, selectionStart } = e.target
+  if (value.includes('\n')) {
+    const oneLine = text => text.replace(/^\s*\n\s*|\s*\n\s*$/g, '').replace(/\s*\n\s*/g, ' ')
+    e.target.value = oneLine(value)
+    const caret = oneLine(value.slice(0, selectionStart)).length
+    e.target.setSelectionRange(caret, caret)
+  }
+  memories.draft.title = e.target.value
+}
 
 // Downloading only makes sense for a memory that's actually saved on the
 // server with no unsaved edits in flight — a new/unsaved draft has nothing
@@ -79,6 +130,7 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(tokenDebounceTimer))
 
+const titleEl = ref(null)
 const contentEl = ref(null)
 const mention = ref(null) // { start, query, top, left } | null
 const mentionIndex = ref(0)
@@ -91,7 +143,7 @@ const mentionResults = computed(() => {
   if (!mention.value) return []
   const q = mention.value.query.toLowerCase()
   return memories.all
-    .filter(m => m.id !== memories.selected?.id && m.title.toLowerCase().includes(q))
+    .filter(m => m.id !== memories.selected?.id && !m.deleted && m.title.toLowerCase().includes(q))
     .slice(0, 8)
 })
 
@@ -163,28 +215,6 @@ function insertMention(m, kind) {
   nextTick(() => { ta.focus(); ta.setSelectionRange(pos, pos) })
 }
 
-// When a pending suggestion for the currently open memory is selected on the
-// graph canvas, preview what Approve would change right in the content
-// field instead of a separate inline box.
-const pendingDiff = computed(() => {
-  const edge = graph.selectedEdge
-  if (!edge || edge.status !== 'pending' || !memories.selected) return null
-  if (edge.source_id !== memories.selected.id) return null
-  return diffPreview(memories.selected.content, edge)
-})
-
-// edge.relationship describes the target relative to the source (e.g.
-// "parent" means the target is the source's parent). When the memory we're
-// viewing is the target, not the source, the label must be flipped so it
-// still describes the OTHER memory correctly.
-const INVERSE_RELATIONSHIP = { parent: 'child', child: 'parent', sibling: 'sibling' }
-function relationshipFor(edge) {
-  if (edge.source_id === memories.selected.id) return edge.relationship
-  return INVERSE_RELATIONSHIP[edge.relationship] ?? edge.relationship
-}
-
-const otherId = edge => (edge.source_id === memories.selected.id ? edge.target_id : edge.source_id)
-
 function goToMemory(id) {
   const target = memories.all.find(m => m.id === id)
   if (target) memories.select(target)
@@ -196,6 +226,8 @@ function closeFlag() {
   flagOpen.value = false
   flagBtn.value?.focus()
 }
+useMenuEscape(flagOpen, closeFlag)
+watch([() => memories.selected?.id, () => audit.panelOpen], () => { flagOpen.value = false })
 
 async function flag(signal) {
   closeFlag()
@@ -203,10 +235,25 @@ async function flag(signal) {
   ui.showToast(`Flagged as ${signal}`)
 }
 
+// The pressed button may be gone or disabled now, which drops the focus (the browser may still have to).
+async function keepFocus(from) {
+  await nextTick()
+  const at = document.activeElement
+  if (at !== document.body && !at.disabled) return
+  if (from?.isConnected && !from.disabled) from.focus()
+  else focus()
+}
+
 async function handleSave() {
-  const wasNew = memories.creatingNew
-  const saved = await memories.save()
-  if (saved) ui.showToast(wasNew ? 'Memory created' : 'Changes saved')
+  const wasNew = memories.creatingNew || !!memories.selected?.deleted
+  const from = document.activeElement
+  try {
+    const saved = await memories.save()
+    if (saved) ui.showToast(wasNew ? 'Memory created' : 'Changes saved')
+  } catch {
+    ui.showToast(wasNew ? 'Could not create the memory' : 'Could not save the changes')
+  }
+  keepFocus(from)
 }
 
 function handleCancelNew() {
@@ -220,22 +267,18 @@ async function handleDelete() {
   ui.showToast('Memory deleted')
 }
 
-function openInGraph() {
-  if (!memories.selected) return
-  graph.selectedNodeId = memories.selected.id
-  ui.requestActiveView('graph')
-}
-
 function handleReset() {
   showResetModal.value = false
   memories.resetDraft()
   ui.showToast('Changes reset')
+  keepFocus()
 }
 
 function handleKeydown(e) {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault()
-    if (memories.saving) return
+    // Not while an edit is out of sight, or a dialog asks about it.
+    if (memories.saving || dialogOpen() || ui.activeView !== 'memories' || audit.panelOpen) return
     if (memories.creatingNew ? memories.canSaveNew : memories.selected && memories.dirty) handleSave()
   }
 }
@@ -245,46 +288,55 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>
-  <!-- min-w-0: a long nowrap title must not push the pane past the window. -->
-  <div class="flex flex-col h-full min-w-0 flex-1" style="background:var(--hm-bg-base)">
-
-    <!-- Empty state -->
-    <EmptyState v-if="!memories.selected && !memories.creatingNew"
-      message="Select a memory to view or edit"
-      hint="Press / to search, Ctrl+S to save changes" />
-
-    <template v-else>
-      <!-- Toolbar -->
-      <div class="flex items-center justify-between px-5 py-2.5"
-        style="border-bottom:0.5px solid var(--hm-border-subtle)">
-        <span class="flex min-w-0 items-center gap-1 font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          <span class="truncate">{{ memories.creatingNew ? 'New memory (unsaved)' : memories.selected.id }}</span>
-          <CopyIdButton v-if="!memories.creatingNew" :id="memories.selected.id" />
-        </span>
-        <div v-if="memories.selected" class="flex shrink-0 gap-1">
-          <button v-if="!memories.creatingNew" class="hm-btn hm-btn-ghost hm-btn-sm" title="View in graph" @click="openInGraph">
-            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">graph_3</span> Go to graph
-          </button>
-          <button class="hm-btn hm-btn-ghost hm-btn-sm"
-            :disabled="!canDownload"
-            :title="memories.dirty ? 'Save changes before downloading' : 'Download as Markdown'"
-            @click="downloadMarkdown">
-            <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">download</span> Download
-          </button>
-          <div class="relative" @keydown.esc="closeFlag">
-            <button ref="flagBtn" class="hm-btn hm-btn-ghost hm-btn-sm" title="Flag for review" aria-label="Flag for review"
-              @click="flagOpen = !flagOpen">
-              <span class="material-symbols-outlined text-[16px]!" aria-hidden="true">flag</span>
+  <div role="region" :aria-label="memories.creatingNew ? 'New memory' : 'Memory details'" tabindex="-1"
+    class="details outline-none" :class="{ 'details--half': ui.detailsWide }">
+    <template v-if="memories.selected || memories.creatingNew">
+      <!-- Bar -->
+      <div data-testid="details-bar" class="flex h-[52px] shrink-0 items-center gap-1 border-b border-line px-[18px]">
+        <button type="button" class="details__width hm-iconbtn -ml-2 mr-1"
+          :title="ui.detailsWide ? 'Make details narrower' : 'Back to half and half'"
+          :aria-label="ui.detailsWide ? 'Make details narrower' : 'Back to half and half'"
+          @click="ui.detailsWide = !ui.detailsWide">
+          <span class="material-symbols-outlined" aria-hidden="true">vertical_split</span>
+        </button>
+        <button v-if="memories.previous" type="button" class="hm-iconbtn mr-1" :title="`Back to ${memories.previous.title}`"
+          :aria-label="`Back to ${memories.previous.title}`" @click="memories.goBack()">
+          <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        </button>
+        <span class="truncate text-caption text-fg-faint">{{ memories.creatingNew ? 'New memory, not saved yet' : memories.selected.id }}</span>
+        <CopyIdButton v-if="memories.selected" :id="memories.selected.id" />
+        <div class="ml-auto flex shrink-0 gap-1">
+          <template v-if="memories.selected">
+            <button type="button" class="hm-iconbtn" aria-label="Download as Markdown"
+              :disabled="!canDownload"
+              :title="memories.dirty ? 'Save changes before downloading' : 'Download as Markdown'"
+              @click="downloadMarkdown">
+              <span class="material-symbols-outlined" aria-hidden="true">download</span>
             </button>
-            <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
-            <div v-if="flagOpen" class="absolute right-0 mt-1 rounded-md py-1"
-              style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); z-index:10">
-              <button v-for="r in ['incorrect','outdated','duplicate','other']" :key="r"
-                class="flag-option block w-full text-left px-3 py-1.5"
-                @click="flag(r)">{{ r }}</button>
+            <div class="relative">
+              <button ref="flagBtn" type="button" class="hm-iconbtn" title="Flag for review" aria-label="Flag for review"
+                :aria-expanded="flagOpen" :disabled="memories.selected.deleted"
+                @click="flagOpen = !flagOpen">
+                <span class="material-symbols-outlined" aria-hidden="true">flag</span>
+              </button>
+              <div v-if="flagOpen" class="fixed inset-0" style="z-index:9" @click="flagOpen = false"></div>
+              <div v-if="flagOpen" class="absolute right-0 mt-1 rounded-md py-1"
+                style="background:var(--hm-bg-overlay); border:0.5px solid var(--hm-border-default); z-index:10; min-width:110px">
+                <button v-for="r in ['incorrect','outdated','duplicate','other']" :key="r"
+                  class="flag-option block w-full text-left px-3 py-1.5"
+                  @click="flag(r)">{{ r }}</button>
+              </div>
             </div>
-          </div>
-          <button class="hm-btn hm-btn-danger hm-btn-sm" aria-label="Delete memory" @click="showDeleteModal = true">Delete</button>
+            <button type="button" class="hm-iconbtn hm-iconbtn-danger" title="Delete memory" aria-label="Delete memory" @click="showDeleteModal = true">
+              <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+            </button>
+          </template>
+          <button ref="closeBtn" type="button" class="hm-iconbtn"
+            :title="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"
+            :aria-label="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"
+            @click="$emit('close')">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
         </div>
       </div>
 
@@ -295,29 +347,50 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           Someone (or an agent) saved a different version of "{{ memories.conflict.title }}" while your changes here were unsaved. Choose which version to keep.
         </p>
         <div class="flex items-center gap-2 mt-2">
-          <button class="hm-btn hm-btn-primary hm-btn-sm" @click="memories.resolveConflictLoadLatest()">
+          <button class="hm-btn hm-btn-primary hm-btn-sm" @click="memories.resolveConflictLoadLatest(); keepFocus()">
             Load latest version
           </button>
-          <button class="hm-btn hm-btn-default hm-btn-sm" @click="memories.resolveConflictKeepMine()">
+          <button class="hm-btn hm-btn-default hm-btn-sm" @click="memories.resolveConflictKeepMine(); keepFocus()">
             Keep my draft
           </button>
         </div>
       </div>
 
+      <div v-else-if="memories.selected?.deleted" class="conflict-banner">
+        <p class="conflict-banner__title">This memory was deleted elsewhere while you were editing.</p>
+        <p class="conflict-banner__body">Your edit is kept. Save it as a new memory, or reset to let it go.</p>
+      </div>
+
       <!-- Body -->
-      <div class="flex-1 overflow-y-auto px-6 py-5">
+      <div ref="bodyEl" data-testid="details-body" tabindex="-1" class="flex-1 overflow-y-auto px-6 py-5 outline-none">
+        <button v-if="path.length" type="button" class="mb-2.5 flex flex-wrap items-center gap-x-0.5 text-left text-caption text-fg-muted hover:text-accent"
+          title="Show in the tree" :aria-label="`Show in the tree: ${path.join(', ')}`" @click="showInTree">
+          <template v-for="(place, i) in path" :key="i">
+            <span v-if="i" class="material-symbols-outlined text-[14px]!" aria-hidden="true">chevron_right</span>
+            <span class="wrap-anywhere">{{ place }}</span>
+          </template>
+        </button>
+
         <!-- Title -->
-        <label class="hm-label" for="mem-title">TITLE</label>
-        <input
-          id="mem-title"
-          class="mem-title-input mb-6"
-          placeholder="Untitled memory"
-          :value="memories.draft?.title"
-          @input="memories.draft.title = $event.target.value"
-        />
+        <label class="sr-only" for="mem-title">Title</label>
+        <div class="mem-title" :data-text="memories.draft?.title || 'Untitled memory'">
+          <textarea
+            id="mem-title"
+            ref="titleEl"
+            rows="1"
+            placeholder="Untitled memory"
+            :value="memories.draft?.title"
+            @input="onTitleInput"
+            @keydown.enter.prevent
+          ></textarea>
+        </div>
+        <div v-if="memories.selected" class="mt-4 flex items-center gap-2 text-caption text-fg-muted">
+          <LayerBadge :layer="memories.selected.layer" />
+          {{ memories.selected.deleted ? 'deleted' : `updated ${fmtDate(memories.selected.updated_at)}` }}
+        </div>
 
         <!-- Content -->
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="mt-6 mb-1.5 flex items-center justify-between">
           <label class="hm-label" style="margin-bottom:0" for="mem-content">CONTENT</label>
           <div class="flex items-center gap-3">
             <span v-if="maxContentTokens != null" class="font-mono"
@@ -335,15 +408,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </div>
           </div>
         </div>
-        <div v-if="pendingDiff" class="mb-6 rounded"
-          style="font-family:var(--hm-font-code); font-size:var(--fs-caption); line-height:1.6; padding:12px 14px;
-                 background:var(--hm-mono-bg); border:0.5px solid var(--hm-border-subtle)">
-          <div style="color:var(--hm-text-secondary); white-space:pre-wrap; word-break:break-word">{{ pendingDiff.context }}</div>
-          <div v-if="pendingDiff.removed" style="color:var(--hm-danger); text-decoration:line-through; white-space:pre-wrap; word-break:break-word">- {{ pendingDiff.removed }}</div>
-          <div style="color:var(--hm-success); white-space:pre-wrap; word-break:break-word">+ {{ pendingDiff.added }}</div>
-        </div>
-
-        <div v-else-if="contentView === 'raw'" class="relative mb-6">
+        <div v-if="contentView === 'raw'" class="relative mb-6">
           <textarea
             id="mem-content"
             ref="contentEl"
@@ -371,10 +436,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </button>
           </div>
         </div>
-        <div v-else id="mem-content" class="mb-6 overflow-y-auto"
-          style="height:40vh; min-height:160px; padding:10px 12px; border-radius:6px; border:0.5px solid var(--hm-border-default); background:var(--hm-mono-bg)">
+        <div v-else id="mem-content" class="mb-6">
           <MarkdownContent :text="memories.draft?.content" @navigate="goToMemory" />
         </div>
+
+        <ConnectionList v-if="memories.selected" :id="memories.selected.id" @done="closeBtn.focus()" />
 
         <!-- Tags -->
         <label class="hm-label" id="mem-tags-label">TAGS</label>
@@ -401,38 +467,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               @click="memories.draft.layer='org'">org</button>
           </div>
         </template>
-
-        <!-- Connections -->
-        <template v-if="memories.selected && graph.edgesFor(memories.selected.id).length">
-          <label class="hm-label">CONNECTIONS · {{ graph.edgesFor(memories.selected.id).length }}</label>
-          <div class="flex flex-col gap-1.5 mb-2">
-            <button v-for="edge in graph.edgesFor(memories.selected.id)" :key="edge.id"
-              type="button" class="conn-row"
-              @click="goToMemory(otherId(edge))">
-              <span class="font-mono conn-row__rel">
-                {{ relationshipFor(edge) }}
-              </span>
-              <span class="conn-row__title">
-                {{ memories.all.find(m => m.id === otherId(edge))?.title || otherId(edge) }}
-              </span>
-              <span class="conn-row__arrow" aria-hidden="true">→</span>
-            </button>
-          </div>
-        </template>
       </div>
 
       <!-- Footer -->
-      <div class="flex items-center justify-between px-5"
-        style="height:40px; border-top:0.5px solid var(--hm-border-subtle)">
-        <span v-if="memories.selected" class="flex items-center gap-2 font-mono"
-          style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          updated {{ fmtDate(memories.selected.updated_at) }}
-          <LayerBadge :layer="memories.selected.layer" />
-        </span>
-        <span v-else class="font-mono" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-          not saved yet
-        </span>
-        <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center border-t border-line bg-panel px-6 py-3">
+        <CopyButton v-if="memories.selected" :command="`/memory-edit ${memories.selected.id}`" label="/memory-edit" />
+        <div class="ml-auto flex items-center gap-2">
           <button v-if="memories.creatingNew" class="hm-btn hm-btn-default hm-btn-sm"
             :disabled="memories.saving"
             @click="handleCancelNew">
@@ -445,7 +485,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           </button>
           <button class="hm-btn hm-btn-primary hm-btn-sm"
             :disabled="(memories.creatingNew ? !memories.canSaveNew : !memories.dirty) || memories.saving || !!memories.conflict"
-            :title="memories.conflict ? 'Resolve the conflict above before saving' : undefined"
+            :title="memories.conflict ? 'Resolve the conflict above before saving' : 'Ctrl+S'"
             @click="handleSave">
             {{ memories.saving ? (memories.creatingNew ? 'Creating…' : 'Saving…') : (memories.creatingNew ? 'Create' : 'Save') }}
           </button>
@@ -463,7 +503,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
     <ConfirmModal
       v-if="showResetModal"
       title="Reset changes?"
-      body="Unsaved edits to this memory will be discarded and reverted to the last saved version. This cannot be undone."
+      :body="memories.selected?.deleted
+        ? 'This memory was deleted elsewhere, so your edit is all that is left of it. This cannot be undone.'
+        : 'Unsaved edits to this memory will be discarded and reverted to the last saved version. This cannot be undone.'"
       confirmLabel="Reset"
       :dangerous="true"
       @confirm="handleReset"
@@ -473,9 +515,55 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
 </template>
 
 <style scoped>
-.mem-title-input {
-  display: block;
-  width: 100%;
+.details {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  /* Never as wide as half: a larger base font size zooms the px and vw, not the %. */
+  width: min(clamp(380px, 36vw, 520px), 45%);
+  background: var(--bg);
+  border-left: 1px solid var(--line-strong);
+}
+
+.details--half {
+  width: 50%;
+}
+
+/* Covers the graph, list or tree until closed (MemoriesView.vue has the same query). */
+@media (max-width: 960px) {
+  .details {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    width: auto;
+    border-left: 0;
+  }
+
+  .details__width {
+    display: none;
+  }
+}
+
+/* The hidden copy of the text gives the field its height. */
+.mem-title {
+  display: grid;
+  margin: -4px -8px;
+}
+
+.mem-title::after {
+  content: attr(data-text) ' ';
+  visibility: hidden;
+}
+
+.mem-title::after,
+.mem-title textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  resize: none;
   font-family: var(--hm-font-sans);
   font-size: var(--fs-heading);
   font-weight: 700;
@@ -486,66 +574,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
   border: 0.5px solid transparent;
   border-radius: 6px;
   padding: 4px 8px;
-  margin: -4px -8px;
   outline: none;
   transition: border-color 0.1s, background 0.1s;
 }
 
-.mem-title-input::placeholder {
+.mem-title textarea::placeholder {
   color: var(--hm-text-tertiary);
   font-weight: 700;
 }
 
-.mem-title-input:hover {
+.mem-title textarea:hover {
   border-color: var(--hm-border-subtle);
 }
 
-.mem-title-input:focus {
+.mem-title textarea:focus {
   border-color: var(--hm-accent);
   background: var(--hm-bg-elevated);
-}
-
-.conn-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: 6px;
-  border: 0.5px solid var(--hm-border-subtle);
-  font-size: var(--fs-caption);
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.1s, background 0.1s;
-}
-
-.conn-row:hover {
-  border-color: var(--hm-border-default);
-  background: var(--hm-bg-elevated);
-}
-
-.conn-row__rel {
-  flex-shrink: 0;
-  font-size: var(--fs-micro);
-  color: var(--hm-text-tertiary);
-  background: var(--hm-bg-elevated);
-  border: 0.5px solid var(--hm-border-subtle);
-  border-radius: 4px;
-  padding: 2px 6px;
-}
-
-.conn-row__title {
-  flex: 1;
-  min-width: 0;
-  color: var(--hm-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conn-row__arrow {
-  flex-shrink: 0;
-  color: var(--hm-text-tertiary);
 }
 
 .flag-option {

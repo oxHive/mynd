@@ -5,6 +5,8 @@ import AppSidebar from './AppSidebar.vue'
 import { useUiStore } from '../../stores/ui.js'
 import { useThemeStore } from '../../stores/theme.js'
 import { useUpdateStore } from '../../stores/update.js'
+import { useGraphStore } from '../../stores/graph.js'
+import { useAuditStore } from '../../stores/audit.js'
 
 // jsdom has no matchMedia; the theme store reads it for the System option.
 window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
@@ -44,6 +46,19 @@ describe('AppSidebar theme switcher', () => {
     expect(trigger().attributes('aria-label')).toBe('Theme: Dark')
     const shorts = wrapper.findAll('[role="radio"] span[aria-hidden="true"]:not(.material-symbols-outlined)')
     expect(shorts.map(s => s.text())).toEqual(['System', 'Light', 'Dark'])
+  })
+})
+
+describe('AppSidebar navigation', () => {
+  it('has one Memories item with the suggestions badge, and no Graph item', () => {
+    setActivePinia(createPinia())
+    useGraphStore().edges = [{ id: 'e1', status: 'pending' }, { id: 'e2', status: 'active' }]
+    useAuditStore().proposals = [{ id: 'p1' }]
+    const items = mount(AppSidebar).findAll('nav button')
+    expect(items.map(b => b.find('.nav__label').text())).toEqual(['Memories', 'Analytics', 'Feedback', 'Settings'])
+    expect(items[0].find('.material-symbols-outlined').text()).toBe('graph_3')
+    expect(items[0].text()).toMatch(/2$/)
+    expect(items[0].attributes('aria-current')).toBe('page')
   })
 })
 

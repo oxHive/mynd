@@ -38,6 +38,15 @@ describe('AnalyticsView accessibility (MYND-006)', () => {
     expect(useUiStore().activeView).toBe('memories')
   })
 
+  it('opening a hub memory hidden by a filter clears the filters', async () => {
+    const w = mountView()
+    const memories = useMemoriesStore()
+    memories.layerFilter = 'workspace'
+    await w.find('button.hubrow').trigger('click')
+    expect(memories.selected?.id).toBe('m1')
+    expect(memories.layerFilter).toBe('all')
+  })
+
   it('range buttons are a labelled group with aria-pressed', async () => {
     const group = mountView().find('[role="group"][aria-label="Time range"]')
     const state = () => group.findAll('button').map(b => `${b.text()}:${b.attributes('aria-pressed')}`)

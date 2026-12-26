@@ -1,4 +1,4 @@
-import { test, expect, createMemory, ratio } from './fixtures.js'
+import { test, expect, createMemory, ratio, showAs } from './fixtures.js'
 
 // A field's edge (width, style), its color, and the first opaque background behind it.
 // Waits for transitions, since fields fade border-color for 0.15s after a theme flip; not for
@@ -32,9 +32,9 @@ test.describe('text field edges (#211)', () => {
     await expect(wrapper).toHaveCSS('box-shadow', /rgb\(\d+, \d+, \d+\) 0px 0px 0px 1px, color\(srgb [^)]+\) 0px 0px 0px 4px$/)
   })
 
-  test('the graph search edge is at least 3:1 on the toolbar', async ({ page }) => {
+  test('the memory search edge is at least 3:1 on the toolbar', async ({ page }) => {
     await page.goto('/#/graph')
-    const input = page.getByLabel('Find a memory in the graph')
+    const input = page.getByRole('textbox', { name: 'Search memories' })
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       const { edge, color, surface } = await edgeOnSurface(input)
@@ -46,6 +46,7 @@ test.describe('text field edges (#211)', () => {
   test('the tag rename field edge is at least 3:1 on the detail panel', async ({ page, api }) => {
     await createMemory(api, { title: 'Edge rename', tags: ['edge-test'] })
     await page.goto('/#/memories')
+    await showAs(page, 'List')
     await page.getByRole('button', { name: /Edge rename/ }).first().click()
     await page.getByRole('button', { name: 'Edit tag edge-test' }).click()
     const input = page.getByRole('textbox', { name: 'Edit tag edge-test' })

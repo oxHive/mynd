@@ -5,8 +5,8 @@ const ui = useUiStore()
 </script>
 
 <template>
-  <div class="flex items-center gap-5 px-4 shrink-0 font-mono"
-    style="height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
+  <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2 shrink-0 font-mono"
+    style="min-height:40px; border-top:0.5px solid var(--hm-border-subtle); font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
     <span class="flex items-center gap-1.5">
       <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-personal)"></span>personal
     </span>
