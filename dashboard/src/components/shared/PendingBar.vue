@@ -3,7 +3,8 @@ import { computed, nextTick } from 'vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
 import { useMemoriesStore } from '../../stores/memories.js'
-const emit = defineEmits(['done']) // the bar went away with the focus in it
+// done: the bar went away with the focus in it; review: the next suggestion is in the open memory
+const emit = defineEmits(['done', 'review'])
 const graph = useGraphStore()
 const audit = useAuditStore()
 const memories = useMemoriesStore()
@@ -33,7 +34,7 @@ async function resolveAll(resolve) {
       <template v-else>
         <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.rejectAllPending)">Reject all</button>
         <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.acceptAllPending)">Accept all</button>
-        <button type="button" class="hm-btn hm-btn-gold hm-btn-sm" :disabled="!next" @click="memories.reveal(next)">Review next</button>
+        <button type="button" class="hm-btn hm-btn-gold hm-btn-sm" :disabled="!next" @click="next === memories.selected?.id ? emit('review') : memories.reveal(next)">Review next</button>
       </template>
     </div>
   </div>

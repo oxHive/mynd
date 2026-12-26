@@ -56,6 +56,18 @@ async function showTarget() {
 }
 onMounted(() => (ui.listTarget === null ? showSelected() : showTarget()))
 
+// A refresh can move or remove what has focus. Runs before the page updates, to know what that was.
+watch(groups, async () => {
+  const at = document.activeElement
+  if (!root.value?.contains(at)) return
+  await nextTick()
+  if (document.activeElement !== document.body) return
+  const { memoryId } = at.dataset
+  const next = at.isConnected ? at : memoryId && root.value?.querySelector(`[data-memory-id="${memoryId}"]`)
+  if (next) next.focus({ preventScroll: true })
+  if (document.activeElement === document.body) groupSelect.value?.focus({ preventScroll: true }) // gone, or in a collapsed group
+})
+
 defineExpose({ reveal })
 </script>
 

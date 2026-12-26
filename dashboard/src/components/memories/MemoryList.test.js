@@ -84,3 +84,25 @@ it('says there are no memories yet when there are none', async () => {
   expect(wrapper.text()).toContain('No memories yet. Ask Claude to remember something.')
   expect(wrapper.text()).not.toContain('Clear filters')
 })
+
+it.each([
+  ['moves within its group', all => [all[1], { ...all[0] }, all[2]]],
+  ['moves to another group', all => [{ ...all[0], tags: ['project:b'] }, all[1], all[2]]],
+])('a focused card keeps the focus when it %s', async (_, change) => {
+  memories.all = ['m1', 'm2', 'm3'].map(id => ({ id, title: id, tags: ['project:a'] }))
+  const wrapper = mount(MemoryList, { attachTo: document.body })
+  wrapper.find('[data-memory-id="m1"]').element.focus()
+  memories.all = change(memories.all)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(document.activeElement.dataset.memoryId).toBe('m1')
+  wrapper.unmount()
+})
+
+it('the focus stays in the list when the focused card goes away', async () => {
+  const wrapper = mount(MemoryList, { attachTo: document.body })
+  wrapper.find('[data-memory-id="m1"]').element.focus()
+  memories.all = memories.all.slice(1)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(document.activeElement).toBe(wrapper.find('select').element)
+  wrapper.unmount()
+})

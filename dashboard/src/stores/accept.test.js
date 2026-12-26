@@ -2,10 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
-const { listMemories, getMemory, createMemory, patchMemory, patchEdge } = vi.hoisted(() => ({
+const { listMemories, getMemory, createMemory, patchMemory, patchEdge, deleteAllMemories, deleteMemory } = vi.hoisted(() => ({
   listMemories: vi.fn(), getMemory: vi.fn(), createMemory: vi.fn(), patchMemory: vi.fn(), patchEdge: vi.fn(),
+  deleteAllMemories: vi.fn(), deleteMemory: vi.fn(),
 }))
-vi.mock('../api/memories.js', () => ({ listMemories, getMemory, createMemory, patchMemory }))
+vi.mock('../api/memories.js', () => ({ listMemories, getMemory, createMemory, patchMemory, deleteAllMemories, deleteMemory }))
 vi.mock('../api/edges.js', () => ({ patchEdge }))
 
 import { useGraphStore } from './graph.js'
@@ -47,7 +48,10 @@ beforeEach(async () => {
   setActivePinia(createPinia())
   server = { m1: memory('m1', 'saved'), m2: memory('m2', 'two'), m3: memory('m3', 'three') }
   listMemories.mockImplementation(async () => list())
-  getMemory.mockImplementation(async id => structuredClone(server[id]))
+  getMemory.mockImplementation(async id => {
+    if (!server[id]) throw Object.assign(new Error('404'), { status: 404 })
+    return structuredClone(server[id])
+  })
   createMemory.mockImplementation(async body => create(body))
   patchMemory.mockImplementation(async (id, body) => patch(id, body))
   patchEdge.mockResolvedValue({})
@@ -694,4 +698,133 @@ it('discarding during a live conflict shows the latest text, not the old one', a
   expect(memories.selected.content).toBe('changed elsewhere')
   expect(memories.draft.content).toBe('changed elsewhere')
   expect(memories.conflict).toBeNull()
+})
+
+it.each([
+  ['an edit', () => editM1()],
+  ['a new memory', () => { memories.startNew(); memories.draft.content = 'my text' }],
+])('deleting all memories leaves nothing of %s in storage', async (_, type) => {
+  type()
+  await nextTick()
+  expect(Object.keys(stored())).toHaveLength(1)
+  await memories.clearAll()
+  await nextTick()
+  expect(stored()).toEqual({})
+})
+
+it('the New button loses its draft mark when the memory is created after closing', async () => {
+  memories.startNew()
+  Object.assign(memories.draft, { title: 'new', content: 'text' })
+  await nextTick()
+  expect(memories.hasNewDraft).toBe(true)
+  const release = holdResponse(createMemory, create)
+  const saved = memories.save()
+  memories.select(null)
+  expect(memories.hasNewDraft).toBe(true)
+  release()
+  await saved
+  expect(memories.hasNewDraft).toBe(false)
+})
+
+const deleteOutside = async (id = 'm1') => {
+  delete server[id]
+  await memories.refreshSilently()
+}
+
+it('a memory deleted elsewhere keeps its open edit, and saving creates it again', async () => {
+  server.m1.layer = 'personal'
+  await memories.fetchAll()
+  editM1()
+  await nextTick()
+  await deleteOutside()
+  expect(memories.selected).toMatchObject({ id: 'm1', deleted: true, content: 'saved' })
+  expect(memories.draft.content).toBe('my edit')
+  expect(memories.conflict).toBeNull()
+  createMemory.mockImplementationOnce(async body => { server.m9 = { ...memory('m9', ''), ...structuredClone(body) }; return { id: 'm9' } })
+  expect(await memories.save()).toBe(true)
+  expect(server.m9).toMatchObject({ title: 'm1', content: 'my edit', layer: 'personal' })
+  expect(memories.selected.id).toBe('m9')
+  expect(memories.dirty).toBe(false)
+  expect(memories.all.map(m => m.id).sort()).toEqual(['m2', 'm3', 'm9'])
+  expect(stored()).toEqual({})
+  expect(patchMemory).not.toHaveBeenCalled()
+})
+
+it('a set-aside edit of a deleted memory can be opened, also after a reload', async () => {
+  server.m1.layer = 'personal'
+  await memories.fetchAll()
+  editM1()
+  await nextTick()
+  memories.select(byId('m2'))
+  delete server.m1
+  setActivePinia(createPinia())
+  memories = useMemoriesStore()
+  await memories.fetchAll()
+  expect(byId('m1')).toMatchObject({ deleted: true, title: 'm1', layer: 'personal' })
+  memories.select(byId('m1'))
+  expect(memories.draft.content).toBe('my edit')
+  expect(memories.dirty).toBe(true)
+})
+
+it.each([
+  ['resetting', () => memories.resetDraft()],
+  ['deleting', () => memories.remove('m1')],
+])('%s the edit of a deleted memory lets it go', async (_, act) => {
+  editM1()
+  await nextTick()
+  await deleteOutside()
+  await act()
+  await nextTick()
+  expect(memories.selected).toBeNull()
+  expect(byId('m1')).toBeUndefined()
+  expect(stored()).toEqual({})
+  expect(deleteMemory).not.toHaveBeenCalled()
+  await memories.refreshSilently()
+  expect(byId('m1')).toBeUndefined()
+})
+
+it('a deleted memory without an edit goes away', async () => {
+  memories.select(byId('m1'))
+  await deleteOutside()
+  expect(memories.selected).toBeNull()
+  expect(byId('m1')).toBeUndefined()
+})
+
+it('a memory that comes back is no longer marked as deleted', async () => {
+  editM1()
+  await nextTick()
+  const m1 = structuredClone(server.m1)
+  await deleteOutside()
+  server.m1 = m1
+  await memories.refreshSilently()
+  expect(memories.selected.deleted).toBeUndefined()
+  expect(memories.draft.content).toBe('my edit')
+})
+
+it('an edit of a memory the list left out is not taken for deleted', async () => {
+  editM1()
+  await nextTick()
+  listMemories.mockImplementation(async () => ({ memories: list().memories.filter(m => m.id !== 'm1') }))
+  await memories.refreshSilently()
+  expect(memories.selected.id).toBe('m1')
+  expect(memories.selected.deleted).toBeUndefined()
+  getMemory.mockRejectedValue(new Error('offline'))
+  await memories.refreshSilently()
+  expect(memories.selected.id).toBe('m1')
+  expect(memories.selected.deleted).toBeUndefined()
+})
+
+it('deleting a memory with an unsaved edit never brings it back', async () => {
+  editM1()
+  await nextTick()
+  const release = holdResponse(deleteMemory, id => { delete server[id] })
+  const removed = memories.remove('m1')
+  await nextTick()
+  const refreshed = memories.refreshSilently() // the server's event arrives before the answer
+  await nextTick()
+  expect(memories.selected.deleted).toBeUndefined()
+  release()
+  await Promise.all([removed, refreshed])
+  expect(memories.selected).toBeNull()
+  expect(byId('m1')).toBeUndefined()
 })

@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -10,7 +10,8 @@ import { useTreesStore } from './trees.js'
 
 const tree = title => ({ root_id: 'r', nodes: [{ id: 'r', title, homes: [], pointers: [], reachable: true }] })
 const root = (project = 'a') => trees.get(project, 'workspace').outline?.root.title
-const change = () => { memories.all = [...memories.all] }
+let edits = 0
+const change = () => { memories.all = memories.all.map(m => ({ ...m, updated_at: ++edits })) }
 
 let memories, trees, answers
 beforeEach(() => {
@@ -106,4 +107,65 @@ it('keeps the org tree of a project apart', async () => {
   await flushPromises()
   expect(trees.get('a', 'org').outline.root.title).toBe('org root')
   expect(trees.get('a', 'workspace')).toBeUndefined()
+})
+
+describe('a change reloads only the trees it can show in', () => {
+  const id = n => `mem_${String(n).padStart(32, '0')}`
+  const mem = (n, tags, content = '') => ({ id: id(n), title: `t${n}`, content, tags })
+  const calls = () => api.getProjectTree.mock.calls.length
+  const replace = (n, memory) => memories.all.map(m => (m.id === id(n) ? memory : m))
+
+  beforeEach(async () => {
+    // a's root points at 2, tagged with another project, and at 9, which is missing.
+    memories.all = [mem(1, ['project:a']), mem(2, ['project:c']), mem(3, ['project:b']), mem(4, [])]
+    api.getProjectTree.mockResolvedValue({ root_id: id(1), nodes: [
+      { id: id(1), title: 't1', homes: [], pointers: [{ target_id: id(2), text: '' }], broken_pointers: [id(9)], reachable: true },
+      { id: id(2), title: 't2', homes: [id(1)], pointers: [], reachable: true },
+    ] })
+    await trees.load('a', 'workspace')
+  })
+
+  it.each([
+    ['nothing changed', () => [...memories.all], 1],
+    ['a memory of another project changed', () => replace(3, mem(3, ['project:b'], 'new text')), 1],
+    ['a memory of another project was added', () => [...memories.all, mem(5, ['project:b'])], 1],
+    ['its own memory changed', () => replace(1, mem(1, ['project:a'], 'new text')), 2],
+    ['a memory was added to the project', () => [...memories.all, mem(5, ['project:a'])], 2],
+    ['a memory was tagged with the project', () => replace(4, mem(4, ['project:a'])), 2],
+    ['a memory lost the project tag', () => replace(1, mem(1, [])), 2],
+    ['a memory was deleted', () => memories.all.slice(1), 2],
+    ['a memory it holds from another project changed', () => replace(2, { ...mem(2, ['project:c']), title: 'renamed' }), 2],
+    ['a missing memory it points at came back', () => [...memories.all, mem(9, [])], 2],
+    ['a memory outside now points into it', () => replace(4, mem(4, [], `[x](child:${id(2)})`)), 2],
+  ])('%s', async (_, next, expected) => {
+    memories.all = next()
+    await trees.load('a', 'workspace')
+    expect(calls()).toBe(expected)
+  })
+
+  it('a change is not forgotten after one that was skipped', async () => {
+    memories.all = replace(3, mem(3, ['project:b'], 'x'))
+    await trees.load('a', 'workspace')
+    memories.all = replace(1, mem(1, ['project:a'], 'x'))
+    await trees.load('a', 'workspace')
+    expect(calls()).toBe(2)
+  })
+
+  it('always reloads when the list may leave memories out', async () => {
+    memories.all = Array.from({ length: 1000 }, (_, i) => mem(i + 1, ['project:b']))
+    await trees.load('a', 'workspace')
+    memories.all = [...memories.all]
+    await trees.load('a', 'workspace')
+    expect(calls()).toBe(3)
+  })
+
+  it('reloads after an error, whatever changed', async () => {
+    api.getProjectTree.mockRejectedValueOnce(new Error('down'))
+    memories.all = replace(1, mem(1, ['project:a'], 'x'))
+    await trees.load('a', 'workspace')
+    expect(trees.get('a', 'workspace').error).toBe('down')
+    memories.all = [...memories.all]
+    await trees.load('a', 'workspace')
+    expect(trees.get('a', 'workspace').error).toBe('')
+  })
 })

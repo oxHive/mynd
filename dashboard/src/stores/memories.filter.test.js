@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
-const { searchMemories } = vi.hoisted(() => ({ searchMemories: vi.fn() }))
-vi.mock('../api/memories.js', () => ({ searchMemories }))
+vi.mock('../api/memories.js', () => ({}))
 
 import { useMemoriesStore } from './memories.js'
 
@@ -20,7 +19,6 @@ const reload = () => {
 
 beforeEach(() => {
   localStorage.clear()
-  searchMemories.mockReset()
   reload()
   memories.all = ['a', 'b', 'c'].map(id => mem(id))
 })
@@ -35,11 +33,10 @@ describe('search and filters', () => {
     expect([...memories.matchIds]).toEqual(['t', 'c', 'g'])
   })
 
-  it('a tag expression matches more than 50 memories, without the server', () => {
+  it('a tag expression matches more than 50 memories', () => {
     memories.all = Array.from({ length: 120 }, (_, i) => mem(`m${i}`, ['area:cli']))
     memories.searchQuery = 'tag:area:cli'
     expect(memories.filtered).toHaveLength(120)
-    expect(searchMemories).not.toHaveBeenCalled()
   })
 
   it('an unfinished expression matches nothing and recovers', () => {

@@ -44,7 +44,8 @@ memories.$onAction(({ name, after }) => {
 // The part that scrolls: focused, it takes Space and the arrow keys.
 const bodyEl = ref(null)
 const focus = () => bodyEl.value?.focus()
-defineExpose({ focus })
+const focusSuggestion = () => bodyEl.value?.querySelector('[data-accept]')?.focus()
+defineExpose({ focus, focusSuggestion })
 watch(() => memories.selected?.id, () => { if (bodyEl.value) bodyEl.value.scrollTop = 0 })
 
 const closeBtn = ref(null)
@@ -142,7 +143,7 @@ const mentionResults = computed(() => {
   if (!mention.value) return []
   const q = mention.value.query.toLowerCase()
   return memories.all
-    .filter(m => m.id !== memories.selected?.id && m.title.toLowerCase().includes(q))
+    .filter(m => m.id !== memories.selected?.id && !m.deleted && m.title.toLowerCase().includes(q))
     .slice(0, 8)
 })
 
@@ -244,7 +245,7 @@ async function keepFocus(from) {
 }
 
 async function handleSave() {
-  const wasNew = memories.creatingNew
+  const wasNew = memories.creatingNew || !!memories.selected?.deleted
   const from = document.activeElement
   try {
     const saved = await memories.save()
@@ -314,7 +315,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
             </button>
             <div class="relative">
               <button ref="flagBtn" type="button" class="hm-iconbtn" title="Flag for review" aria-label="Flag for review"
-                :aria-expanded="flagOpen"
+                :aria-expanded="flagOpen" :disabled="memories.selected.deleted"
                 @click="flagOpen = !flagOpen">
                 <span class="material-symbols-outlined" aria-hidden="true">flag</span>
               </button>
@@ -355,6 +356,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         </div>
       </div>
 
+      <div v-else-if="memories.selected?.deleted" class="conflict-banner">
+        <p class="conflict-banner__title">This memory was deleted elsewhere while you were editing.</p>
+        <p class="conflict-banner__body">Your edit is kept. Save it as a new memory, or reset to let it go.</p>
+      </div>
+
       <!-- Body -->
       <div ref="bodyEl" data-testid="details-body" tabindex="-1" class="flex-1 overflow-y-auto px-6 py-5 outline-none">
         <button v-if="path.length" type="button" class="mb-2.5 flex flex-wrap items-center gap-x-0.5 text-left text-caption text-fg-muted hover:text-accent"
@@ -380,7 +386,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
         </div>
         <div v-if="memories.selected" class="mt-4 flex items-center gap-2 text-caption text-fg-muted">
           <LayerBadge :layer="memories.selected.layer" />
-          updated {{ fmtDate(memories.selected.updated_at) }}
+          {{ memories.selected.deleted ? 'deleted' : `updated ${fmtDate(memories.selected.updated_at)}` }}
         </div>
 
         <!-- Content -->
@@ -497,7 +503,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
     <ConfirmModal
       v-if="showResetModal"
       title="Reset changes?"
-      body="Unsaved edits to this memory will be discarded and reverted to the last saved version. This cannot be undone."
+      :body="memories.selected?.deleted
+        ? 'This memory was deleted elsewhere, so your edit is all that is left of it. This cannot be undone.'
+        : 'Unsaved edits to this memory will be discarded and reverted to the last saved version. This cannot be undone.'"
       confirmLabel="Reset"
       :dangerous="true"
       @confirm="handleReset"

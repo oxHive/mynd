@@ -55,7 +55,7 @@ const section = name => w.findAll('section').find(s => s.find('h2').text().inclu
 const ids = (at = w) => at.findAll('[data-memory-id]').map(b => b.attributes('data-memory-id'))
 const arrow = name => w.find(`button[aria-label="${name}"]`)
 const row = id => w.find(`[data-memory-id="${id}"]`)
-const refresh = async () => { memories.all = memories.all.map(m => ({ ...m })); await flushPromises() }
+const refresh = async () => { memories.all = memories.all.map(m => ({ ...m, updated_at: (m.updated_at ?? 0) + 1 })); await flushPromises() }
 // d filed under l only, three indexes deep.
 const deep = () => { answers['wardn workspace'].nodes.find(n => n.id === 's').pointers = [] }
 

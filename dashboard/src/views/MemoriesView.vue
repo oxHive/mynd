@@ -131,7 +131,7 @@ const tooltipText = computed(() => {
 <template>
   <div ref="root" class="flex min-w-0 flex-1 flex-col overflow-hidden">
     <MemoriesToolbar ref="toolbar" />
-    <PendingBar @done="toolbar.focusView()" />
+    <PendingBar @done="toolbar.focusView()" @review="detail.focusSuggestion()" />
 
     <div class="relative flex min-h-0 flex-1">
       <div ref="left" data-testid="left" class="flex min-w-0 flex-1 flex-col" :inert="covered">

@@ -12,7 +12,7 @@ import { readStored } from '../../lib/localStore.js'
 import { dialogOpen } from '../../lib/overlays.js'
 import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
 
-const emit = defineEmits(['node-click', 'node-hover', 'edge-hover'])
+const emit = defineEmits(['node-hover', 'edge-hover'])
 const memories = useMemoriesStore()
 const graph = useGraphStore()
 
@@ -469,7 +469,7 @@ function draw() {
     ctx.stroke()
 
     // relationship describes target relative to source (e.g. 'parent' means
-    // target is source's parent) — see INVERSE_RELATIONSHIP in lib/connections.js.
+    // target is source's parent), see INVERSE_RELATIONSHIP in lib/connections.js.
     // Arrow always points at the child end, away from the parent end, so
     // direction reads correctly regardless of which side is source/target.
     if (link.status !== 'pending' && (link.relationship === 'parent' || link.relationship === 'child')) {
@@ -698,7 +698,6 @@ function handleClick(e) {
   const node = hitTestNode(mx, my)
   if (node) {
     openMemory(node.id)
-    emit('node-click', node.id)
     return
   }
   memories.select(null)
@@ -777,7 +776,6 @@ function handleCanvasKeydown(e) {
   if (!cur) { placeCursor(); return }
   if (arrow) { focusNode(nextInDirection(visiblePoints(), cur, e.key) ?? cur); return }
   openMemory(cur)
-  emit('node-click', cur)
 }
 
 function handleFocus() {
@@ -1051,7 +1049,7 @@ onUnmounted(() => {
 
 watch([nodeData, linkData], () => startSimulation())
 watch(() => graph.relayoutSeq, relayout)
-watch([() => graph.zoom, () => graph.pointedId, () => memories.matchIdsAnywhere, () => memories.selected?.id, shown], scheduleDraw)
+watch([() => graph.zoom, () => graph.pointedId, () => memories.matchIdsAnywhere, () => memories.selected?.id, () => memories.dirty, shown], scheduleDraw)
 watch([() => memories.projectFilter, () => memories.selected?.id], ([project, id], [wasProject = null, wasId]) => {
   if (project !== wasProject) showProject(project)
   // Closed, the cursor is held in its place, unless the view was moved by hand.

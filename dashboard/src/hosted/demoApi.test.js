@@ -35,7 +35,7 @@ describe('sample answers', () => {
     getTrustedNetworks: [], addTrustedNetwork: ['ssid:x', 'x'], removeTrustedNetwork: ['ssid:x'],
     listMemories: [1000], getMemory: [id], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
     patchMemory: [id, { title: 'a' }], addMemoryTags: [id, ['topic:a']], removeMemoryTags: [id, ['topic:a']],
-    searchMemories: ['tag:project:teapot'], deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
+    deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
     importMemories: [{}], getStatus: [], countTokens: [{ title: 'a', content: 'b' }], getProjectTree: ['teapot'],
     getSessionLogs: [50], getSyncSettings: [], getConfigFile: [], saveConfigFile: [{}], restartServer: [],
     getTagSettings: [], saveTagSettings: [data.namespaces], getContentLimitSettings: [],
@@ -178,12 +178,6 @@ describe('edits', () => {
     await expect(memories.createMemory(root)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('already has a root') })
     const big = { title: 'Big', content: 'word '.repeat(5000), tags: [], layer: 'workspace' }
     await expect(memories.createMemory(big)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('max_content_tokens') })
-  })
-
-  it('refuse a half-typed tag expression without breaking', async () => {
-    await expect(memories.searchMemories('tag:')).rejects.toMatchObject({ status: 422 })
-    const { results } = await memories.searchMemories('tag:project:teapot & tag:role:root')
-    expect(results).toHaveLength(1)
   })
 
   it('can clear everything, then start again', async () => {

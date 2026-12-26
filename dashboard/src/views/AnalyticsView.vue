@@ -18,7 +18,7 @@ const graphStore = useGraphStore()
 const analyticsStore = useAnalyticsStore()
 const ui = useUiStore()
 
-const memories = computed(() => memoriesStore.all)
+const memories = computed(() => memoriesStore.all.filter(m => !m.deleted))
 const edges = computed(() => graphStore.edges)
 const now = ref(Math.floor(Date.now() / 1000))
 // The view stays mounted, so a tab left open for days would miss new memories.

@@ -17,7 +17,10 @@ function isNewDraftFilled(d) {
   return !!(d && (d.title?.trim() || d.content?.trim() || d.tags?.some(t => !d.prefilledTags?.includes(t))))
 }
 
+export const LIST_LIMIT = 1000 // the list leaves out the oldest beyond this
+
 const draftOf = (m) => ({ title: m.title, content: m.content, tags: [...(m.tags || [])] })
+const baseOf = (m) => ({ ...draftOf(m), layer: m.layer })
 
 function differs(a, b) {
   return a.title !== b.title ||
@@ -80,7 +83,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // from switching away earlier.
   const hasNewDraft = computed(() =>
     (creatingNew.value && isNewDraftFilled(draft.value)) ||
-    Object.prototype.hasOwnProperty.call(stashedDrafts.value, NEW_DRAFT_KEY)
+    NEW_DRAFT_KEY in stashedDrafts.value
   )
 
   const search = computed(() => {
@@ -134,7 +137,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // one and dirty, or it has a stash from being switched away from earlier.
   function isDraft(id) {
     if (selected.value?.id === id) return dirty.value
-    return Object.prototype.hasOwnProperty.call(stashedDrafts.value, id)
+    return id in stashedDrafts.value
   }
 
   function persistDrafts() {
@@ -150,6 +153,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // content, and clears any stash so switching away/back won't resurrect it.
   function resetDraft() {
     if (!selected.value) return
+    if (selected.value.deleted) return forget(selected.value.id)
     if (conflict.value) selected.value = conflict.value // the last-saved content by now
     conflict.value = null
     draft.value = draftOf(selected.value)
@@ -172,9 +176,23 @@ export const useMemoriesStore = defineStore('memories', () => {
     for (;;) {
       const seen = lastWrite
       await seen
-      const data = await api.listMemories(1000)
-      if (seen === lastWrite) return data.memories ?? []
+      const { memories = [] } = await api.listMemories(LIST_LIMIT)
+      memories.push(...await editedButMissing(memories))
+      if (seen === lastWrite) return memories
     }
+  }
+
+  // The memories with an unsaved edit that a list lacks, so the edit can still be opened.
+  // One that was deleted elsewhere is made up from what the edit started from, and marked `deleted`.
+  async function editedButMissing(list) {
+    const listed = new Set(list.map(m => m.id))
+    const ids = Object.keys(stashedDrafts.value).filter(id => id !== NEW_DRAFT_KEY && !listed.has(id))
+    const found = await Promise.all(ids.map(id => api.getMemory(id).catch(e => {
+      const edit = stashedDrafts.value[id]
+      if (e.status !== 404 || !edit) return all.value.find(m => m.id === id) // can't tell: as it was
+      return { layer: 'workspace', ...(edit.base ?? { title: edit.title, content: '', tags: edit.tags }), id, deleted: true }
+    })))
+    return found.filter(Boolean)
   }
 
   async function fetchAll() {
@@ -195,7 +213,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     const match = all.value.find(m => m.id === selected.value.id)
 
     if (!match) {
-      // Memory was deleted elsewhere.
+      // Deleted elsewhere, with no unsaved edit here.
       selected.value = null
       draft.value = null
       conflict.value = null
@@ -211,9 +229,10 @@ export const useMemoriesStore = defineStore('memories', () => {
 
     // Dirty: only flag a conflict if the server version actually changed
     // underneath us (not just an unrelated field/other memory refreshing).
-    // Leave `selected`/`draft` untouched so the diff the user is looking at
-    // stays coherent until they explicitly resolve it.
+    // Then leave `selected`/`draft` untouched so the diff the user is looking
+    // at stays coherent until they explicitly resolve it.
     conflict.value = differs(match, selected.value) ? match : null
+    if (!conflict.value) selected.value = match // the same text, but it may be deleted now, or back
   }
 
   // User chose to discard their local draft and adopt the version that
@@ -247,7 +266,7 @@ export const useMemoriesStore = defineStore('memories', () => {
       unsaved = dirty.value || (saveUnderWay?.id === id && differs(draft.value, saveUnderWay.sent))
       // Only when it moved: the watcher that calls this also watches the draft.
       if (unsaved && (!draft.value.base || differs(draft.value.base, selected.value))) {
-        draft.value.base = draftOf(selected.value)
+        draft.value.base = baseOf(selected.value)
       }
     } else return
     if (unsaved) stashedDrafts.value[id] = draft.value
@@ -358,7 +377,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   // The answer to this store's own save: what was typed since is based on it.
   function applySaved(updated, sent) {
     const edit = stashedDrafts.value[updated.id]
-    if (edit) edit.base = draftOf(updated)
+    if (edit) edit.base = baseOf(updated)
     applyAnswer(updated, sent)
   }
 
@@ -366,7 +385,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     if (creatingNew.value ? !canSaveNew.value : !dirty.value || conflict.value) return false
     saving.value = true
     try {
-      return creatingNew.value ? await saveNew() : await saveEdit(selected.value.id)
+      return creatingNew.value || selected.value.deleted ? await saveNew() : await saveEdit(selected.value.id)
     } finally {
       saving.value = false
     }
@@ -392,10 +411,13 @@ export const useMemoriesStore = defineStore('memories', () => {
     })
   }
 
+  // Also for a memory that was deleted elsewhere: its edit becomes a new one.
   function saveNew() {
+    const gone = creatingNew.value ? null : selected.value
+    const key = gone?.id ?? NEW_DRAFT_KEY
     const composing = draft.value
     const sent = draftOf(composing)
-    const body = { ...sent, title: sent.title.trim(), layer: composing.layer }
+    const body = { ...sent, title: sent.title.trim(), layer: gone?.layer ?? composing.layer }
     // One turn for all of it: no list can show the memory before its draft is handed over.
     return inTurn(async () => {
       const { id } = await api.createMemory(body)
@@ -403,12 +425,13 @@ export const useMemoriesStore = defineStore('memories', () => {
       const created = await api.getMemory(id).catch(() => (
         { ...body, id, tags: [...new Set(body.tags.map(t => t.toLowerCase()))].sort() }
       ))
+      if (gone) all.value = all.value.filter(m => m.id !== key)
       if (!all.value.some(m => m.id === id)) all.value.unshift(created)
 
       // This draft, open or set aside, is now the edit of the created memory.
-      const open = creatingNew.value && draft.value === composing
-      if (open || stashedDrafts.value[NEW_DRAFT_KEY] === composing) {
-        delete stashedDrafts.value[NEW_DRAFT_KEY]
+      const open = draft.value === composing
+      if (open || stashedDrafts.value[key] === composing) {
+        delete stashedDrafts.value[key]
         stashedDrafts.value[id] = composing
       }
       if (open) {
@@ -441,8 +464,15 @@ export const useMemoriesStore = defineStore('memories', () => {
     })
   }
 
-  async function remove(id) {
-    await api.deleteMemory(id)
+  // In turn, so that no refresh takes its unsaved edit for one of a memory deleted elsewhere.
+  function remove(id) {
+    return inTurn(async () => {
+      if (!all.value.find(m => m.id === id)?.deleted) await api.deleteMemory(id)
+      forget(id)
+    })
+  }
+
+  function forget(id) {
     all.value = all.value.filter(m => m.id !== id)
     if (selected.value?.id === id) select(null)
     delete stashedDrafts.value[id]
@@ -452,9 +482,9 @@ export const useMemoriesStore = defineStore('memories', () => {
   async function clearAll() {
     await api.deleteAllMemories()
     all.value = all.value.filter(m => m.layer === 'org')
+    select(null) // first: it sets the open draft aside
     stashedDrafts.value = {}
     persistDrafts()
-    select(null)
   }
 
   return {
