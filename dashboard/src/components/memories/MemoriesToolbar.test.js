@@ -118,3 +118,17 @@ it('/ focuses search, but only on this screen and outside fields and dialogs', a
   expect(press()).toBe(false)
   dialog.remove()
 })
+
+it.each([
+  ['a full local store', 1000, 5, true],
+  ['a full org store', 5, 1000, true],
+  ['two stores below the limit', 600, 600, false],
+])('says that older memories are not searched, only while filtering: %s', async (_, local, org, cut) => {
+  const some = (n, layer) => Array.from({ length: n }, (_, i) => ({ id: `${layer}${i}`, title: 'T', content: '', tags: [], layer }))
+  memories.all = [...some(local - 1, 'workspace'), ...some(1, 'personal'), ...some(org, 'org')]
+  await w.vm.$nextTick()
+  expect(status()).not.toContain('newest')
+  await search().setValue('tag:topic:backup')
+  expect(status()).toContain(`0 of ${local + org}`)
+  expect(status().includes('only the newest 1,000 searched')).toBe(cut)
+})

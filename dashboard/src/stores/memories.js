@@ -119,6 +119,11 @@ export const useMemoriesStore = defineStore('memories', () => {
   const filtering = computed(() => looking.value || layerFilter.value !== 'all' || projectFilter.value !== null)
   // Matches the project filter hides, once the user looks for something.
   const elsewhere = computed(() => (looking.value ? inAnyProject.value.length - filtered.value.length : 0))
+  // The limit is per store: the org layer is one, the other layers share the other.
+  const listCut = computed(() => {
+    const org = all.value.filter(m => m.layer === 'org').length
+    return Math.max(org, all.value.length - org) >= LIST_LIMIT
+  })
   const projects = computed(() => [...new Set(all.value.map(m => projectOf(m.tags)).filter(Boolean))].sort())
 
   function clearFilters() {
@@ -509,7 +514,7 @@ export const useMemoriesStore = defineStore('memories', () => {
   return {
     all, selected, draft, conflict, loading, saving, dirty,
     searchQuery, layerFilter, projectFilter, tagFilters, tagMatch,
-    filtered, matchIds, matchIdsAnywhere, filtering, searchError, elsewhere, projects, passesFilters, clearFilters,
+    filtered, matchIds, matchIdsAnywhere, filtering, searchError, elsewhere, listCut, projects, passesFilters, clearFilters,
     trail, previous, goBack, reveal,
     creatingNew, canSaveNew, hasNewDraft,
     isDraft, resetDraft, resolveConflictLoadLatest, resolveConflictKeepMine,

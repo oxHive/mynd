@@ -1,7 +1,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuditStore } from '../../stores/audit.js'
-import { useMemoriesStore } from '../../stores/memories.js'
+import { LIST_LIMIT, useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 import { dialogOpen } from '../../lib/overlays.js'
 import FilterMenu from './FilterMenu.vue'
@@ -70,7 +70,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
 
     <span class="whitespace-nowrap text-caption" role="status" :class="memories.searchError ? 'text-danger' : 'text-fg-muted'">
       <template v-if="memories.searchError">{{ memories.searchError }}</template>
-      <template v-else-if="memories.filtering">{{ memories.filtered.length }} of {{ memories.all.length }}</template>
+      <template v-else-if="memories.filtering">{{ memories.filtered.length }} of {{ memories.all.length }}<span v-if="memories.listCut" class="whitespace-normal"> · only the newest {{ LIST_LIMIT.toLocaleString('en') }} searched</span></template>
       <template v-else>{{ memories.all.length }} {{ memories.all.length === 1 ? 'memory' : 'memories' }}</template>
     </span>
     <button v-if="memories.elsewhere" type="button" class="whitespace-nowrap text-caption font-semibold text-accent underline" @click="showOtherProjects">
