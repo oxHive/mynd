@@ -403,6 +403,15 @@ body {
     color: var(--on-fill);
   }
 
+  .hm-btn-gold {
+    background: var(--gold);
+    color: var(--color-inverse-surface);
+  }
+
+  .hm-btn-gold:hover:not(:disabled) {
+    opacity: .9;
+  }
+
   .hm-btn-ghost {
     background: transparent;
     color: var(--fg-muted);

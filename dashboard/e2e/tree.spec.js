@@ -60,7 +60,7 @@ test('closing the details returns focus to a row under a folded index', async ({
 test('switching to Tree shows a deeply nested open memory, without taking focus', async ({ page, api }) => {
   await createTree(api, 'alpha')
   for (let i = 0; i < 30; i++) await createMemory(api, { title: `Filler ${i}`, tags: ['project:alpha'] })
-  const { deep } = await createTree(api, 'beta', 'Far down')
+  const { deep, leaked } = await createTree(api, 'beta', 'Far down')
   await openTree(page)
   await page.getByRole('button', { name: 'Fold beta leaked' }).click()
   await page.getByRole('button', { name: 'Fold beta keys' }).click()
@@ -75,7 +75,7 @@ test('switching to Tree shows a deeply nested open memory, without taking focus'
   // Opening a row that is in view does not move the tree.
   const top = await scroller(page).evaluate(el => el.scrollTop)
   expect(top).toBeGreaterThan(0)
-  await page.getByRole('button', { name: /^beta leaked/ }).click()
+  await row(page, leaked.id).click()
   await expect(page.locator('#mem-title')).toHaveValue('beta leaked')
   expect(await scroller(page).evaluate(el => el.scrollTop)).toBe(top)
 })

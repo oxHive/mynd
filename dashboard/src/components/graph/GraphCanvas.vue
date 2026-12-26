@@ -469,7 +469,7 @@ function draw() {
     ctx.stroke()
 
     // relationship describes target relative to source (e.g. 'parent' means
-    // target is source's parent) — see MemoryDetail.vue's INVERSE_RELATIONSHIP.
+    // target is source's parent) — see INVERSE_RELATIONSHIP in lib/connections.js.
     // Arrow always points at the child end, away from the parent end, so
     // direction reads correctly regardless of which side is source/target.
     if (link.status !== 'pending' && (link.relationship === 'parent' || link.relationship === 'child')) {

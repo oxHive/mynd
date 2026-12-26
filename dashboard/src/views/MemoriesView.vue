@@ -131,7 +131,7 @@ const tooltipText = computed(() => {
 <template>
   <div ref="root" class="flex min-w-0 flex-1 flex-col overflow-hidden">
     <MemoriesToolbar ref="toolbar" />
-    <PendingBar />
+    <PendingBar @done="toolbar.focusView()" />
 
     <div class="relative flex min-h-0 flex-1">
       <div ref="left" data-testid="left" class="flex min-w-0 flex-1 flex-col" :inert="covered">
@@ -178,7 +178,7 @@ const tooltipText = computed(() => {
         </div>
       </div>
 
-      <MemoryDetail v-show="detailsShown" ref="detail" @close="memories.select(null)" />
+      <MemoryDetail v-show="detailsShown" ref="detail" :covering="narrow" @close="memories.select(null)" />
     </div>
 
     <Tooltip :visible="!hoveredNode && !!hoveredEdge" :text="tooltipText" :x="mouseX" :y="mouseY" />

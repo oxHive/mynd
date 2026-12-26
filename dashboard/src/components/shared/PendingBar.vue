@@ -1,48 +1,40 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
+import { useMemoriesStore } from '../../stores/memories.js'
+const emit = defineEmits(['done']) // the bar went away with the focus in it
 const graph = useGraphStore()
 const audit = useAuditStore()
+const memories = useMemoriesStore()
 const fixes = computed(() => audit.proposals.length)
 const edges = computed(() => graph.pendingEdges.length)
+const next = computed(() => graph.nextSuggestion(memories.selected?.id))
+
+async function resolveAll(resolve) {
+  await resolve()
+  await nextTick()
+  if (document.activeElement === document.body) emit('done')
+}
 </script>
 
 <template>
   <div v-if="(fixes || edges) && !audit.panelOpen"
-    class="flex items-center justify-between px-4 py-2 shrink-0"
-    style="background:var(--hm-warning-bg); border-bottom:0.5px solid var(--hm-warning-border)">
-    <span class="flex items-center gap-1.5" style="font-size:var(--fs-caption); color:var(--hm-warning)">
-      <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">auto_awesome</span>
-      <template v-if="fixes">{{ fixes }} audit {{ fixes === 1 ? 'fix' : 'fixes' }}</template>
-      <template v-if="fixes && edges"> and </template>
-      <template v-if="edges">{{ edges }} connection {{ edges === 1 ? 'suggestion' : 'suggestions' }}</template>
+    class="flex shrink-0 items-center gap-2.5 border-b border-gold-line bg-gold-soft px-4 py-2 text-ui text-fg">
+    <span class="material-symbols-outlined text-[18px]! text-gold" aria-hidden="true">auto_awesome</span>
+    <span v-if="fixes">
+      {{ fixes }} audit {{ fixes === 1 ? 'fix' : 'fixes' }}
+      <template v-if="edges">and {{ edges }} connection {{ edges === 1 ? 'suggestion' : 'suggestions' }}</template>
       pending review
     </span>
-    <div class="flex items-center gap-4">
-      <template v-if="edges && !fixes">
-        <button class="pending-bar__link" @click="graph.rejectAllPending()">Reject all</button>
-        <button class="hm-btn hm-btn-sm" style="background:var(--hm-accent); border-color:var(--hm-accent); color:var(--hm-bg-base); font-weight:600"
-          @click="graph.acceptAllPending()">Accept all</button>
+    <span v-else><strong class="text-fg-strong">{{ edges }}</strong> suggested {{ edges === 1 ? 'connection' : 'connections' }}</span>
+    <div class="ml-auto flex shrink-0 gap-2">
+      <button v-if="fixes" type="button" class="hm-btn hm-btn-gold hm-btn-sm" @click="audit.openPanel()">Review</button>
+      <template v-else>
+        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.rejectAllPending)">Reject all</button>
+        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.acceptAllPending)">Accept all</button>
+        <button type="button" class="hm-btn hm-btn-gold hm-btn-sm" :disabled="!next" @click="memories.reveal(next)">Review next</button>
       </template>
-      <button v-else class="hm-btn hm-btn-sm" style="background:var(--hm-accent); border-color:var(--hm-accent); color:var(--hm-bg-base); font-weight:600"
-        @click="audit.openPanel()">Review</button>
     </div>
   </div>
 </template>
-
-<style scoped>
-.pending-bar__link {
-  background: none;
-  border: none;
-  padding: 0;
-  font-size: var(--fs-micro);
-  color: var(--hm-text-secondary);
-  cursor: pointer;
-}
-
-.pending-bar__link:hover {
-  color: var(--hm-text-primary);
-  text-decoration: underline;
-}
-</style>
