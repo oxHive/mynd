@@ -329,7 +329,7 @@ pub(crate) async fn insert_memory_tx(
     )
     .await?;
 
-    set_tags_tx(tx, m.id, m.tags).await?;
+    set_tags_tx(tx, m.id, &normalize_tags(m.tags)).await?;
 
     // A (re)written memory is alive again: drop any tombstone for its id
     // so the manifest doesn't advertise both a live row and a deletion,
@@ -371,7 +371,8 @@ pub(crate) async fn insert_memory_tx(
 }
 
 /// Rewrites an existing memory's title, content and tags on `tx`, syncs its
-/// content links to edges and journals it. Returns `false` (having written
+/// content links to edges and journals it. `tags` are stored as given, so a
+/// pointer append keeps its parent's. Returns `false` (having written
 /// nothing) when no row has `id`. Shared by `update` and `store_with_parent`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn rewrite_memory_tx(
@@ -399,14 +400,14 @@ pub(crate) async fn rewrite_memory_tx(
     Ok(true)
 }
 
-/// Replaces `id`'s tags with `tags`, lowercased, on `tx`.
+/// Replaces `id`'s tags with `tags`, which the caller has normalized, on `tx`.
 async fn set_tags_tx(tx: &libsql::Transaction, id: &str, tags: &[String]) -> Result<()> {
     tx.execute("DELETE FROM memory_tags WHERE memory_id = ?1", params![id])
         .await?;
     for tag in tags {
         tx.execute(
             "INSERT OR IGNORE INTO memory_tags (memory_id, tag) VALUES (?1, ?2)",
-            params![id, tag.to_lowercase()],
+            params![id, tag.as_str()],
         )
         .await?;
     }
@@ -435,6 +436,24 @@ pub(crate) fn fts_quote(query: &str) -> String {
         .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The stored form of a tag: lowercase, without spaces around it or around
+/// its first colon, so `Project: Demo` and `project:demo` are one tag.
+pub(crate) fn normalize_tag(tag: &str) -> String {
+    let tag = tag.to_lowercase();
+    match tag.split_once(':') {
+        Some((ns, value)) => format!("{}:{}", ns.trim(), value.trim()),
+        None => tag.trim().to_string(),
+    }
+}
+
+/// Each tag normalized, sorted and without duplicates.
+pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = tags.iter().map(|t| normalize_tag(t)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Rejects tags that are empty/whitespace-only or unreasonably long.
@@ -509,14 +528,12 @@ pub(crate) fn compute_hive_content_hash(
     memory_type: &str,
 ) -> String {
     use sha2::{Digest, Sha256};
-    let mut sorted_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
-    sorted_tags.sort_unstable();
     let mut hasher = Sha256::new();
     hasher.update(title.as_bytes());
     hasher.update(b"\0");
     hasher.update(content.as_bytes());
     hasher.update(b"\0");
-    hasher.update(sorted_tags.join(",").as_bytes());
+    hasher.update(normalize_tags(tags).join(",").as_bytes());
     hasher.update(b"\0");
     hasher.update(layer.as_bytes());
     hasher.update(b"\0");
@@ -598,6 +615,7 @@ pub(crate) async fn validate_tags_against_registry(
     store: &SqliteStore,
     tags: &[String],
 ) -> Result<()> {
+    let tags = &normalize_tags(tags);
     let registry = store.tag_namespace_registry().await;
     let Some(obj) = registry.as_object() else {
         return validate_project_singleton_fallback(tags);
@@ -890,13 +908,13 @@ impl SqliteStore {
         }
     }
 
-    /// Number of memories carrying `tag` (matched lowercased, as tags are stored).
+    /// Number of memories carrying `tag` (normalized, as tags are stored).
     pub async fn count_tagged(&self, tag: &str) -> Result<i64> {
         let mut rows = self
             .conn
             .query(
                 "SELECT COUNT(DISTINCT memory_id) FROM memory_tags WHERE tag = ?1",
-                params![tag.to_lowercase()],
+                params![normalize_tag(tag)],
             )
             .await?;
         match rows.next().await? {
@@ -920,7 +938,7 @@ impl SqliteStore {
                      ORDER BY m.created_at, m.id LIMIT 1"
                 );
                 self.conn
-                    .query(&sql, params![format!("project:{}", p.to_lowercase())])
+                    .query(&sql, params![normalize_tag(&format!("project:{p}"))])
                     .await?
             }
             None => {
@@ -949,9 +967,11 @@ impl SqliteStore {
     // ponytail: check runs outside the write lock, so two concurrent root
     // creations can both pass; the audit reports duplicates if that happens.
     pub async fn check_root_unique(&self, id: &str, tags: &[String]) -> Result<()> {
-        let Some(scope) = root_scope(tags) else {
+        let Some(scope) = root_scope(&normalize_tags(tags)) else {
             return Ok(());
         };
+        // Stored tags stay raw: a spaced `project: x` the V13 cleanup left
+        // alone does not hold the root of `x`, so an edit must not claim it.
         if root_scope(&self.fetch_tags(id).await?) == Some(scope.clone()) {
             return Ok(());
         }
@@ -1043,6 +1063,7 @@ impl SqliteStore {
         tags: &[String],
     ) -> Result<bool> {
         validate_tag_format(tags)?;
+        let tags = &normalize_tags(tags);
         validate_tags_against_registry(self, tags).await?;
         let Some(current) = self.recall_by_id(id).await? else {
             return Ok(false);
@@ -1063,21 +1084,14 @@ impl SqliteStore {
         Ok(true)
     }
 
-    /// Merges `tags` into the memory's existing tag set (dedup via
-    /// `INSERT OR IGNORE`, same as `store`). Returns `false` if the memory
+    /// Merges `tags` into the memory's existing tag set. Returns `false` if the memory
     /// doesn't exist. Runs the same format/cardinality validation as
     /// `store`/`update`, checked against the *merged* set.
     pub async fn add_tags(&self, id: &str, tags: &[String]) -> Result<bool> {
         let Some(current) = self.recall_by_id(id).await? else {
             return Ok(false);
         };
-        let mut merged = current.tags.clone();
-        for t in tags {
-            let lower = t.to_lowercase();
-            if !merged.contains(&lower) {
-                merged.push(lower);
-            }
-        }
+        let merged = normalize_tags(&[current.tags.as_slice(), tags].concat());
         validate_tag_format(&merged)?;
         validate_tags_against_registry(self, &merged).await?;
         self.check_root_unique(id, &merged).await?;
@@ -1092,13 +1106,7 @@ impl SqliteStore {
         );
         let _w = self.write().await;
         let tx = self.begin().await?;
-        for t in tags {
-            tx.execute(
-                "INSERT OR IGNORE INTO memory_tags (memory_id, tag) VALUES (?1, ?2)",
-                params![id, t.to_lowercase()],
-            )
-            .await?;
-        }
+        set_tags_tx(&tx, id, &merged).await?;
         tx.execute(
             "UPDATE memories SET updated_at = ?2, hive_content_hash = ?3 WHERE id = ?1",
             params![id, now, hive_hash],
@@ -1115,13 +1123,13 @@ impl SqliteStore {
         let Some(current) = self.recall_by_id(id).await? else {
             return Ok(false);
         };
-        let removed_lower: Vec<String> = tags.iter().map(|t| t.to_lowercase()).collect();
-        let remaining: Vec<String> = current
+        let removed = normalize_tags(tags);
+        // Split by the stored text, so a tag kept with a space can be removed.
+        let (dropped, remaining): (Vec<String>, Vec<String>) = current
             .tags
             .iter()
-            .filter(|t| !removed_lower.contains(t))
             .cloned()
-            .collect();
+            .partition(|t| removed.contains(&normalize_tag(t)));
         // Dropping project:* moves a root's claim to the org-wide scope.
         self.check_root_unique(id, &remaining).await?;
         let now = chrono_now();
@@ -1134,10 +1142,10 @@ impl SqliteStore {
         );
         let _w = self.write().await;
         let tx = self.begin().await?;
-        for t in tags {
+        for t in dropped {
             tx.execute(
                 "DELETE FROM memory_tags WHERE memory_id = ?1 AND tag = ?2",
-                params![id, t.to_lowercase()],
+                params![id, t],
             )
             .await?;
         }
@@ -1218,7 +1226,7 @@ impl SqliteStore {
     pub async fn memory_tree(&self, project: &str) -> Result<MemoryTree> {
         use std::collections::{HashMap, HashSet, VecDeque};
 
-        let project_tag = format!("project:{}", project.to_lowercase());
+        let project_tag = normalize_tag(&format!("project:{project}"));
         let root_id = self.find_root(Some(project)).await?.map(|r| r.id);
         let all = self.list_memories(100_000, 0).await?;
         let by_id: HashMap<&str, &MemoryEntry> = all.iter().map(|m| (m.id.as_str(), m)).collect();

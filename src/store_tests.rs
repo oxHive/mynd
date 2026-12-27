@@ -3225,3 +3225,121 @@ async fn count_tagged_counts_memories_with_the_exact_tag() {
     assert_eq!(store.count_tagged("project:demo").await.unwrap(), 2);
     assert_eq!(store.count_tagged("project:none").await.unwrap(), 0);
 }
+
+#[test]
+fn normalize_tag_trims_around_the_tag_and_its_first_colon() {
+    for (raw, want) in [
+        ("project: demo", "project:demo"),
+        (" Project : Demo ", "project:demo"),
+        ("\u{a0}rust\t", "rust"),
+        ("topic:a b", "topic:a b"),
+        ("link: http://x: y", "link:http://x: y"),
+    ] {
+        assert_eq!(normalize_tag(raw), want);
+    }
+}
+
+#[tokio::test]
+async fn spaced_and_plain_forms_are_stored_as_one_tag() {
+    let (s, _dir) = make_store().await;
+    let tags = ["project: demo".to_string(), "project:demo".to_string()];
+    s.store(&test_row("mem_1", "t", "c", &tags)).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(entry.tags, ["project:demo"]);
+}
+
+#[tokio::test]
+async fn spaced_project_tags_still_count_as_two_projects() {
+    let (s, _dir) = make_store().await;
+    let tags = [" project:a".to_string(), "project:b".to_string()];
+    let err = s
+        .store(&test_row("mem_1", "t", "c", &tags))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("at most one project"), "{err}");
+}
+
+#[tokio::test]
+async fn spaced_root_is_refused_when_the_project_has_one() {
+    let (s, _dir) = make_store().await;
+    let tags = ["role:root".to_string(), "project:demo".to_string()];
+    s.store(&test_row("mem_1", "t", "c", &tags)).await.unwrap();
+    let spaced = ["role:root".to_string(), "project: demo".to_string()];
+    assert!(s.check_root_unique("mem_2", &spaced).await.is_err());
+}
+
+#[tokio::test]
+async fn editing_an_uncleaned_second_root_is_refused() {
+    let (s, _dir) = make_store().await;
+    let tags = ["role:root".to_string(), "project:demo".to_string()];
+    s.store(&test_row("mem_1", "t", "c", &tags)).await.unwrap();
+    s.store(&test_row("mem_2", "t", "c", &[])).await.unwrap();
+    // As the V13 cleanup leaves it: a spaced project next to the real root.
+    s.conn
+        .execute_batch(
+            "INSERT INTO memory_tags VALUES ('mem_2', 'role:root'), ('mem_2', 'project: demo');",
+        )
+        .await
+        .unwrap();
+    let stored = s.recall_by_id("mem_2").await.unwrap().unwrap().tags;
+    let err = s.update("mem_2", "t2", "c", &stored).await.unwrap_err();
+    assert!(err.to_string().contains("already has a root"), "{err}");
+}
+
+#[tokio::test]
+async fn add_and_remove_tags_ignore_spaces() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    s.add_tags("mem_1", &["topic: a".into()]).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(entry.tags, ["topic:a"]);
+    s.remove_tags("mem_1", &[" topic:a ".into()]).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert!(entry.tags.is_empty(), "{:?}", entry.tags);
+}
+
+#[tokio::test]
+async fn remove_tags_drops_a_tag_stored_with_a_space() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    s.conn
+        .execute_batch("INSERT INTO memory_tags VALUES ('mem_1', 'topic: a');")
+        .await
+        .unwrap();
+    s.remove_tags("mem_1", &["topic:a".into()]).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert!(entry.tags.is_empty(), "{:?}", entry.tags);
+}
+
+#[test]
+fn stored_hash_ignores_spaces_and_case() {
+    let hash =
+        |tag: &str| compute_hive_content_hash("t", "c", &[tag.to_string()], "workspace", "project");
+    assert_eq!(hash("Project: Demo"), hash("project:demo"));
+}
+
+#[tokio::test]
+async fn lookups_accept_a_spaced_tag() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &["project:demo".into()]))
+        .await
+        .unwrap();
+    assert_eq!(s.count_tagged("project: demo").await.unwrap(), 1);
+    let expr = crate::tag_query::TagExpr::and_all(&["project: demo".into()]).unwrap();
+    assert_eq!(s.find_by_tag_expr(&expr).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn filing_under_an_uncleaned_parent_keeps_its_tags() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    s.conn
+        .execute_batch("INSERT INTO memory_tags VALUES ('mem_1', 'project: demo');")
+        .await
+        .unwrap();
+    s.store_with_parent(&test_row("mem_2", "t", "c", &[]), "mem_1", "child")
+        .await
+        .unwrap();
+    let parent = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(parent.tags, ["project: demo"]);
+}

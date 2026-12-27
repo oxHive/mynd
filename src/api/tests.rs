@@ -4028,3 +4028,42 @@ async fn org_members_503_when_never_fetched() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(json["error"], "Wardn has not answered yet");
 }
+
+#[tokio::test]
+async fn spaced_project_tag_shows_in_the_tree() {
+    let (app, _dir) = test_router().await;
+    let body = memory_body("With space", "a", &["project: demo"]);
+    let (status, _) = req(app.clone(), "POST", "/api/v1/memories", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let uri = "/api/v1/projects/demo/tree?layer=workspace";
+    let (_, tree) = req(app, "GET", uri, None).await;
+    assert_eq!(tree["nodes"].as_array().unwrap().len(), 1, "{tree}");
+}
+
+#[tokio::test]
+async fn import_checks_trimmed_tags_before_writing() {
+    let (app, store, _dir) = test_router_with_store().await;
+    let body = json!({ "memories": [
+        { "id": "mem_good", "title": "a", "content": "b" },
+        { "id": "mem_bad", "title": "a", "content": "b", "tags": [" project:a", "project:b"] },
+    ] });
+    let (status, _) = req(app, "POST", "/api/v1/import", Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(store.count().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn removing_a_spaced_tag_checks_the_root_first() {
+    let (app, _dir) = test_router().await;
+    let org = memory_body("Org root", "a", &["role:root"]);
+    req(app.clone(), "POST", "/api/v1/memories", Some(org)).await;
+    let root = memory_body("Root", "a", &["role:root", "project:demo"]);
+    let (_, created) = req(app.clone(), "POST", "/api/v1/memories", Some(root)).await;
+    let uri = format!(
+        "/api/v1/memories/{}/tags/remove",
+        created["id"].as_str().unwrap()
+    );
+    let body = json!({ "tags": ["project: demo"] });
+    let (status, _) = req(app, "POST", &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
