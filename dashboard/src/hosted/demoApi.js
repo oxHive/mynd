@@ -1,6 +1,7 @@
 // The API of src/api/, answered from memory for the hosted demo. Nothing here sends a request.
 // Field names and rules follow the Rust handlers; a change there needs the same change here.
 import { version } from '../../package.json'
+import { cleanTag } from '../lib/filter.js'
 import { sampleData, tokensOf } from './sampleData.js'
 
 let db
@@ -51,7 +52,7 @@ function syncEdges(m) {
 }
 
 const projectOf = tags => tags.find(t => t.startsWith('project:'))?.slice(8)
-const cleanTags = tags => [...new Set(tags.map(t => t.toLowerCase()))].sort()
+const cleanTags = tags => [...new Set(tags.map(cleanTag))].sort()
 
 function write(m, fields) {
   const next = { ...m, ...fields, tags: cleanTags(fields.tags ?? m.tags) }

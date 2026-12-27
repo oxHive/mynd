@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, nextTick, useId } from 'vue'
 import { useTagSettingsStore } from '../../stores/tagSettings.js'
+import { cleanTag } from '../../lib/filter.js'
 import TagChip from './TagChip.vue'
 import ConfirmModal from './ConfirmModal.vue'
 
@@ -27,16 +28,16 @@ const displayTags = computed(() => {
 })
 
 const suggestions = computed(() => {
-  const raw = inputValue.value.trim()
+  const raw = cleanTag(inputValue.value)
   if (!raw) return []
   const colonIdx = raw.indexOf(':')
   if (colonIdx === -1) {
     return Object.keys(tagSettings.namespaces)
-      .filter(ns => ns.startsWith(raw.toLowerCase()))
+      .filter(ns => ns.startsWith(raw))
       .map(ns => `${ns}:`)
   }
-  const ns = raw.slice(0, colonIdx).toLowerCase()
-  const partial = raw.slice(colonIdx + 1).toLowerCase()
+  const ns = raw.slice(0, colonIdx)
+  const partial = raw.slice(colonIdx + 1)
   const entry = tagSettings.namespaces[ns]
   if (!entry) return []
   return entry.values
@@ -79,7 +80,7 @@ function rejectionReason(tag) {
 }
 
 function commit(rawTag) {
-  const tag = rawTag.trim().toLowerCase()
+  const tag = cleanTag(rawTag)
   if (!tag) return
   const reason = rejectionReason(tag)
   if (reason) {
@@ -94,7 +95,7 @@ function commit(rawTag) {
 }
 
 function handleEdit(oldTag, rawNewTag) {
-  const newTag = rawNewTag.trim().toLowerCase()
+  const newTag = cleanTag(rawNewTag)
   if (!newTag || newTag === oldTag) return
   const reason = rejectionReason(newTag)
   if (reason) {
