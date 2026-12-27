@@ -298,7 +298,8 @@ async fn sync_relationship_edges(
     Ok(())
 }
 
-/// Inserts or overwrites one memory row with its tags on `tx`, clears its
+/// Inserts or overwrites one memory row with its tags, which the caller has
+/// normalized, on `tx`, clears its
 /// tombstone, syncs its content links to edges and journals it. Shared by
 /// `store_with_timestamp` and `store_with_parent`.
 pub(crate) async fn insert_memory_tx(
@@ -329,7 +330,7 @@ pub(crate) async fn insert_memory_tx(
     )
     .await?;
 
-    set_tags_tx(tx, m.id, &normalize_tags(m.tags)).await?;
+    set_tags_tx(tx, m.id, m.tags).await?;
 
     // A (re)written memory is alive again: drop any tombstone for its id
     // so the manifest doesn't advertise both a live row and a deletion,
@@ -400,7 +401,7 @@ pub(crate) async fn rewrite_memory_tx(
     Ok(true)
 }
 
-/// Replaces `id`'s tags with `tags`, which the caller has normalized, on `tx`.
+/// Replaces `id`'s tags with `tags`, stored as given, on `tx`.
 async fn set_tags_tx(tx: &libsql::Transaction, id: &str, tags: &[String]) -> Result<()> {
     tx.execute("DELETE FROM memory_tags WHERE memory_id = ?1", params![id])
         .await?;
@@ -454,6 +455,17 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The tags to store for a memory from a peer or an export. Those paths accept
+/// a second root, so a root's tags stay spaced: trimmed, a forgotten
+/// `project: x` root could replace the real one. A local edit checks for that.
+fn received_tags(tags: &[String]) -> Vec<String> {
+    let clean = normalize_tags(tags);
+    if root_scope(&clean).is_none() {
+        return clean;
+    }
+    tags.iter().map(|t| t.to_lowercase()).collect()
 }
 
 /// Rejects tags that are empty/whitespace-only or unreasonably long.
@@ -755,7 +767,9 @@ impl SqliteStore {
         // max_content_tokens.
         self.check_content_size(m.title, m.content).await?;
         self.check_root_unique(m.id, m.tags).await?;
-        self.store_with_timestamp(m, chrono_now()).await
+        let tags = &normalize_tags(m.tags);
+        self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
+            .await
     }
 
     /// Import's write: like `store`, but never refuses a second root for a
@@ -763,7 +777,9 @@ impl SqliteStore {
     /// two roots must import again; `/memory-audit` reports the duplicate.
     pub async fn restore(&self, m: &NewMemoryRow<'_>) -> Result<()> {
         self.check_content_size(m.title, m.content).await?;
-        self.store_with_timestamp(m, chrono_now()).await
+        let tags = &received_tags(m.tags);
+        self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
+            .await
     }
 
     /// Like `store`, but stamps `updated_at` (and `created_at` for a brand-new
@@ -817,6 +833,8 @@ impl SqliteStore {
         parent_id: &str,
         pointer: &str,
     ) -> Result<ParentAppend> {
+        let tags = &normalize_tags(m.tags);
+        let m = &NewMemoryRow { tags, ..*m };
         let pointer = validate_pointer(pointer)?;
         if parent_id == m.id {
             return Err(anyhow!("a memory cannot be its own parent"));
@@ -1124,14 +1142,14 @@ impl SqliteStore {
             return Ok(false);
         };
         let removed = normalize_tags(tags);
-        // Split by the stored text, so a tag kept with a space can be removed.
-        let (dropped, remaining): (Vec<String>, Vec<String>) = current
-            .tags
-            .iter()
-            .cloned()
-            .partition(|t| removed.contains(&normalize_tag(t)));
+        let mut remaining = current.tags.clone();
+        remaining.retain(|t| !removed.contains(&normalize_tag(t)));
         // Dropping project:* moves a root's claim to the org-wide scope.
         self.check_root_unique(id, &remaining).await?;
+        // Two projects may still be left, one of them spaced: keep those as is.
+        if self.check_tags(&remaining).await.is_ok() {
+            remaining = normalize_tags(&remaining);
+        }
         let now = chrono_now();
         let hive_hash = compute_hive_content_hash(
             &current.title,
@@ -1142,13 +1160,7 @@ impl SqliteStore {
         );
         let _w = self.write().await;
         let tx = self.begin().await?;
-        for t in dropped {
-            tx.execute(
-                "DELETE FROM memory_tags WHERE memory_id = ?1 AND tag = ?2",
-                params![id, t],
-            )
-            .await?;
-        }
+        set_tags_tx(&tx, id, &remaining).await?;
         tx.execute(
             "UPDATE memories SET updated_at = ?2, hive_content_hash = ?3 WHERE id = ?1",
             params![id, now, hive_hash],
@@ -2620,16 +2632,17 @@ impl SqliteStore {
         // An older peer compares raw tags: with an equal timestamp it would
         // record a conflict on every sync, one second newer it takes the
         // trimmed form.
+        let tags = received_tags(&incoming.tags);
         let trimmed = incoming
             .tags
             .iter()
-            .any(|t| normalize_tag(t) != t.to_lowercase());
+            .any(|t| !tags.contains(&t.to_lowercase()));
         self.store_with_timestamp(
             &NewMemoryRow {
                 id: &incoming.id,
                 title: &incoming.title,
                 content: &incoming.content,
-                tags: &incoming.tags,
+                tags: &tags,
                 token_count: incoming.token_count,
                 layer: &incoming.layer,
                 memory_type: &incoming.memory_type,

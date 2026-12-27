@@ -451,6 +451,7 @@ impl SqliteStore {
                 } => {
                     let id = &ids[r#ref];
                     let content = substitute_refs(content, &ids);
+                    let tags = &normalize_tags(tags);
                     validate_tags_against_registry(self, tags).await?;
                     self.check_content_size(title, &content).await?;
                     self.check_root_unique(id, tags).await?;

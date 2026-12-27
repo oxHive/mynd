@@ -3407,3 +3407,61 @@ async fn incoming_memory_with_refused_tags_is_skipped() {
     assert!(matches!(outcome, ApplyOutcome::KeptLocal));
     assert_eq!(s.count().await.unwrap(), 0);
 }
+
+// A forgotten root, spaced and older, must not become the root of `demo` by
+// arriving from a peer or an export, whichever of the two arrives first.
+#[tokio::test]
+async fn received_spaced_root_does_not_replace_the_real_one() {
+    let ts = chrono_now() - 1000;
+    let mut forgotten = incoming_with_tags(&["role:root", "Project: Demo"], ts);
+    forgotten.id = "mem_a".to_string();
+    let mut real = incoming_with_tags(&["role:root", "project:demo"], ts + 10);
+    real.id = "mem_b".to_string();
+    for order in [[&forgotten, &real], [&real, &forgotten]] {
+        let (peer, _dir) = make_store().await;
+        let (import, _dir) = make_store().await;
+        for m in order {
+            peer.apply_incoming_memory(m, None).await.unwrap();
+            import
+                .restore(&test_row(&m.id, &m.title, &m.content, &m.tags))
+                .await
+                .unwrap();
+        }
+        for s in [peer, import] {
+            let root = s.find_root(Some("demo")).await.unwrap().unwrap();
+            assert_eq!(root.id, "mem_b");
+            let kept = s.recall_by_id("mem_a").await.unwrap().unwrap();
+            assert_eq!(kept.tags, ["project: demo", "role:root"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn removing_one_of_two_projects_trims_the_other() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    s.conn
+        .execute_batch(
+            "INSERT INTO memory_tags VALUES ('mem_1', ' project:a'), ('mem_1', 'project:b');",
+        )
+        .await
+        .unwrap();
+    s.remove_tags("mem_1", &["project:b".into()]).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(entry.tags, ["project:a"]);
+}
+
+#[tokio::test]
+async fn removing_a_tag_keeps_two_projects_as_stored() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    s.conn
+        .execute_batch(
+            "INSERT INTO memory_tags VALUES ('mem_1', ' project:a'), ('mem_1', 'project:b'), ('mem_1', 'x');",
+        )
+        .await
+        .unwrap();
+    s.remove_tags("mem_1", &["x".into()]).await.unwrap();
+    let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(entry.tags, [" project:a", "project:b"]);
+}

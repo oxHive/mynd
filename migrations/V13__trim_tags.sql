@@ -30,9 +30,9 @@ INSERT OR IGNORE INTO memory_tags (memory_id, tag)
 SELECT memory_id, clean FROM _tag_cleanup
 WHERE clean != tag AND memory_id IN (SELECT memory_id FROM _tag_cleanup_ids);
 
-DELETE FROM memory_tags WHERE EXISTS (
-    SELECT 1 FROM _tag_cleanup c JOIN _tag_cleanup_ids i ON i.memory_id = c.memory_id
-    WHERE c.memory_id = memory_tags.memory_id AND c.tag = memory_tags.tag AND c.clean != c.tag);
+DELETE FROM memory_tags WHERE (memory_id, tag) IN (
+    SELECT memory_id, tag FROM _tag_cleanup
+    WHERE clean != tag AND memory_id IN (SELECT memory_id FROM _tag_cleanup_ids));
 
 UPDATE memories SET updated_at = updated_at + 1, hive_content_hash = NULL
 WHERE id IN (SELECT memory_id FROM _tag_cleanup_ids);
