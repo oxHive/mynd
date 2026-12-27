@@ -43,8 +43,9 @@ jobs:
   hosted-site:
     needs: release
     # Keep !failure() && !cancelled(): without them GitHub skips this job, because
-    # some jobs inside `release` are always skipped.
-    if: ${{ !failure() && !cancelled() && !contains(github.ref_name, '-rc') }}
+    # some jobs inside `release` are always skipped. The result check covers a
+    # build that never got a runner: that is `cancelled`, not a failure.
+    if: ${{ !failure() && !cancelled() && needs.release.result != 'cancelled' && !contains(github.ref_name, '-rc') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
