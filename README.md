@@ -572,7 +572,7 @@ wardn_url = "https://wardn.example.com"   # optional
 
 `wardn_url` points at your team's Wardn server. With it, `/api/v1/status` reports the org's name, your account and role, and whether Wardn answered, and `GET /api/v1/org/members` lists the members. The access key is read from the OS keychain (service `mynd-wardn`, account: the Wardn URL), never from this file.
 
-Org-layer memories are visible and editable everywhere personal/workspace memories are — MCP tools, the REST API, and the dashboard (Memories list, Graph view, and the layer picker, which disables "org" until `[org_sync]` is configured). They live in a separate local database (`org.db`, next to `memories.db`) and sync independently of `[sync]`. `memory_store` accepts `layer: "personal" | "workspace" | "org"` (default `workspace`).
+Org-layer memories are visible and editable everywhere personal/workspace memories are — MCP tools, the REST API, and the dashboard (Memories as a graph, list or tree, and the layer picker, which disables "org" until `[org_sync]` is configured). They live in a separate local database (`org.db`, next to `memories.db`) and sync independently of `[sync]`. `memory_store` accepts `layer: "personal" | "workspace" | "org"` (default `workspace`).
 
 Mynd ships with no access control of its own — org CRUD is as open as personal/workspace. Multi-user access control for a shared org store is `hivemind-gateway`'s job, not yet built.
 

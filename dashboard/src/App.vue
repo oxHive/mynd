@@ -18,7 +18,6 @@ import UpdateModal from './components/update/UpdateModal.vue'
 import Toast from './components/shared/Toast.vue'
 import AnalyticsView from './views/AnalyticsView.vue'
 import MemoriesView from './views/MemoriesView.vue'
-import GraphView from './views/GraphView.vue'
 import FeedbackView from './views/FeedbackView.vue'
 import SettingsView from './views/SettingsView.vue'
 
@@ -34,18 +33,25 @@ const hive = useHiveStore()
 useThemeStore() // applies data-theme to <html> as soon as the store is created
 useFontScaleStore() // applies zoom to <html> as soon as the store is created
 
-const VIEWS = ['analytics', 'memories', 'graph', 'feedback', 'settings']
+const VIEWS = ['analytics', 'memories', 'feedback', 'settings']
 const apiBase = window.MYND_API || 'http://localhost:3456'
 let pollInterval
 let eventSource
 let unmounted = false
 
+// Graph was a page of its own: its address opens Memories on the graph.
+const isGraphAddress = () => location.hash === '#/graph'
+const viewInAddress = () => (isGraphAddress() ? 'memories' : location.hash.replace('#/', ''))
+
 function applyHash() {
-  const h = location.hash.replace('#/', '')
-  if (VIEWS.includes(h)) ui.requestActiveView(h)
+  const view = viewInAddress()
+  if (!VIEWS.includes(view)) return
+  ui.requestActiveView(view)
+  if (isGraphAddress()) ui.memoriesView = 'graph'
 }
 
-watch(() => ui.activeView, v => { location.hash = '#/' + v })
+// Rewriting an address that already leads here would add a history entry Back can't get past.
+watch(() => ui.activeView, v => { if (viewInAddress() !== v) location.hash = '#/' + v })
 
 onMounted(async () => {
   applyHash()
@@ -135,7 +141,6 @@ onBeforeUnmount(() => {
         <main class="flex min-h-0 flex-1 overflow-hidden">
           <AnalyticsView v-show="ui.activeView === 'analytics'" />
           <MemoriesView v-show="ui.activeView === 'memories'" />
-          <GraphView v-show="ui.activeView === 'graph'" />
           <FeedbackView v-show="ui.activeView === 'feedback'" />
           <SettingsView v-show="ui.activeView === 'settings'" />
         </main>

@@ -47,6 +47,7 @@ async function tabTo(page, locator, max = 80) {
 const live = page => page.locator('canvas ~ [aria-live="polite"]').textContent()
 const hint = page => page.locator('.kbhint')
 const panel = page => page.getByRole('region', { name: 'Memory details' })
+const panelTitle = page => panel(page).locator('#mem-title')
 
 // Counts --accent pixels along row y, across the hex ring's left flat side
 // (8px outside a node of radius ~11 centered at x).
@@ -111,10 +112,10 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { a, b } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
-    await expect(panel(page)).toContainText(a.title)
+    await expect(panelTitle(page)).toHaveValue(a.title)
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press(' ')
-    await expect(panel(page)).toContainText(b.title)
+    await expect(panelTitle(page)).toHaveValue(b.title)
     await expect(page.locator('canvas')).toBeFocused()
     // That Space opened B without also toggling pan mode (which would swallow node clicks).
     const box = await page.locator('canvas').boundingBox()
@@ -126,14 +127,14 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { a, c } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(a.title)     // cursor on A
-    const search = page.getByRole('textbox', { name: 'Find a memory in the graph' })
+    const search = page.getByRole('textbox', { name: 'Search memories' })
     await search.fill('gamma')
     await search.press('Enter')
-    await expect(panel(page)).toContainText(c.title)
+    await expect(panelTitle(page)).toHaveValue(c.title)
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(c.title)
     await page.keyboard.press('Enter')
-    await expect(panel(page)).toContainText(c.title)
+    await expect(panelTitle(page)).toHaveValue(c.title)
   })
 
   test('a mouse click shows no ring until a key is pressed', async ({ page, api }) => {
@@ -159,11 +160,14 @@ test.describe('graph keyboard (MYND-007)', () => {
   })
 
   test('a click ends keyboard mode: Space pans, and Escape leaves pan mode before it closes the panel', async ({ page, api }) => {
-    const { cx, cy } = await seedGraph(page, api)
+    const { cy } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
-    await page.keyboard.press('Enter')                       // the panel shows A
+    await page.keyboard.press('Enter')                       // the panel shows A, and the narrowed canvas centers it
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')).x)).not.toBe(0)
+    await page.waitForTimeout(400)                           // the camera is stored before it arrives
     const box = await page.locator('canvas').boundingBox()
-    await page.mouse.click(box.x + cx, box.y + cy)           // click A
+    await page.mouse.click(box.x + box.width / 2, box.y + cy) // click A
+    await expect(panel(page)).toBeVisible()
     await expect(hint(page)).toHaveCount(0)
     await page.keyboard.press(' ')
     await page.mouse.move(box.x + 40, box.y + 40)
@@ -176,14 +180,16 @@ test.describe('graph keyboard (MYND-007)', () => {
 
   test('opening a node near the right edge keeps it in view beside the panel', async ({ page, api }) => {
     const { cx } = await seedGraph(page, api)
-    // Camera so A sits 220px from the right edge: inside the 70px margin now, under the 280px panel once it opens.
+    // Camera so A sits 220px from the right edge: inside the 70px margin now, under the panel once it opens.
     await page.evaluate(x => localStorage.setItem('mynd.graph.camera', JSON.stringify({ x, y: 0, k: 1 })), cx - 220)
     await page.reload()
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
     await expect(panel(page)).toBeVisible()
-    // translateTo centers A in the narrowed canvas: camera x = (2cx - 280) / 2 - cx.
-    await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))).x).toBeCloseTo(-140, 0)
+    // translateTo centers A in the narrowed canvas: camera x = its width / 2 - cx.
+    const { width } = await page.locator('canvas').boundingBox()
+    expect(width).toBeLessThanOrEqual(cx + 1) // half and half
+    await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))).x).toBeCloseTo(width / 2 - cx, 0)
   })
 
   test('tabbing back in starts on the selection, not where the cursor was left', async ({ page, api }) => {
@@ -201,14 +207,16 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { a, c } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(a.title)     // cursor on A, which the filter is about to dim
-    await page.getByRole('button', { name: 'Workspace' }).click()
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+    await page.getByRole('button', { name: 'Done' }).click()
     await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex') })
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(c.title)     // C is the only workspace node
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => live(page)).toContain(c.title)     // A is above but dimmed
     await page.keyboard.press('Enter')
-    await expect(panel(page)).toContainText(c.title)
+    await expect(panelTitle(page)).toHaveValue(c.title)
   })
 
   test('blur hides the ring and the hint', async ({ page, api }) => {
@@ -261,7 +269,7 @@ test.describe('graph keyboard (MYND-007)', () => {
     await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
-    await page.getByRole('textbox', { name: 'Find a memory in the graph' }).focus()
+    await page.getByRole('textbox', { name: 'Search memories' }).focus()
     await page.keyboard.press('Escape')
     await expect(panel(page)).toBeVisible()
   })
@@ -270,9 +278,9 @@ test.describe('graph keyboard (MYND-007)', () => {
     await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
-    await page.locator('aside > nav button', { hasText: /memories/i }).click()
+    await page.locator('aside > nav button', { hasText: /analytics/i }).click()
     await page.keyboard.press('Escape')
-    await page.locator('aside > nav button', { hasText: /graph/i }).click()
+    await page.locator('aside > nav button', { hasText: /memories/i }).click()
     await expect(panel(page)).toBeVisible()
   })
 
@@ -280,10 +288,10 @@ test.describe('graph keyboard (MYND-007)', () => {
     const { b } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')
-    const row = page.locator('.conn-row', { hasText: b.title })
+    const row = panel(page).locator('.conn-row', { hasText: b.title })
     await tabTo(page, row)
     await page.keyboard.press('Enter')
-    await expect(panel(page)).toContainText(b.title)
+    await expect(panelTitle(page)).toHaveValue(b.title)
     expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
   })
 })

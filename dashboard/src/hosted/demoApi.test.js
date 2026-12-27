@@ -33,9 +33,9 @@ describe('sample answers', () => {
     createFeedback: [{ memory_id: id, signal: 'outdated' }],
     getHiveStatus: [], setHiveEnabled: [true], issuePairingCode: [], revokeDevice: ['d'],
     getTrustedNetworks: [], addTrustedNetwork: ['ssid:x', 'x'], removeTrustedNetwork: ['ssid:x'],
-    listMemories: [1000], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
+    listMemories: [1000], getMemory: [id], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
     patchMemory: [id, { title: 'a' }], addMemoryTags: [id, ['topic:a']], removeMemoryTags: [id, ['topic:a']],
-    searchMemories: ['tag:project:teapot'], deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
+    deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
     importMemories: [{}], getStatus: [], countTokens: [{ title: 'a', content: 'b' }], getProjectTree: ['teapot'],
     getSessionLogs: [50], getSyncSettings: [], getConfigFile: [], saveConfigFile: [{}], restartServer: [],
     getTagSettings: [], saveTagSettings: [data.namespaces], getContentLimitSettings: [],
@@ -93,7 +93,7 @@ describe('sample data', () => {
     for (const p of projects) {
       const outline = buildOutline(await memories.getProjectTree(p))
       expect(outline.root, p).toBeTruthy()
-      expect(outline.unhomed.map(n => n.title), p).toEqual([])
+      expect(outline.unfiled.map(n => n.title), p).toEqual([])
     }
   })
 
@@ -129,6 +129,12 @@ describe('edits', () => {
     await memories.deleteAllMemories()
     resetDemoData()
     expect(await count()).toBe(before)
+  })
+
+  it('a single memory reads the same as in the list', async () => {
+    const [first] = (await memories.listMemories(1000)).memories
+    expect(await memories.getMemory(first.id)).toEqual(first)
+    await expect(memories.getMemory('mem_none')).rejects.toMatchObject({ status: 404 })
   })
 
   it('never reach the data through an answer or a request body', async () => {
@@ -172,12 +178,6 @@ describe('edits', () => {
     await expect(memories.createMemory(root)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('already has a root') })
     const big = { title: 'Big', content: 'word '.repeat(5000), tags: [], layer: 'workspace' }
     await expect(memories.createMemory(big)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('max_content_tokens') })
-  })
-
-  it('refuse a half-typed tag expression without breaking', async () => {
-    await expect(memories.searchMemories('tag:')).rejects.toMatchObject({ status: 422 })
-    const { results } = await memories.searchMemories('tag:project:teapot & tag:role:root')
-    expect(results).toHaveLength(1)
   })
 
   it('can clear everything, then start again', async () => {

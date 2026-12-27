@@ -43,7 +43,8 @@ const tagSettings = useTagSettingsStore()
 watch(demo, open => {
   if (open) return
   tagSettings.discard()
-  ui.activeView = 'graph'
+  ui.activeView = 'memories'
+  ui.memoriesView = 'graph'
 }, { flush: 'post' })
 
 function exit() {

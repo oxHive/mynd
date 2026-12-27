@@ -1085,6 +1085,53 @@ async fn update_does_not_delete_manually_created_edge_with_no_content_link() {
 }
 
 #[tokio::test]
+async fn saving_a_memory_keeps_its_pending_suggestions() {
+    // A pending suggestion's link is not in the text yet: accepting it adds it.
+    let (s, _dir) = make_store().await;
+    for id in ["mem_src", T_B, T_C] {
+        s.store(&test_row(id, id, "plain body", &[])).await.unwrap();
+    }
+    for (target, text) in [(T_B, "to B"), (T_C, "to C")] {
+        s.create_edge_with_status("mem_src", target, "sibling", "pending", Some(text), None)
+            .await
+            .unwrap();
+    }
+    let state = async || {
+        let mut edges: Vec<_> = s
+            .list_edges(Some("mem_src"))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.target_id, e.status))
+            .collect();
+        edges.sort();
+        edges
+    };
+    let pending = |t: &str| (t.to_string(), "pending".to_string());
+    let active = |t: &str| (t.to_string(), "active".to_string());
+
+    s.update("mem_src", "Src", "edited, no links", &[])
+        .await
+        .unwrap();
+    assert_eq!(state().await, vec![pending(T_B), pending(T_C)]);
+
+    // Accepting one: its status, then its link in the text.
+    let edges = s.list_edges(Some("mem_src")).await.unwrap();
+    let b = edges.iter().find(|e| e.target_id == T_B).unwrap();
+    s.set_edge_status(&b.id, "active").await.unwrap();
+    s.update("mem_src", "Src", &format!("[to B](sibling:{T_B})"), &[])
+        .await
+        .unwrap();
+    assert_eq!(state().await, vec![active(T_B), pending(T_C)]);
+
+    // An accepted link that leaves the text still takes its edge with it.
+    s.update("mem_src", "Src", "no links again", &[])
+        .await
+        .unwrap();
+    assert_eq!(state().await, vec![pending(T_C)]);
+}
+
+#[tokio::test]
 async fn relationship_link_to_nonexistent_target_creates_no_edge() {
     let (s, _dir) = make_store().await;
     s.store(&test_row("mem_src", "Src", &format!("[ghost]({T_B})"), &[]))
