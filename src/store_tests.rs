@@ -3343,3 +3343,67 @@ async fn filing_under_an_uncleaned_parent_keeps_its_tags() {
     let parent = s.recall_by_id("mem_1").await.unwrap().unwrap();
     assert_eq!(parent.tags, ["project: demo"]);
 }
+
+fn incoming_with_tags(tags: &[&str], updated_at: i64) -> MemoryEntry {
+    MemoryEntry {
+        id: "mem_1".to_string(),
+        title: "t".to_string(),
+        content: "c".to_string(),
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        created_at: updated_at,
+        updated_at,
+        token_count: None,
+        layer: "workspace".to_string(),
+        memory_type: "project".to_string(),
+    }
+}
+
+#[tokio::test]
+async fn incoming_spaced_tag_is_stored_trimmed_and_one_second_newer() {
+    let (s, _dir) = make_store().await;
+    let ts = chrono_now() - 1000;
+    // The second round overwrites the copy the first one stored.
+    for ts in [ts, ts + 10] {
+        let mut incoming = incoming_with_tags(&["project: demo"], ts);
+        incoming.content = format!("written at {ts}");
+        let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
+        assert!(matches!(outcome, ApplyOutcome::Applied));
+        let stored = s.recall_by_id("mem_1").await.unwrap().unwrap();
+        assert_eq!(stored.tags, ["project:demo"]);
+        assert_eq!(stored.updated_at, ts + 1);
+    }
+}
+
+#[tokio::test]
+async fn incoming_spaced_tag_equal_to_local_is_no_conflict() {
+    let (s, _dir) = make_store().await;
+    let ts = chrono_now() - 1000;
+    for tag in ["project:demo", "project: demo"] {
+        let incoming = incoming_with_tags(&[tag], ts);
+        s.apply_incoming_memory(&incoming, None).await.unwrap();
+    }
+    assert_eq!(s.pending_conflict_count().await.unwrap(), 0);
+    let stored = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert_eq!(stored.updated_at, ts);
+}
+
+#[tokio::test]
+async fn incoming_spaced_tag_does_not_hide_a_real_conflict() {
+    let (s, _dir) = make_store().await;
+    let ts = chrono_now() - 1000;
+    let local = incoming_with_tags(&["project:demo"], ts);
+    s.apply_incoming_memory(&local, None).await.unwrap();
+    let mut incoming = incoming_with_tags(&["project: demo"], ts);
+    incoming.content = "different".to_string();
+    let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
+    assert!(matches!(outcome, ApplyOutcome::Conflicted));
+}
+
+#[tokio::test]
+async fn incoming_memory_with_refused_tags_is_skipped() {
+    let (s, _dir) = make_store().await;
+    let incoming = incoming_with_tags(&[" project:a", "project:b"], chrono_now() - 1000);
+    let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
+    assert!(matches!(outcome, ApplyOutcome::KeptLocal));
+    assert_eq!(s.count().await.unwrap(), 0);
+}

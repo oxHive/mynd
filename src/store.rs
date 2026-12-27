@@ -2606,6 +2606,40 @@ impl SqliteStore {
         Ok(changed > 0)
     }
 
+    /// Stores a peer's memory at `updated_at`, or skips it when its tags break
+    /// a rule here: an error would stop the whole pull, every round.
+    async fn store_incoming(
+        &self,
+        incoming: &MemoryEntry,
+        updated_at: i64,
+    ) -> Result<ApplyOutcome> {
+        if let Err(e) = self.check_tags(&incoming.tags).await {
+            tracing::warn!("skipped memory {} from a peer: {e:#}", incoming.id);
+            return Ok(ApplyOutcome::KeptLocal);
+        }
+        // An older peer compares raw tags: with an equal timestamp it would
+        // record a conflict on every sync, one second newer it takes the
+        // trimmed form.
+        let trimmed = incoming
+            .tags
+            .iter()
+            .any(|t| normalize_tag(t) != t.to_lowercase());
+        self.store_with_timestamp(
+            &NewMemoryRow {
+                id: &incoming.id,
+                title: &incoming.title,
+                content: &incoming.content,
+                tags: &incoming.tags,
+                token_count: incoming.token_count,
+                layer: &incoming.layer,
+                memory_type: &incoming.memory_type,
+            },
+            updated_at + i64::from(trimmed),
+        )
+        .await?;
+        Ok(ApplyOutcome::Applied)
+    }
+
     /// Applies a memory received from a peer (push or pull) under
     /// last-write-wins with a conflict row for ties and implausible clocks.
     /// The content hash is recomputed here from the incoming fields rather
@@ -2639,20 +2673,7 @@ impl SqliteStore {
             } else {
                 incoming.updated_at
             };
-            self.store_with_timestamp(
-                &NewMemoryRow {
-                    id: &incoming.id,
-                    title: &incoming.title,
-                    content: &incoming.content,
-                    tags: &incoming.tags,
-                    token_count: incoming.token_count,
-                    layer: &incoming.layer,
-                    memory_type: &incoming.memory_type,
-                },
-                updated_at,
-            )
-            .await?;
-            return Ok(ApplyOutcome::Applied);
+            return self.store_incoming(incoming, updated_at).await;
         };
 
         let local_hash = compute_hive_content_hash(
@@ -2687,20 +2708,7 @@ impl SqliteStore {
         }
 
         if incoming.updated_at > local.updated_at {
-            self.store_with_timestamp(
-                &NewMemoryRow {
-                    id: &incoming.id,
-                    title: &incoming.title,
-                    content: &incoming.content,
-                    tags: &incoming.tags,
-                    token_count: incoming.token_count,
-                    layer: &incoming.layer,
-                    memory_type: &incoming.memory_type,
-                },
-                incoming.updated_at,
-            )
-            .await?;
-            Ok(ApplyOutcome::Applied)
+            self.store_incoming(incoming, incoming.updated_at).await
         } else if incoming.updated_at < local.updated_at {
             Ok(ApplyOutcome::KeptLocal)
         } else {
