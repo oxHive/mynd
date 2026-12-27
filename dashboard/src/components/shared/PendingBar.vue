@@ -3,8 +3,10 @@ import { computed, nextTick } from 'vue'
 import { useGraphStore } from '../../stores/graph.js'
 import { useAuditStore } from '../../stores/audit.js'
 import { useMemoriesStore } from '../../stores/memories.js'
-// done: the bar went away with the focus in it; review: the next suggestion is in the open memory
-const emit = defineEmits(['done', 'review'])
+import { useUiStore } from '../../stores/ui.js'
+// done: the bar went away with the focus in it; next: Review next was pressed; review: the next suggestion is in the open memory
+const emit = defineEmits(['done', 'next', 'review'])
+const embed = __HOSTED__ && useUiStore().embed // a phone has room for Review next only (MYND-028)
 const graph = useGraphStore()
 const audit = useAuditStore()
 const memories = useMemoriesStore()
@@ -16,6 +18,12 @@ async function resolveAll(resolve) {
   await resolve()
   await nextTick()
   if (document.activeElement === document.body) emit('done')
+}
+
+function reviewNext() {
+  emit('next')
+  if (next.value === memories.selected?.id) emit('review')
+  else memories.reveal(next.value)
 }
 </script>
 
@@ -32,9 +40,9 @@ async function resolveAll(resolve) {
     <div class="ml-auto flex shrink-0 gap-2">
       <button v-if="fixes" type="button" class="hm-btn hm-btn-gold hm-btn-sm" @click="audit.openPanel()">Review</button>
       <template v-else>
-        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.rejectAllPending)">Reject all</button>
-        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" @click="resolveAll(graph.acceptAllPending)">Accept all</button>
-        <button type="button" class="hm-btn hm-btn-gold hm-btn-sm" :disabled="!next" @click="next === memories.selected?.id ? emit('review') : memories.reveal(next)">Review next</button>
+        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" :class="embed && 'max-[640px]:hidden'" @click="resolveAll(graph.rejectAllPending)">Reject all</button>
+        <button type="button" class="hm-btn hm-btn-ghost hm-btn-sm" :class="embed && 'max-[640px]:hidden'" @click="resolveAll(graph.acceptAllPending)">Accept all</button>
+        <button type="button" class="hm-btn hm-btn-gold hm-btn-sm" :disabled="!next" @click="reviewNext">Review next</button>
       </template>
     </div>
   </div>

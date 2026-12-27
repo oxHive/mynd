@@ -54,6 +54,17 @@ describe('HostedApp', () => {
     expect(onSignIn()).toBe(true)
   })
 
+  it("opens without what the landing page's embed saved meanwhile, but keeps its own view", async () => {
+    start()
+    localStorage.setItem('mynd.graph.camera', 'embed')
+    await button('Try the demo').trigger('click')
+    expect(localStorage.getItem('mynd.graph.camera')).toBe(null)
+    localStorage.setItem('mynd.graph.camera', 'demo')
+    await goTo('/')
+    await button('Try the demo').trigger('click')
+    expect(localStorage.getItem('mynd.graph.camera')).toBe('demo')
+  })
+
   it('leaves with Exit demo, unless unsaved changes are kept', async () => {
     history.replaceState(null, '', '/demo/#/settings')
     start()

@@ -70,4 +70,7 @@ it('explains slash commands instead of copying them', async () => {
   expect(ui.toast.message).toBe('With Mynd installed, this copies /memory-edit mem_x to paste into Claude Code')
   await ui.copyToClipboard('mem_x')
   expect(writeText).toHaveBeenCalledWith('mem_x')
+  writeText.mockRejectedValueOnce(new Error('blocked'))
+  await ui.copyToClipboard('mem_x')
+  expect(ui.toast.message).toBe('Could not copy mem_x')
 })

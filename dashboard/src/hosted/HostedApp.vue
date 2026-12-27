@@ -6,6 +6,7 @@ import Toast from '../components/shared/Toast.vue'
 import { useTagSettingsStore } from '../stores/tagSettings.js'
 import { useThemeStore } from '../stores/theme.js'
 import { useUiStore } from '../stores/ui.js'
+import { forgetLastVisit } from './lastVisit.js'
 import DemoBar from './DemoBar.vue'
 import SignInPage from './SignInPage.vue'
 import './hosted.css'
@@ -13,10 +14,7 @@ import './hosted.css'
 // Loaded with the sign-in page, so the demo still opens offline or after a new deploy. If this fails, opening the demo tries again.
 import('./demoApi.js').catch(() => {})
 
-// The demo starts fresh on every load. Before any store reads them.
-try {
-  for (const key of ['mynd.memories.drafts', 'mynd.graph.pinned', 'mynd.graph.camera']) localStorage.removeItem(key)
-} catch { /* storage unavailable */ }
+forgetLastVisit()
 
 const ui = useUiStore()
 const theme = useThemeStore()
@@ -32,7 +30,7 @@ const goTo = address => {
 onMounted(() => window.addEventListener('popstate', followAddress))
 onBeforeUnmount(() => window.removeEventListener('popstate', followAddress))
 
-watchEffect(() => { theme.forceLight = !demo.value })
+watchEffect(() => { theme.forced = demo.value ? null : 'light' })
 // The sign-in page fits a phone. The dashboard doesn't, so there it is laid out as wide as without a viewport tag.
 watchEffect(() => {
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', demo.value ? 'width=980' : 'width=device-width, initial-scale=1')
@@ -61,7 +59,13 @@ if (history.state?.demoReset) {
   ui.showToast('Sample data restored')
 }
 
-const enter = () => goTo('/demo/#/graph')
+// The landing page's embed shares this storage, and may have saved its own view since this page loaded.
+let entered = isDemo()
+const enter = () => {
+  if (!entered) forgetLastVisit()
+  entered = true
+  goTo('/demo/#/graph')
+}
 </script>
 
 <template>
