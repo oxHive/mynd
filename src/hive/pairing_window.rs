@@ -103,7 +103,7 @@ impl PairingWindow {
     fn build_tls_config(&self) -> Result<axum_server::tls_rustls::RustlsConfig> {
         let certified = crate::hive::cert::self_signed_cert(&self.identity)?;
         let server_config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_protocol_versions(rustls::DEFAULT_VERSIONS)
         .map_err(|e| anyhow::anyhow!("failed to select TLS protocol versions: {e}"))?

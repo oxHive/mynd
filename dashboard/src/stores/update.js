@@ -6,7 +6,7 @@ export const useUpdateStore = defineStore('update', () => {
   const available = ref(false)
   const platformSupported = ref(true)
   const applyEnabled = ref(true)
-  const upgradeCommand = ref(null) // set for Homebrew/cargo installs, which can't self-upgrade
+  const upgradeCommand = ref(null) // set for Homebrew/cargo installs and renamed binaries, which can't self-upgrade
   const status = ref('idle') // 'idle'|'checking'|'updating'|'failed'
   const currentVersion = ref(null)
   const latestVersion = ref(null)

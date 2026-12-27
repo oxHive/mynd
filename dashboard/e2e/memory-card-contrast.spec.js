@@ -1,4 +1,4 @@
-import { test, expect, createMemory, ratio } from './fixtures.js'
+import { test, expect, createMemory, ratio, showAs } from './fixtures.js'
 
 test.describe('selected memory card (#154)', () => {
   // Org needs a configured org store, so it is covered by the unit tests only.
@@ -6,6 +6,7 @@ test.describe('selected memory card (#154)', () => {
     test(`a selected ${layer} card's date is at least 4.5:1 in light and dark`, async ({ page, api }) => {
       await createMemory(api, { title: `Contrast ${layer}`, layer })
       await page.goto('/#/memories')
+      await showAs(page, 'List')
       const card = page.getByRole('button', { name: new RegExp(`Contrast ${layer}`) }).first()
       await card.click()
       await page.mouse.move(0, 0) // off the card: hover has its own surface
@@ -34,6 +35,7 @@ test.describe('selected memory card (#154)', () => {
     await createMemory(api, { title: 'Forced other', layer: 'personal' })
     await page.emulateMedia({ forcedColors: 'active' })
     await page.goto('/#/memories')
+    await showAs(page, 'List')
     await page.getByRole('button', { name: /Forced selected/ }).first().click()
     await page.mouse.move(0, 0)
     const edge = name => page.getByRole('button', { name }).first().evaluate(async el => {

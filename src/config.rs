@@ -1251,7 +1251,7 @@ mod tests {
 
     #[test]
     fn sync_api_keys_can_come_from_the_environment() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("config.toml");
         fs::write(
@@ -1260,16 +1260,9 @@ mod tests {
              [org_sync]\nenabled = true\nremote_url = \"http://o\"\napi_key = \"org-file\"\n",
         )
         .unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var(SYNC_API_KEY_ENV, "from-env");
-            std::env::set_var(ORG_SYNC_API_KEY_ENV, "   ");
-        }
+        env.set(SYNC_API_KEY_ENV, "from-env");
+        env.set(ORG_SYNC_API_KEY_ENV, "   ");
         let settings = load_server_settings(&path).unwrap();
-        unsafe {
-            std::env::remove_var(SYNC_API_KEY_ENV);
-            std::env::remove_var(ORG_SYNC_API_KEY_ENV);
-        }
         assert_eq!(
             settings.sync.api_key, "from-env",
             "env var wins over the file"
@@ -1524,7 +1517,8 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(SYNC_API_KEY_ENV);
         let tmp = tempfile::tempdir().unwrap();
         write(
             tmp.path(),
@@ -1564,7 +1558,8 @@ mod tests {
         // Reads an api_key from the file: must not overlap with the tests
         // that set MYND_*_API_KEY, which override the file for the whole
         // process. Same lock those tests hold.
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(ORG_SYNC_API_KEY_ENV);
         let tmp = tempfile::tempdir().unwrap();
         let global = tmp.path().join("config.toml");
         std::fs::write(
@@ -1746,7 +1741,10 @@ mod tests {
 
     #[test]
     fn load_config_succeeds_with_project_toml_present() {
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
+        // load_config also reads the global config: keep the real one out.
+        env.set("XDG_CONFIG_HOME", tmp.path());
         write(
             tmp.path(),
             ".hivemind.toml",
@@ -1758,17 +1756,11 @@ mod tests {
 
     #[test]
     fn global_config_dir_uses_xdg_when_set() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let tmp = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var("XDG_CONFIG_HOME", tmp.path());
-        }
+        env.set("XDG_CONFIG_HOME", tmp.path());
         let dir = global_config_dir();
         let legacy = legacy_global_config_dir();
-        unsafe {
-            std::env::remove_var("XDG_CONFIG_HOME");
-        }
         assert_eq!(dir, tmp.path().join("mynd"));
         assert_eq!(legacy, tmp.path().join("hivemind"));
     }
@@ -2123,6 +2115,8 @@ mod tests {
 
     #[test]
     fn dashboard_view_hides_api_keys() {
+        let mut env = crate::test_env_lock::lock_env();
+        env.remove(ORG_SYNC_API_KEY_ENV);
         let text = "[sync]\nremote_url = \"https://x\"\napi_key = \"secret\"\n[agent]\ncommand = \"claude\"\n";
         let view = dashboard_config_view(text).unwrap();
         assert!(!view.to_string().contains("secret"));

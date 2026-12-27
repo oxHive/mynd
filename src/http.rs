@@ -800,14 +800,14 @@ mod tests {
     #[test]
     fn hive_tls_uses_explicit_crypto_provider_not_ambiguous_default() {
         // Both `ring` and `aws-lc-rs` end up compiled in (our own rustls
-        // feature selects `ring`; axum-server's own rustls dependency pulls
-        // in `aws-lc-rs`), so rustls's implicit per-process default
+        // feature selects `aws-lc-rs`; reqwest 0.12, a transitive dependency,
+        // pulls in `ring`), so rustls's implicit per-process default
         // resolution is genuinely ambiguous. `rustls::ServerConfig::builder()`
         // panics in that situation -- this test proves the explicit
-        // `builder_with_provider(ring::default_provider())` path used in
+        // `builder_with_provider(aws_lc_rs::default_provider())` path used in
         // `run_up` avoids that panic, which a plain `cargo build`/compile
         // check can't catch since the panic only fires at runtime.
-        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let result = rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(rustls::DEFAULT_VERSIONS);
         assert!(result.is_ok(), "explicit provider selection must not fail");
@@ -825,6 +825,7 @@ mod tests {
         // test binary runs many tests in parallel threads; swapping the hook
         // could race with a genuine panic in another concurrently-running
         // test and swallow its real backtrace.
+        #[allow(deprecated)] // calling the deprecated builder is the point here
         let bare_builder_panics = std::panic::catch_unwind(rustls::ServerConfig::builder).is_err();
         assert!(
             bare_builder_panics,
@@ -1256,22 +1257,15 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_pid_and_guard_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::set_var("XDG_DATA_HOME", dir.path());
-        }
+        env.set("XDG_DATA_HOME", dir.path());
         let path = crate::db::up_pidfile_path();
         let guard = write_pidfile().unwrap();
         let contents = std::fs::read_to_string(&path).unwrap();
         assert_eq!(contents, std::process::id().to_string());
         drop(guard);
         assert!(!path.exists(), "PidGuard's Drop must remove the pidfile");
-        // SAFETY: test-only env mutation; serialised by ENV_MUTEX.
-        unsafe {
-            std::env::remove_var("XDG_DATA_HOME");
-        }
     }
 
     #[tokio::test]
@@ -1306,10 +1300,9 @@ mod tests {
 
     #[test]
     fn write_pidfile_writes_this_processs_pid_and_removes_it_on_drop() {
-        let _lock = crate::test_env_lock::lock_env();
+        let mut env = crate::test_env_lock::lock_env();
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: test-only env var mutation; serialised by ENV_MUTEX.
-        unsafe { std::env::set_var("XDG_DATA_HOME", dir.path()) };
+        env.set("XDG_DATA_HOME", dir.path());
         let path = crate::db::up_pidfile_path();
 
         let guard = write_pidfile().unwrap();
@@ -1317,7 +1310,6 @@ mod tests {
         assert_eq!(contents, std::process::id().to_string());
 
         drop(guard);
-        unsafe { std::env::remove_var("XDG_DATA_HOME") };
         assert!(
             !path.exists(),
             "pidfile should be removed when the guard drops"

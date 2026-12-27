@@ -31,6 +31,15 @@ describe('TagChip edit from the keyboard', () => {
     w.unmount()
   })
 
+  it('sees no change in a space after the colon', async () => {
+    const w = mount(TagChip, { props: { tag: 'project:demo', editable: true } })
+    await w.get('button[aria-label="Edit tag project:demo"]').trigger('click')
+    await flushPromises()
+    await w.get('input').setValue('project: demo')
+    await w.get('input').trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('edit')).toBeUndefined()
+  })
+
   it('has no edit button when not editable', () => {
     const w = mount(TagChip, { props: { tag: 'topic:a11y' } })
     expect(w.find('button').exists()).toBe(false)

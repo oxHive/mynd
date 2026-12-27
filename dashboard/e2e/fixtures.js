@@ -23,6 +23,20 @@ export async function createMemory(request, { title, content = 'e2e test content
   return resp.json()
 }
 
+// A project with an index tree: root > Keys > Leaked > `leaf`, and a memory no index reaches. Returns them by name.
+export async function createTree(request, project, leaf = 'Deep leaf') {
+  const tags = [`project:${project}`]
+  const index = (title, under, role = 'role:index') =>
+    createMemory(request, { title, content: `[${under.title}](child:${under.id})`, tags: [...tags, role] })
+      .then(({ id }) => ({ id, title }))
+  const deep = { ...await createMemory(request, { title: leaf, tags }), title: leaf }
+  const leaked = await index(`${project} leaked`, deep)
+  const keys = await index(`${project} keys`, leaked)
+  const root = await index(`${project} root`, keys, 'role:root')
+  await createMemory(request, { title: `${project} loose`, tags })
+  return { root, keys, leaked, deep }
+}
+
 // WCAG 2.x contrast ratio of two computed `rgb(r, g, b)` colors.
 export function ratio(a, b) {
   // rgba() drops its alpha here, so a transparent fill would read as black.
@@ -33,3 +47,7 @@ export function ratio(a, b) {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
+
+// Shows Memories as 'Graph', 'List' or 'Tree'.
+export const showAs = (page, view) =>
+  page.getByRole('group', { name: 'Show memories as' }).getByRole('button', { name: view }).click()

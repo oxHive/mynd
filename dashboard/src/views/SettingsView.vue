@@ -16,6 +16,7 @@ import TagsSection from '../components/settings/TagsSection.vue'
 import LimitsSection from '../components/settings/LimitsSection.vue'
 import DataSection from '../components/settings/DataSection.vue'
 import DangerSection from '../components/settings/DangerSection.vue'
+import DemoLocked from '../hosted/DemoLocked.vue'
 
 const ui = useUiStore()
 const tagSettings = useTagSettingsStore()
@@ -44,6 +45,10 @@ const TAB_KEY = 'mynd.settingsTab'
 const stored = readStored(TAB_KEY)
 const activeTab = ref(stored in PANES ? stored : 'appearance')
 const pane = computed(() => PANES[activeTab.value])
+
+// In the demo, panes that need Mynd on this computer are shown but disabled.
+const Locked = __HOSTED__ ? DemoLocked : null // see AppSidebar.vue
+const locked = computed(() => !!Locked && ['server', 'sync', 'hive', 'integrations', 'agent', 'data'].includes(activeTab.value))
 
 // Tabs whose fields edit config.toml; they share one draft (configFile store).
 const CONFIG_TABS = new Set(['server', 'sync', 'integrations', 'agent'])
@@ -131,11 +136,12 @@ function itemCls(id) {
               <h2 class="m-0 font-headline text-xl font-bold leading-[1.2] tracking-[-0.03em]" :class="activeTab === 'danger' ? 'text-danger' : 'text-fg-strong'">{{ pane[0] }}</h2>
               <p class="mb-0 mt-1 text-ui text-fg-muted">{{ pane[1] }}</p>
             </div>
-            <component :is="pane[2]" />
+            <component :is="Locked" v-if="locked"><component :is="pane[2]" /></component>
+            <component :is="pane[2]" v-else />
           </section>
 
           <!-- Third column only when there's room; below that the panes keep their own save bar. -->
-          <SettingsRail :tab="activeTab" :config-tab="CONFIG_TABS.has(activeTab)" class="sticky top-6 hidden pt-[62px] @min-[1180px]:flex" />
+          <SettingsRail v-if="!locked" :tab="activeTab" :config-tab="CONFIG_TABS.has(activeTab)" class="sticky top-6 hidden pt-[62px] @min-[1180px]:flex" />
         </div>
       </div>
     </div>

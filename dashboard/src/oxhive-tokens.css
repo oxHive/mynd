@@ -1,5 +1,6 @@
 /* OxHive Design System tokens the dashboard shares (MYND-008), copied as they are from the
-   design artifact's project/_ds/.../colors_and_type.css. Change a value there first.
+   design artifact's project/_ds/.../colors_and_type.css. Change a value in the
+   OxHive Design System artifact first, then in that copy, then here (order in CLAUDE.md).
    Left out: --radius-lg/-full (same names as Tailwind's scale, other values), --space-*, --text-*
    and the element styles. */
 

@@ -39,6 +39,7 @@ const displayTags = computed(() => {
     tabindex="0"
     role="button"
     :aria-current="selected || undefined"
+    :data-memory-id="mem.id"
     class="memory-card"
     :class="{
       'memory-card--selected-personal': selected && mem.layer === 'personal',
@@ -69,7 +70,7 @@ const displayTags = computed(() => {
         <TagChip v-for="tag in displayTags" :key="tag" :tag="tag" />
       </div>
       <span class="memory-card__date font-mono shrink-0" style="font-size:var(--fs-micro); color:var(--hm-text-tertiary)">
-        {{ fmtDate(mem.updated_at || mem.created_at) }}
+        {{ mem.deleted ? 'deleted' : fmtDate(mem.updated_at || mem.created_at) }}
       </span>
     </div>
   </div>

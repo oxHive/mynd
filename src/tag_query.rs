@@ -1,5 +1,7 @@
 use anyhow::{Result, bail};
 
+use crate::store::normalize_tag;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TagExpr {
     Tag(String),
@@ -9,11 +11,11 @@ pub enum TagExpr {
 }
 
 impl TagExpr {
-    /// Tags are already lowercased both here (at parse time) and at storage
-    /// time (src/store.rs), so direct equality is correct.
+    /// `tags` may hold one stored with a space (see `trim_stored_tags`), so
+    /// normalize them as the expression's own tags are.
     pub fn eval(&self, tags: &[String]) -> bool {
         match self {
-            TagExpr::Tag(t) => tags.iter().any(|x| x == t),
+            TagExpr::Tag(t) => tags.iter().any(|x| normalize_tag(x) == *t),
             TagExpr::And(a, b) => a.eval(tags) && b.eval(tags),
             TagExpr::Or(a, b) => a.eval(tags) || b.eval(tags),
             TagExpr::Not(a) => !a.eval(tags),
@@ -26,9 +28,9 @@ impl TagExpr {
     pub fn and_all(tags: &[String]) -> Option<TagExpr> {
         let mut iter = tags.iter();
         let first = iter.next()?;
-        let mut expr = TagExpr::Tag(first.to_lowercase());
+        let mut expr = TagExpr::Tag(normalize_tag(first));
         for t in iter {
-            expr = TagExpr::And(Box::new(expr), Box::new(TagExpr::Tag(t.to_lowercase())));
+            expr = TagExpr::And(Box::new(expr), Box::new(TagExpr::Tag(normalize_tag(t))));
         }
         Some(expr)
     }

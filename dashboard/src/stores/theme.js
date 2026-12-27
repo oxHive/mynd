@@ -13,7 +13,12 @@ export const useThemeStore = defineStore('theme', () => {
   const systemPrefersLight = ref(media.matches)
   media.addEventListener('change', e => { systemPrefersLight.value = e.matches })
 
-  const resolved = computed(() => (mode.value === 'system' ? (systemPrefersLight.value ? 'light' : 'dark') : mode.value))
+  // 'light' or 'dark' instead of the chosen theme, for the hosted sign-in page (MYND-021) and embed (MYND-028). Not saved.
+  const forced = ref(null)
+  const resolved = computed(() => {
+    if (forced.value) return forced.value
+    return mode.value === 'system' ? (systemPrefersLight.value ? 'light' : 'dark') : mode.value
+  })
 
   watch(resolved, v => document.documentElement.setAttribute('data-theme', v), { immediate: true })
 
@@ -23,5 +28,5 @@ export const useThemeStore = defineStore('theme', () => {
     localStorage.setItem(STORAGE_KEY, next)
   }
 
-  return { mode, resolved, setMode }
+  return { mode, resolved, forced, setMode }
 })

@@ -36,12 +36,12 @@ impl HiveClient {
 
         // Explicit provider selection (not the bare `builder()`), mirroring
         // the server-side fix in `http.rs`: both `ring` and `aws-lc-rs` end
-        // up compiled in (via axum-server's and reqwest's respective rustls
-        // dependencies), so the bare `ClientConfig::builder()` panics at
+        // up compiled in (via different dependencies' rustls
+        // features), so the bare `ClientConfig::builder()` panics at
         // runtime when it can't unambiguously pick a process-default
         // between the two crypto backends.
         let tls_config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_protocol_versions(rustls::DEFAULT_VERSIONS)
         .map_err(|e| anyhow::anyhow!("failed to select TLS protocol versions: {e}"))?

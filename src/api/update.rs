@@ -42,12 +42,13 @@ pub(super) async fn apply_update(
             ));
         }
         // Homebrew/cargo own the binary; replacing it behind their back
-        // would desync the package manager. The dashboard shows this
-        // command instead of the button, so this is the backstop.
+        // would desync the package manager. For a renamed binary the script
+        // would write another file. The dashboard shows this command instead
+        // of the button, so this is the backstop.
         if let Some(cmd) = &s.upgrade_command {
             return Err(ApiError(
                 StatusCode::CONFLICT,
-                format!("this install can't upgrade itself; run `{cmd}` instead"),
+                format!("this install can't be upgraded from the dashboard; run `{cmd}` instead"),
             ));
         }
         if s.status == UpdateStatus::Updating {

@@ -5,7 +5,8 @@ use std::path::Path;
 use super::common::{block_on, confirm, print_json};
 use super::service::{ServiceUnit, restart_service_unit, running_service_units};
 use crate::update::{
-    GitHubVersionSource, InstallMethod, ScriptOutput, is_newer_than_current, run_install_script,
+    BINARY_NAME, GitHubVersionSource, InstallMethod, ScriptOutput, is_newer_than_current,
+    run_install_script,
 };
 
 /// `mynd update`: check GitHub releases for a newer version. Never installs
@@ -39,23 +40,30 @@ pub fn cmd_update(json: bool) -> Result<()> {
 
 /// `mynd upgrade`: replace this binary with the latest release by re-running
 /// the install script, then offer to restart a running background service.
-/// Only for script installs: Homebrew and cargo own their binaries, so for
-/// those this prints the right command instead.
+/// Only for script installs: Homebrew and cargo own their binaries, and the
+/// install script can't replace a renamed one, so for those this prints how to
+/// upgrade instead.
 pub fn cmd_upgrade(yes: bool) -> Result<()> {
-    cmd_upgrade_with(yes, confirm, running_service_units, restart_service_unit)
+    // Read before the install script: once it replaces this binary, Linux
+    // reports it as "<path> (deleted)" (see `do_update`).
+    let exe = std::env::current_exe().context("locating the mynd binary")?;
+    cmd_upgrade_with(
+        &exe,
+        yes,
+        confirm,
+        running_service_units,
+        restart_service_unit,
+    )
 }
 
 pub(crate) fn cmd_upgrade_with(
+    exe: &Path,
     yes: bool,
     mut confirm: impl FnMut(&str, bool) -> Result<bool>,
     running: impl FnOnce(&Path) -> Vec<ServiceUnit>,
     restart: impl FnMut(&ServiceUnit) -> Result<()>,
 ) -> Result<()> {
-    // Read before the install script: once it replaces this binary, Linux
-    // reports it as "<path> (deleted)" (see `do_update`). One read serves
-    // both the install dir and the service check, so they agree.
-    let exe = std::env::current_exe().context("locating the mynd binary")?;
-    let method = InstallMethod::detect_from(&exe);
+    let method = InstallMethod::detect_from(exe);
     let InstallMethod::Script { install_dir } = &method else {
         println!("{}", method.refusal_message());
         return Ok(());
@@ -79,9 +87,17 @@ pub(crate) fn cmd_upgrade_with(
         }
         run_install_script(install_dir, ScriptOutput::Inherit).await?;
         println!("upgraded to v{}.", release.version);
+        // The file the script wrote, which may not be the path mynd runs as.
+        let upgraded = install_dir.join(BINARY_NAME);
         println!(
             "{}",
-            restart_after_upgrade(&release.version, yes, &running(&exe), &mut confirm, restart)?
+            restart_after_upgrade(
+                &release.version,
+                yes,
+                &running(&upgraded),
+                &mut confirm,
+                restart
+            )?
         );
         Ok(())
     })

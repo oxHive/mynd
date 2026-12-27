@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, nextTick } from 'vue'
 import { useTagSettingsStore } from '../../stores/tagSettings.js'
+import { cleanTag } from '../../lib/filter.js'
 
 const props = defineProps({
   tag: String,
@@ -32,7 +33,7 @@ async function startEdit() {
 function commitEdit() {
   if (!editing.value) return
   editing.value = false
-  const next = editValue.value.trim().toLowerCase()
+  const next = cleanTag(editValue.value)
   if (!next || next === props.tag) return
   emit('edit', props.tag, next)
 }

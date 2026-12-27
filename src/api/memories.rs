@@ -236,7 +236,8 @@ pub(super) async fn remove_memory_tags(
         .await?
         .ok_or_else(|| not_found(format!("no memory {id}")))?
         .tags;
-    remaining.retain(|t| !b.tags.iter().any(|r| r.to_lowercase() == *t));
+    let removed = crate::store::normalize_tags(&b.tags);
+    remaining.retain(|t| !removed.contains(&crate::store::normalize_tag(t)));
     owning
         .check_root_unique(&id, &remaining)
         .await

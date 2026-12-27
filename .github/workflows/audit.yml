@@ -1,0 +1,17 @@
+name: Audit
+
+# Advisories are published without any change here, so PR runs alone miss them.
+# On a schedule, audit-check opens one issue per new advisory instead of failing.
+on:
+  schedule:
+    - cron: "17 1 * * *"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: oxHive/pipelines/.github/actions/rust-audit@v2

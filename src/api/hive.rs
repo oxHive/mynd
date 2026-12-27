@@ -107,7 +107,7 @@ pub(super) async fn hive_join(
     // cert (its server-TLS-only listener uses `with_no_client_auth()`), but
     // the server cert it presents must match the expected peer's key exactly.
     let tls_config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(rustls::DEFAULT_VERSIONS)
     .map_err(|e| {

@@ -50,6 +50,8 @@ Store a new memory, optionally filed under an index memory (its home).
 }
 ```
 
+Tags are lowercased, and spaces around a tag or its first colon are removed: `Project: Demo` is stored as `project:demo`.
+
 `parent_id` and `pointer` are optional but must be passed together. The parent must live in the same store (layer) as the new memory. `pointer` is one line, at most 300 characters, with no `]`. The server appends `- [pointer](child:<new id>)` to the parent in the same write, which creates the parent/child edge.
 
 **Output:** `{ "id": "mem_…", "title": "sync notes", "parent_id": "mem_…", "parent_oversized": false }`. `parent_id` and `parent_oversized` appear only when a parent was given; `parent_oversized: true` means the parent is now over `max_content_tokens` and should be split.

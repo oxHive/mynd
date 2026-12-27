@@ -1,9 +1,24 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { getStatus } from '../api/memories.js'
+import { readStored } from '../lib/localStore.js'
+
+const DETAILS_WIDTH_KEY = 'mynd.details.width'
 
 export const useUiStore = defineStore('ui', () => {
-  const activeView = ref('graph')
+  const activeView = ref('memories')
+  const memoriesView = ref('graph') // 'graph' | 'list' | 'tree': the left side of Memories
+  const listGroupBy = ref('project') // 'project' | 'layer' | 'updated' | 'none'
+  const listCollapsed = ref(new Set()) // '<grouping>:<group key>'
+  const listTarget = ref(null) // the key of a project group the list should scroll to and focus, then clear
+  const treeFolded = ref(new Set()) // treeKey(project, layer, index id): '' is the project, 'unfiled' its unfiled memories
+  const treeTarget = ref(null) // the id of a memory the tree should unfold, scroll to and focus, then clear
+  const embed = ref(false) // the landing page's embed (MYND-028). Read it as `__HOSTED__ && ui.embed`, so its code stays out of the build in the binary
+  const detailsWide = ref(readStored(DETAILS_WIDTH_KEY) !== 'narrow')
+  watch(detailsWide, wide => {
+    if (__HOSTED__ && embed.value) return
+    try { localStorage.setItem(DETAILS_WIDTH_KEY, wide ? 'half' : 'narrow') } catch { /* not remembered */ }
+  })
   const serverStatus = ref('checking') // 'checking'|'running'|'unreachable'|'syncing'|'sync_failed'
   const serverInfo = ref(null)
   const syncInfo = ref(null)
@@ -43,7 +58,14 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   async function copyToClipboard(text) {
-    await navigator.clipboard.writeText(text)
+    if (__HOSTED__ && text.startsWith('/')) {
+      return showToast(`With Mynd installed, this copies ${text} to paste into Claude Code`, 4000)
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch { // blocked, as in a frame without allow="clipboard-write"
+      return showToast('Could not copy ' + text)
+    }
     showToast('Copied: ' + text)
   }
 
@@ -60,7 +82,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    activeView, serverStatus, serverInfo, syncInfo, orgInfo, toast,
+    activeView, memoriesView, listGroupBy, listCollapsed, listTarget, treeFolded, treeTarget, embed, detailsWide, serverStatus, serverInfo, syncInfo, orgInfo, toast, navigationGuard,
     registerNavigationGuard, clearNavigationGuard, requestActiveView,
     showToast, copyToClipboard, pollServerStatus,
   }
