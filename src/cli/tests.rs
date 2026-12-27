@@ -2731,6 +2731,26 @@ fn data_export_import_and_wipe_round_trip() {
 }
 
 #[test]
+fn data_import_keeps_created_at() {
+    with_isolated_cli_env(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("export.json");
+        std::fs::write(
+            &input,
+            r#"{"memories":[{"id":"mem_x","title":"X","content":"x","created_at":1700000000}]}"#,
+        )
+        .unwrap();
+        cmd_data(DataAction::Import { input }).unwrap();
+        let memories = common::block_on(async {
+            let store = common::open_store().await?;
+            store.list_memories(10, 0).await
+        })
+        .unwrap();
+        assert_eq!(memories[0].created_at, 1_700_000_000);
+    });
+}
+
+#[test]
 fn analytics_reports_counts_across_tags_types_and_projects() {
     with_isolated_cli_env(|| {
         add_memory("A", "a", &["topic:sync", "project:mynd"]);
