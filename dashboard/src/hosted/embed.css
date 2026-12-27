@@ -1,5 +1,13 @@
 /* The landing page's embed only (MYND-028). style.css turns the animations off with reduced motion. */
 .hm-shell.embed { min-width: 0; } /* fits a phone, unlike the dashboard */
+/* A swipe over the graph scrolls the landing page. !important: d3-drag sets none on the canvas itself. */
+.embed .graph-canvas { touch-action: pan-y !important; }
+/* The toast wraps, or a phone cuts off both its ends. */
+.embed > [role="status"] { width: max-content; max-width: calc(100% - 24px); }
+.embed > [role="status"] > div { white-space: normal; }
+/* Both are wider than the frame on the smallest phones. */
+@media (max-width: 640px) { .embed .filter-menu { max-width: calc(100% - 32px); } }
+.hm-shell.embed .clist { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .embed .details { animation: embed-details .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes embed-details { from { opacity: .4; transform: translateX(12px); } }
 

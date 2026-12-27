@@ -26,8 +26,11 @@ ui.embed = true
 ui.detailsWide = false
 
 const ready = ref(false)
+const failed = ref(false)
+const reload = () => location.reload()
 let events, unmounted = false
-onMounted(async () => {
+onMounted(() => load().catch(() => { failed.value = true }))
+async function load() {
   // Audit fixes are left out: the panel that shows them isn't here.
   await Promise.all([ui.pollServerStatus(), memories.fetchAll(), graph.fetchEdges(), tagSettings.fetchNamespaces()])
   memories.select(memories.all.find(m => m.id === EMBED_START))
@@ -35,13 +38,17 @@ onMounted(async () => {
   if (unmounted) return events.close()
   events.onmessage = () => { memories.refreshSilently(); graph.fetchEdges() }
   ready.value = true
-})
+}
 onBeforeUnmount(() => { unmounted = true; events?.close() })
 </script>
 
 <template>
   <main class="hm-shell embed">
     <MemoriesView v-if="ready" />
+    <div v-else-if="failed" role="alert" class="m-auto flex flex-col items-center gap-3 text-ui text-fg-muted">
+      The demo could not load.
+      <button type="button" class="hm-btn hm-btn-sm hm-btn-default" @click="reload">Retry</button>
+    </div>
     <Toast />
   </main>
 </template>

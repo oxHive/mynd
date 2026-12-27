@@ -61,7 +61,11 @@ export const useUiStore = defineStore('ui', () => {
     if (__HOSTED__ && text.startsWith('/')) {
       return showToast(`With Mynd installed, this copies ${text} to paste into Claude Code`, 4000)
     }
-    await navigator.clipboard.writeText(text)
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch { // blocked, as in a frame without allow="clipboard-write"
+      return showToast('Could not copy ' + text)
+    }
     showToast('Copied: ' + text)
   }
 

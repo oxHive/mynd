@@ -45,6 +45,13 @@ it.each([['', 'light'], ['?theme=light', 'light'], ['?theme=dark', 'dark'], ['?t
   expect(document.documentElement.dataset.theme).toBe(shown)
 })
 
+it('says so when the demo could not load', async () => {
+  vi.spyOn(useMemoriesStore(), 'fetchAll').mockRejectedValue(new Error('offline'))
+  wrapper = mount(EmbedApp)
+  await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain('could not load'))
+  expect(wrapper.find('[data-testid=memories]').exists()).toBe(false)
+})
+
 it("doesn't touch the saved theme and details width, and starts without old drafts", async () => {
   localStorage.setItem('mynd.theme', 'dark')
   localStorage.setItem('mynd.details.width', 'half')

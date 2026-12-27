@@ -65,4 +65,4 @@ node scripts/check-live.js https://console.oxhive.dev
 
 Edit `dashboard/public-hosted/_headers` and the headers test in `dashboard/e2e-hosted/demo.spec.js`.
 
-Only `https://oxhive.dev` may show the site in a frame, and only `/demo/` and what is under it. `/demo/embed/` is made for that: only the Memories screen, in light, or in dark with `?theme=dark`.
+Only `https://oxhive.dev` may show the site in a frame, and only `/demo/` and what is under it. `/demo/embed/` is made for that: only the Memories screen, in light, or in dark with `?theme=dark`. The frame needs `allow="clipboard-write"`, or the browser blocks its copy buttons.

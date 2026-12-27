@@ -81,10 +81,31 @@ test('on a phone the embed shows the graph first and fits', async ({ page, baseU
   await expect(demo.getByRole('status').filter({ hasText: 'memories' })).toBeHidden()
   expect(await demo.locator('html').evaluate(() => Math.max(...[...document.querySelectorAll('button, a, input')]
     .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect().right)))).toBeLessThanOrEqual(358)
+  await expect(demo.getByLabel('Memory graph')).toHaveCSS('touch-action', 'pan-y') // a swipe scrolls the landing page
+  await demo.getByRole('button', { name: 'List', exact: true }).click()
+  await demo.getByLabel('Group by').click({ trial: true }) // not under the Details button
   await demo.getByRole('button', { name: `Details ${START}` }).click()
   await expect(demo.locator('#mem-title')).toHaveValue(START)
+  await demo.getByRole('button', { name: '/memory-edit' }).click()
+  const toast = await demo.getByText('With Mynd installed').boundingBox()
+  expect(toast.x).toBeGreaterThanOrEqual(0)
+  expect(toast.x + toast.width).toBeLessThanOrEqual(358)
   await demo.getByRole('button', { name: 'Hide details' }).click()
   await demo.getByRole('button', { name: 'Review next' }).click()
   await expect(demo.getByRole('button', { name: /accept/i }).filter({ visible: true }).first()).toBeVisible()
   expect(problems).toEqual([])
+})
+
+test('on the smallest phone the Filter menu and the list fit', async ({ page, baseURL }) => {
+  const { demo } = await openEmbed(page, baseURL, { width: 276 })
+  const fits = async at => {
+    const { x, width } = await at.boundingBox()
+    expect(x).toBeGreaterThanOrEqual(0)
+    expect(x + width).toBeLessThanOrEqual(276)
+  }
+  await demo.getByRole('button', { name: 'Filter', exact: true }).click()
+  await fits(demo.getByRole('group', { name: 'Filters' }))
+  await demo.getByRole('button', { name: 'Done' }).click()
+  await demo.getByRole('button', { name: 'List', exact: true }).click()
+  await fits(demo.locator('.memory-card').first())
 })

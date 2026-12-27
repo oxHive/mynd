@@ -59,7 +59,13 @@ if (history.state?.demoReset) {
   ui.showToast('Sample data restored')
 }
 
-const enter = () => goTo('/demo/#/graph')
+// The landing page's embed shares this storage, and may have saved its own view since this page loaded.
+let entered = isDemo()
+const enter = () => {
+  if (!entered) forgetLastVisit()
+  entered = true
+  goTo('/demo/#/graph')
+}
 </script>
 
 <template>

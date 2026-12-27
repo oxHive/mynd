@@ -186,7 +186,8 @@ const tooltipText = computed(() => {
         </div>
         <Legend v-if="ui.memoriesView === 'graph'" />
 
-        <div v-else class="min-h-0 flex-1 overflow-y-auto">
+        <!-- Room for the Details button, or it covers what is at the top, such as Group by. -->
+        <div v-else class="min-h-0 flex-1 overflow-y-auto" :class="peek && 'pt-13 scroll-pt-17'">
           <MemoryList v-if="ui.memoriesView === 'list'" ref="list" />
           <ProjectTrees v-else ref="tree" />
         </div>
