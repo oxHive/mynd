@@ -13,6 +13,10 @@ function idFor(key) {
   }
   return 'mem_' + hex
 }
+
+// The memory the landing page's embed opens on (MYND-028).
+export const EMBED_START = idFor('tea-cents')
+
 const fill = text => text.replace(/@([\w-]+)/g, (_, key) => idFor(key))
 
 // key, title, tags, type, created (days ago), updated (days ago), content

@@ -15,6 +15,7 @@ import ProjectTrees from '../components/memories/ProjectTrees.vue'
 import EmptyState from '../components/shared/EmptyState.vue'
 import PendingBar from '../components/shared/PendingBar.vue'
 import Tooltip from '../components/shared/Tooltip.vue'
+import EmbedDetailsButton from '../hosted/EmbedDetailsButton.vue'
 
 const audit = useAuditStore()
 const graph = useGraphStore()
@@ -35,7 +36,16 @@ const narrowWindow = window.matchMedia?.('(max-width: 960px)')
 const narrow = ref(!!narrowWindow?.matches)
 const onNarrowChange = e => { narrow.value = e.matches }
 
-const detailsShown = computed(() => (!!memories.selected || memories.creatingNew) && !audit.panelOpen)
+// The landing page's embed can hide the details of the open memory (MYND-028). It starts that way
+// where they would cover the graph.
+const embed = __HOSTED__ && ui.embed
+const DetailsButton = __HOSTED__ ? EmbedDetailsButton : null // see AppSidebar.vue
+const detailsHidden = ref(embed && narrow.value)
+watch(() => memories.selected, open => { if (!open) detailsHidden.value = false })
+const peek = computed(() => embed && detailsHidden.value && !!memories.selected)
+const peekBtn = ref(null)
+
+const detailsShown = computed(() => (!!memories.selected || memories.creatingNew) && !audit.panelOpen && !peek.value)
 const covered = computed(() => narrow.value && detailsShown.value)
 
 // Keeps focus on something the user can see. Runs before the page updates, to know where focus was.
@@ -43,11 +53,15 @@ watch([detailsShown, () => memories.selected?.id, covered], async ([shown], [, i
   const at = document.activeElement
   const fromDetails = detail.value.$el.contains(at)
   const fromLeft = left.value.contains(at)
+  const fromPeek = !!peekBtn.value?.$el.contains(at)
   await nextTick()
   if (shown) {
+    if (fromPeek) return detail.value.focusHide()
     // Its side was just covered, or the link that was followed is gone.
     if (fromLeft ? covered.value : fromDetails && document.activeElement === document.body) detail.value.focus()
-  } else if (fromDetails) focusLeft(id)
+  } else if (peek.value) {
+    if (fromDetails) peekBtn.value.$el.focus()
+  } else if (fromDetails || fromPeek) focusLeft(id)
 })
 
 async function focusLeft(id) {
@@ -66,7 +80,7 @@ async function focusLeft(id) {
 // On document: before GraphCanvas's window handler, which leaves pan mode, and also when
 // nothing has focus. Modals and the audit panel are outside this view and close themselves.
 function onEscape(e) {
-  if (e.key !== 'Escape' || ui.activeView !== 'memories' || !detailsShown.value) return
+  if (e.key !== 'Escape' || ui.activeView !== 'memories' || !(detailsShown.value || peek.value)) return
   const t = e.target
   if (t !== document.body && !root.value.contains(t)) return
   if (dialogOpen()) return
@@ -131,7 +145,7 @@ const tooltipText = computed(() => {
 <template>
   <div ref="root" class="flex min-w-0 flex-1 flex-col overflow-hidden">
     <MemoriesToolbar ref="toolbar" />
-    <PendingBar @done="toolbar.focusView()" @review="detail.focusSuggestion()" />
+    <PendingBar @done="toolbar.focusView()" @next="detailsHidden = false" @review="nextTick(() => detail.focusSuggestion())" />
 
     <div class="relative flex min-h-0 flex-1">
       <div ref="left" data-testid="left" class="flex min-w-0 flex-1 flex-col" :inert="covered">
@@ -178,7 +192,8 @@ const tooltipText = computed(() => {
         </div>
       </div>
 
-      <MemoryDetail v-show="detailsShown" ref="detail" :covering="narrow" @close="memories.select(null)" />
+      <component :is="DetailsButton" v-if="peek" ref="peekBtn" :title="memories.selected.title" @click="detailsHidden = false" />
+      <MemoryDetail v-show="detailsShown" ref="detail" :covering="narrow" @close="memories.select(null)" @hide="detailsHidden = true" />
     </div>
 
     <Tooltip :visible="!hoveredNode && !!hoveredEdge" :text="tooltipText" :x="mouseX" :y="mouseY" />

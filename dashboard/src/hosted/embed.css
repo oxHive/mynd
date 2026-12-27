@@ -1,0 +1,17 @@
+/* The landing page's embed only (MYND-028). style.css turns the animations off with reduced motion. */
+.hm-shell.embed { min-width: 0; } /* fits a phone, unlike the dashboard */
+.embed .details { animation: embed-details .2s cubic-bezier(.2, .8, .2, 1); }
+@keyframes embed-details { from { opacity: .4; transform: translateX(12px); } }
+
+/* Brings hidden details back. Over the graph, list or tree, under the toolbar's menus. */
+.embed .peek {
+  position: absolute; top: 12px; right: 12px; z-index: 7; display: flex; align-items: center; gap: 8px; max-width: min(300px, 60%);
+  padding: 7px 12px 7px 9px; background: var(--card); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md); font: inherit; text-align: left; cursor: pointer; animation: embed-peek .18s ease-out both;
+}
+.embed .peek:hover { border-color: var(--accent); }
+.embed .peek .material-symbols-outlined { flex: none; font-size: 19px; color: var(--accent); }
+.peek__text { display: flex; flex-direction: column; min-width: 0; }
+.peek__label { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-muted); }
+.peek__title { overflow: hidden; font-size: var(--fs-ui); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes embed-peek { from { opacity: 0; transform: translateX(8px); } }

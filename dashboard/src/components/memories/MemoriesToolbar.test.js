@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MemoriesToolbar from './MemoriesToolbar.vue'
@@ -131,4 +131,18 @@ it.each([
   await search().setValue('tag:topic:backup')
   expect(status()).toContain(`0 of ${local + org}`)
   expect(status().includes('only the newest 1,000 searched')).toBe(cut)
+})
+
+it("in the landing page's embed, ends with a link to the full demo instead of audit and New (MYND-028)", async () => {
+  expect(w.find('a').exists()).toBe(false)
+  vi.stubGlobal('__HOSTED__', true)
+  ui.embed = true
+  w.unmount()
+  w = mount(MemoriesToolbar, { attachTo: document.body, global: { stubs: { FilterMenu: true } } })
+  expect(button('audit')).toBeUndefined()
+  expect(button('New')).toBeUndefined()
+  const link = w.get('a')
+  expect(link.text()).toContain('Open the full demo')
+  expect(link.attributes()).toMatchObject({ href: '/demo/#/graph', target: '_blank' })
+  vi.unstubAllGlobals()
 })

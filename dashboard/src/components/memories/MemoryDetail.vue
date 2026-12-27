@@ -12,6 +12,7 @@ import MarkdownContent from '../shared/MarkdownContent.vue'
 import ConfirmModal from '../shared/ConfirmModal.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import CopyIdButton from '../shared/CopyIdButton.vue'
+import EmbedHideButton from '../../hosted/EmbedHideButton.vue'
 import { fmtDate, slugify } from '../../lib/format.js'
 import { createFeedback } from '../../api/feedback.js'
 import { countTokens } from '../../api/memories.js'
@@ -21,7 +22,7 @@ import { pathTo } from '../../lib/tree.js'
 import { dialogOpen, useMenuEscape } from '../../lib/overlays.js'
 
 const props = defineProps({ covering: Boolean }) // on top of the graph, list or tree
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'hide'])
 const audit = useAuditStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
@@ -45,7 +46,11 @@ memories.$onAction(({ name, after }) => {
 const bodyEl = ref(null)
 const focus = () => bodyEl.value?.focus()
 const focusSuggestion = () => bodyEl.value?.querySelector('[data-accept]')?.focus()
-defineExpose({ focus, focusSuggestion })
+const embed = __HOSTED__ && ui.embed // only there the details can be hidden (MYND-028)
+const HideButton = __HOSTED__ ? EmbedHideButton : null // see AppSidebar.vue
+const hideBtn = ref(null)
+const focusHide = () => hideBtn.value?.$el.focus()
+defineExpose({ focus, focusSuggestion, focusHide })
 watch(() => memories.selected?.id, () => { if (bodyEl.value) bodyEl.value.scrollTop = 0 })
 
 const closeBtn = ref(null)
@@ -331,6 +336,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
               <span class="material-symbols-outlined" aria-hidden="true">delete</span>
             </button>
           </template>
+          <component :is="HideButton" v-if="embed && memories.selected" ref="hideBtn" @click="$emit('hide')" />
           <button ref="closeBtn" type="button" class="hm-iconbtn"
             :title="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"
             :aria-label="memories.creatingNew ? 'Close and keep the draft' : 'Close details'"

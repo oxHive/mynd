@@ -13,10 +13,10 @@ export const useThemeStore = defineStore('theme', () => {
   const systemPrefersLight = ref(media.matches)
   media.addEventListener('change', e => { systemPrefersLight.value = e.matches })
 
-  // The hosted sign-in page is always light (MYND-021). Not saved: the chosen theme applies again after it.
-  const forceLight = ref(false)
+  // 'light' or 'dark' instead of the chosen theme, for the hosted sign-in page (MYND-021) and embed (MYND-028). Not saved.
+  const forced = ref(null)
   const resolved = computed(() => {
-    if (forceLight.value) return 'light'
+    if (forced.value) return forced.value
     return mode.value === 'system' ? (systemPrefersLight.value ? 'light' : 'dark') : mode.value
   })
 
@@ -28,5 +28,5 @@ export const useThemeStore = defineStore('theme', () => {
     localStorage.setItem(STORAGE_KEY, next)
   }
 
-  return { mode, resolved, forceLight, setMode }
+  return { mode, resolved, forced, setMode }
 })

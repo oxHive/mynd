@@ -4,11 +4,15 @@ import { useAuditStore } from '../../stores/audit.js'
 import { LIST_LIMIT, useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 import { dialogOpen } from '../../lib/overlays.js'
+import EmbedDemoLink from '../../hosted/EmbedDemoLink.vue'
 import FilterMenu from './FilterMenu.vue'
 
 const audit = useAuditStore()
 const memories = useMemoriesStore()
 const ui = useUiStore()
+
+const embed = __HOSTED__ && ui.embed // the landing page's embed (MYND-028)
+const DemoLink = __HOSTED__ ? EmbedDemoLink : null // see AppSidebar.vue
 
 const VIEWS = [
   { id: 'graph', label: 'Graph', icon: 'graph_3' },
@@ -60,7 +64,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
       ><span class="material-symbols-outlined text-[17px]!" aria-hidden="true">{{ v.icon }}</span>{{ v.label }}</button>
     </div>
 
-    <div class="relative min-w-0 max-w-[260px] flex-[1_1_150px]">
+    <div class="relative min-w-0 max-w-[260px] flex-[1_1_150px]" :class="embed && 'max-[640px]:order-1 max-[640px]:max-w-none max-[640px]:basis-full'">
       <span class="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[15px]! text-fg-faint" aria-hidden="true">search</span>
       <input ref="searchEl" v-model="memories.searchQuery" class="hm-input pl-7" placeholder="Search memories…  ( / )" aria-label="Search memories"
         @keydown.enter="openBestMatch" />
@@ -68,7 +72,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
 
     <FilterMenu />
 
-    <span class="whitespace-nowrap text-caption" role="status" :class="memories.searchError ? 'text-danger' : 'text-fg-muted'">
+    <span class="whitespace-nowrap text-caption" role="status" :class="memories.searchError ? 'text-danger' : ['text-fg-muted', embed && 'max-[640px]:hidden']">
       <template v-if="memories.searchError">{{ memories.searchError }}</template>
       <template v-else-if="memories.filtering">{{ memories.filtered.length }} of {{ memories.all.length }}<span v-if="memories.listCut" class="whitespace-normal"> · only the newest {{ LIST_LIMIT.toLocaleString('en') }} searched</span></template>
       <template v-else>{{ memories.all.length }} {{ memories.all.length === 1 ? 'memory' : 'memories' }}</template>
@@ -77,7 +81,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleSlash))
       {{ memories.elsewhere }} more in other projects
     </button>
 
-    <div class="ml-auto flex items-center gap-2">
+    <component :is="DemoLink" v-if="embed" />
+    <div v-else class="ml-auto flex items-center gap-2">
       <button type="button" class="hm-btn hm-btn-sm hm-btn-default" @click="audit.openPanel()">
         <span class="material-symbols-outlined text-[15px]!" aria-hidden="true">auto_awesome</span>
         {{ audit.phase === 'auditing' ? 'auditing…' : 'audit' }}

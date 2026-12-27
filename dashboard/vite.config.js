@@ -20,11 +20,13 @@ export default defineConfig({
         html: html.replace(/\s*<script src="\/config\.js"><\/script>/, ''),
         tags: [{ tag: 'meta', attrs: { name: 'viewport', content: 'width=device-width, initial-scale=1' }, injectTo: 'head' }],
       }),
-      // The demo's address, /demo/, is the same page.
+      // The demo at /demo/ and the landing page's embed at /demo/embed/ are the same page (src/main.js).
       generateBundle: {
         order: 'post',
         handler(_options, bundle) {
-          this.emitFile({ type: 'asset', fileName: 'demo/index.html', source: bundle['index.html'].source })
+          for (const fileName of ['demo/index.html', 'demo/embed/index.html']) {
+            this.emitFile({ type: 'asset', fileName, source: bundle['index.html'].source })
+          }
         },
       },
     },

@@ -25,8 +25,8 @@ const GraphCanvas = {
   methods: { focus(id) { canvasFocus(id); this.$el.focus() } },
 }
 
-function start() {
-  setActivePinia(createPinia())
+function start({ keepStores = false } = {}) {
+  if (!keepStores) setActivePinia(createPinia())
   memories = useMemoriesStore()
   ui = useUiStore()
   memories.all = [
@@ -269,4 +269,69 @@ it('closing a memory, or choosing again during a conflict, treats the audit pane
   await open('m1')
   expect(audit.panelOpen).toBe(false)
   expect(memories.conflict.title).toBe('Theirs')
+})
+
+// The landing page's embed (MYND-028)
+const startEmbed = ({ narrow = false } = {}) => {
+  w.unmount()
+  vi.stubGlobal('__HOSTED__', true)
+  vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }))
+  setActivePinia(createPinia())
+  useUiStore().embed = true
+  start({ keepStores: true })
+}
+const peek = () => w.find('[data-testid="show-details"]')
+const hide = async () => { button('Hide details').element.focus(); await button('Hide details').trigger('click'); await flushPromises() }
+
+it('only the embed can hide the details', async () => {
+  await open('m1')
+  expect(button('Hide details').exists()).toBe(false)
+})
+
+it('hiding the details keeps the memory open, and focus follows the button that shows', async () => {
+  startEmbed()
+  await open('m1')
+  expect(peek().exists()).toBe(false)
+  await hide()
+  expect(details().isVisible()).toBe(false)
+  expect(memories.selected.id).toBe('m1')
+  expect(peek().text()).toContain('One')
+  expect(document.activeElement).toBe(peek().element)
+  await open('m2')
+  expect(details().isVisible()).toBe(false)
+  expect(peek().text()).toContain('Two')
+  await peek().trigger('click')
+  await flushPromises()
+  expect(details().isVisible()).toBe(true)
+  expect(peek().exists()).toBe(false)
+  expect(document.activeElement).toBe(button('Hide details').element)
+})
+
+it('Escape with hidden details closes the memory, and the next one shows its details', async () => {
+  startEmbed()
+  await open('m1')
+  await hide()
+  await escape()
+  expect(memories.selected).toBe(null)
+  expect(peek().exists()).toBe(false)
+  expect(document.activeElement.tagName).toBe('CANVAS')
+  await open('m2')
+  expect(details().isVisible()).toBe(true)
+})
+
+it('Review next shows hidden details, where Accept and Reject are', async () => {
+  startEmbed()
+  await open('m1')
+  await hide()
+  w.findComponent({ name: 'PendingBar' }).vm.$emit('next')
+  await flushPromises()
+  expect(details().isVisible()).toBe(true)
+})
+
+it('where the details would cover the graph, the embed starts with them hidden', async () => {
+  startEmbed({ narrow: true })
+  await open('m1')
+  expect(details().isVisible()).toBe(false)
+  expect(peek().exists()).toBe(true)
+  expect(w.find('[data-testid="left"]').attributes('inert')).toBe('false')
 })

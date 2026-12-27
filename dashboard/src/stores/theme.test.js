@@ -5,17 +5,17 @@ import { useThemeStore } from './theme.js'
 
 window.matchMedia ??= () => ({ matches: false, addEventListener() {} })
 
-it('forceLight shows light without saving it (MYND-021)', async () => {
+it('a forced theme shows without being saved (MYND-021, MYND-028)', async () => {
   setActivePinia(createPinia())
   const theme = useThemeStore()
   const shown = () => document.documentElement.getAttribute('data-theme')
   theme.setMode('dark')
-  theme.forceLight = true
+  theme.forced = 'light'
   await nextTick()
   expect(shown()).toBe('light')
   expect(theme.mode).toBe('dark')
   expect(localStorage.getItem('mynd.theme')).toBe('dark')
-  theme.forceLight = false
+  theme.forced = null
   await nextTick()
   expect(shown()).toBe('dark')
 })
