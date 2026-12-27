@@ -4041,15 +4041,18 @@ async fn spaced_project_tag_shows_in_the_tree() {
 }
 
 #[tokio::test]
-async fn import_checks_trimmed_tags_before_writing() {
+async fn import_trims_tags_and_keeps_what_it_cannot_trim() {
     let (app, store, _dir) = test_router_with_store().await;
     let body = json!({ "memories": [
-        { "id": "mem_good", "title": "a", "content": "b" },
-        { "id": "mem_bad", "title": "a", "content": "b", "tags": [" project:a", "project:b"] },
+        { "id": "mem_root", "title": "a", "content": "b", "tags": ["role:root", "project: demo"] },
+        { "id": "mem_two", "title": "a", "content": "b", "tags": [" project:a", "project:b"] },
     ] });
     let (status, _) = req(app, "POST", "/api/v1/import", Some(body)).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(store.count().await.unwrap(), 0);
+    assert_eq!(status, StatusCode::OK);
+    let root = store.find_root(Some("demo")).await.unwrap().unwrap();
+    assert_eq!(root.id, "mem_root");
+    let two = store.recall_by_id("mem_two").await.unwrap().unwrap();
+    assert_eq!(two.tags, [" project:a", "project:b"]);
 }
 
 #[tokio::test]

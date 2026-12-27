@@ -11,11 +11,11 @@ pub enum TagExpr {
 }
 
 impl TagExpr {
-    /// Tags are already normalized both here (when built) and at storage
-    /// time (src/store.rs), so direct equality is correct.
+    /// `tags` may hold one stored with a space (see `trim_stored_tags`), so
+    /// normalize them as the expression's own tags are.
     pub fn eval(&self, tags: &[String]) -> bool {
         match self {
-            TagExpr::Tag(t) => tags.iter().any(|x| x == t),
+            TagExpr::Tag(t) => tags.iter().any(|x| normalize_tag(x) == *t),
             TagExpr::And(a, b) => a.eval(tags) && b.eval(tags),
             TagExpr::Or(a, b) => a.eval(tags) || b.eval(tags),
             TagExpr::Not(a) => !a.eval(tags),

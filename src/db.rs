@@ -166,10 +166,6 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "V12__audit_proposals",
         include_str!("../migrations/V12__audit_proposals.sql"),
     ),
-    (
-        "V13__trim_tags",
-        include_str!("../migrations/V13__trim_tags.sql"),
-    ),
 ];
 
 pub async fn run_migrations(conn: &libsql::Connection) -> Result<()> {
@@ -556,121 +552,6 @@ mod tests {
             got,
             vec![("parent".to_string(), 1), ("sibling".to_string(), 1)]
         );
-    }
-
-    #[tokio::test]
-    async fn migrations_trim_stored_tags() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = libsql::Builder::new_local(dir.path().join("t.db"))
-            .build()
-            .await
-            .unwrap();
-        let conn = db.connect().unwrap();
-        run_migrations(&conn).await.unwrap();
-
-        // (id, tags before, tags after, cleaned)
-        type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], bool);
-        let cases: &[Case] = &[
-            (
-                "plain",
-                &["project:x", "topic:a b"],
-                &["project:x", "topic:a b"],
-                false,
-            ),
-            (
-                "space",
-                &["project: demo2", " topic : a ", "\u{a0}foo"],
-                &["foo", "project:demo2", "topic:a"],
-                true,
-            ),
-            (
-                "dupe",
-                &["project: demo", "project:demo"],
-                &["project:demo"],
-                true,
-            ),
-            (
-                "twoproj",
-                &[" project:a", "project:b"],
-                &[" project:a", "project:b"],
-                false,
-            ),
-            (
-                "root",
-                &["project:demo", "role:root"],
-                &["project:demo", "role:root"],
-                false,
-            ),
-            (
-                "hidden",
-                &["project: demo", "role:root"],
-                &["project: demo", "role:root"],
-                false,
-            ),
-            (
-                "loneroot",
-                &[" role:root", "project: solo"],
-                &["project:solo", "role:root"],
-                true,
-            ),
-        ];
-        for (id, tags, ..) in cases {
-            conn.execute(
-                "INSERT INTO memories (id, title, content, created_at, updated_at, hive_content_hash)
-                 VALUES (?1, 't', 'c', 0, 10, 'h')",
-                params![*id],
-            )
-            .await
-            .unwrap();
-            for tag in *tags {
-                conn.execute(
-                    "INSERT INTO memory_tags (memory_id, tag) VALUES (?1, ?2)",
-                    params![*id, *tag],
-                )
-                .await
-                .unwrap();
-            }
-        }
-
-        // The rows came after run_migrations, so apply the file again. The
-        // second round must find nothing left to change.
-        for _ in 0..2 {
-            conn.execute_transactional_batch(include_str!("../migrations/V13__trim_tags.sql"))
-                .await
-                .unwrap();
-            for (id, _, want, cleaned) in cases {
-                let mut rows = conn
-                    .query(
-                        "SELECT tag FROM memory_tags WHERE memory_id = ?1 ORDER BY tag",
-                        params![*id],
-                    )
-                    .await
-                    .unwrap();
-                let mut got: Vec<String> = Vec::new();
-                while let Some(row) = rows.next().await.unwrap() {
-                    got.push(row.get(0).unwrap());
-                }
-                assert_eq!(got, *want, "{id}");
-                let mut rows = conn
-                    .query(
-                        "SELECT updated_at, hive_content_hash IS NULL FROM memories WHERE id = ?1",
-                        params![*id],
-                    )
-                    .await
-                    .unwrap();
-                let row = rows.next().await.unwrap().unwrap();
-                assert_eq!(row.get::<i64>(0).unwrap(), 10 + i64::from(*cleaned), "{id}");
-                assert_eq!(row.get::<i64>(1).unwrap(), i64::from(*cleaned), "{id}");
-            }
-        }
-        let mut rows = conn
-            .query(
-                "SELECT name FROM sqlite_master WHERE name LIKE '%tag_cleanup%'",
-                (),
-            )
-            .await
-            .unwrap();
-        assert!(rows.next().await.unwrap().is_none());
     }
 
     #[tokio::test]

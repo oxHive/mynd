@@ -105,6 +105,9 @@ async fn open_store(
     let conn = database.connect()?;
     db::run_migrations(&conn).await?;
     let store = Arc::new(SqliteStore::new(conn));
+    if let Err(e) = store.trim_stored_tags().await {
+        tracing::warn!("could not trim stored tags: {e:#}");
+    }
     Ok((store, database))
 }
 

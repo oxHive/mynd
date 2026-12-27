@@ -183,11 +183,12 @@ impl SqliteStore {
                         bail!("create ref {} is defined twice", r#ref);
                     }
                     validate_tag_format(tags)?;
+                    let tags = &normalize_tags(tags);
                     validate_tags_against_registry(self, tags).await?;
                     self.check_content_size(title, content).await?;
                     self.check_root_unique(&format!("ref:{}", r#ref), tags)
                         .await?;
-                    if let Some(scope) = root_scope(&normalize_tags(tags))
+                    if let Some(scope) = root_scope(tags)
                         && !new_roots.insert(scope)
                     {
                         bail!("create {}: this proposal already adds that root", r#ref);
@@ -234,7 +235,7 @@ impl SqliteStore {
                         .ok_or_else(|| anyhow!("update: memory {id} not found in this store"))?;
                     let new_tags = tags.as_ref().unwrap_or(&m.tags);
                     validate_tag_format(new_tags)?;
-                    let new_tags = normalize_tags(new_tags);
+                    let new_tags = self.tags_to_store(id, &m.tags, new_tags).await;
                     validate_tags_against_registry(self, &new_tags).await?;
                     self.check_root_unique(id, &new_tags).await?;
                     if let Some(scope) = root_scope(&new_tags)
@@ -511,7 +512,8 @@ impl SqliteStore {
                         .as_deref()
                         .map(|c| substitute_refs(c, &ids))
                         .unwrap_or_else(|| m.content.clone());
-                    let tags = normalize_tags(tags.as_ref().unwrap_or(&m.tags));
+                    let tags = tags.as_ref().unwrap_or(&m.tags);
+                    let tags = self.tags_to_store(id, &m.tags, tags).await;
                     validate_tags_against_registry(self, &tags).await?;
                     self.check_content_size(&m.title, &content).await?;
                     self.check_root_unique(id, &tags).await?;

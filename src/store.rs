@@ -298,8 +298,7 @@ async fn sync_relationship_edges(
     Ok(())
 }
 
-/// Inserts or overwrites one memory row with its tags, which the caller has
-/// normalized, on `tx`, clears its
+/// Inserts or overwrites one memory row with its tags on `tx`, clears its
 /// tombstone, syncs its content links to edges and journals it. Shared by
 /// `store_with_timestamp` and `store_with_parent`.
 pub(crate) async fn insert_memory_tx(
@@ -372,8 +371,7 @@ pub(crate) async fn insert_memory_tx(
 }
 
 /// Rewrites an existing memory's title, content and tags on `tx`, syncs its
-/// content links to edges and journals it. `tags` are stored as given, so a
-/// pointer append keeps its parent's. Returns `false` (having written
+/// content links to edges and journals it. Returns `false` (having written
 /// nothing) when no row has `id`. Shared by `update` and `store_with_parent`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn rewrite_memory_tx(
@@ -401,14 +399,14 @@ pub(crate) async fn rewrite_memory_tx(
     Ok(true)
 }
 
-/// Replaces `id`'s tags with `tags`, stored as given, on `tx`.
+/// Replaces `id`'s tags with `tags`, lowercased, on `tx`.
 async fn set_tags_tx(tx: &libsql::Transaction, id: &str, tags: &[String]) -> Result<()> {
     tx.execute("DELETE FROM memory_tags WHERE memory_id = ?1", params![id])
         .await?;
     for tag in tags {
         tx.execute(
             "INSERT OR IGNORE INTO memory_tags (memory_id, tag) VALUES (?1, ?2)",
-            params![id, tag.as_str()],
+            params![id, tag.to_lowercase()],
         )
         .await?;
     }
@@ -455,17 +453,6 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
     out.sort_unstable();
     out.dedup();
     out
-}
-
-/// The tags to store for a memory from a peer or an export. Those paths accept
-/// a second root, so a root's tags stay spaced: trimmed, a forgotten
-/// `project: x` root could replace the real one. A local edit checks for that.
-fn received_tags(tags: &[String]) -> Vec<String> {
-    let clean = normalize_tags(tags);
-    if root_scope(&clean).is_none() {
-        return clean;
-    }
-    tags.iter().map(|t| t.to_lowercase()).collect()
 }
 
 /// Rejects tags that are empty/whitespace-only or unreasonably long.
@@ -540,12 +527,14 @@ pub(crate) fn compute_hive_content_hash(
     memory_type: &str,
 ) -> String {
     use sha2::{Digest, Sha256};
+    let mut sorted_tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    sorted_tags.sort_unstable();
     let mut hasher = Sha256::new();
     hasher.update(title.as_bytes());
     hasher.update(b"\0");
     hasher.update(content.as_bytes());
     hasher.update(b"\0");
-    hasher.update(normalize_tags(tags).join(",").as_bytes());
+    hasher.update(sorted_tags.join(",").as_bytes());
     hasher.update(b"\0");
     hasher.update(layer.as_bytes());
     hasher.update(b"\0");
@@ -627,7 +616,6 @@ pub(crate) async fn validate_tags_against_registry(
     store: &SqliteStore,
     tags: &[String],
 ) -> Result<()> {
-    let tags = &normalize_tags(tags);
     let registry = store.tag_namespace_registry().await;
     let Some(obj) = registry.as_object() else {
         return validate_project_singleton_fallback(tags);
@@ -766,20 +754,19 @@ impl SqliteStore {
         // peer's root or on a parent `store_with_parent` let grow past
         // max_content_tokens.
         self.check_content_size(m.title, m.content).await?;
-        self.check_root_unique(m.id, m.tags).await?;
         let tags = &normalize_tags(m.tags);
+        self.check_root_unique(m.id, tags).await?;
         self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
             .await
     }
 
-    /// Import's write: like `store`, but never refuses a second root for a
+    /// Import's write: like `store`, but keeps tags as sent (call
+    /// `trim_stored_tags` after the last one) and never refuses a second root for a
     /// scope, the way hive apply doesn't. An export of a store that sync gave
     /// two roots must import again; `/memory-audit` reports the duplicate.
     pub async fn restore(&self, m: &NewMemoryRow<'_>) -> Result<()> {
         self.check_content_size(m.title, m.content).await?;
-        let tags = &received_tags(m.tags);
-        self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
-            .await
+        self.store_with_timestamp(m, chrono_now()).await
     }
 
     /// Like `store`, but stamps `updated_at` (and `created_at` for a brand-new
@@ -988,9 +975,10 @@ impl SqliteStore {
         let Some(scope) = root_scope(&normalize_tags(tags)) else {
             return Ok(());
         };
-        // Stored tags stay raw: a spaced `project: x` the V13 cleanup left
-        // alone does not hold the root of `x`, so an edit must not claim it.
-        if root_scope(&self.fetch_tags(id).await?) == Some(scope.clone()) {
+        // A claim stored with a space, like `project: x`, does not hold the
+        // root of `x`: it may stay as it is, but not become the real one.
+        let held = root_scope(&self.fetch_tags(id).await?);
+        if held.as_ref() == Some(&scope) || (held.is_some() && held == root_scope(tags)) {
             return Ok(());
         }
         if let Some(existing) = self.find_root(scope.as_deref()).await?
@@ -1080,12 +1068,12 @@ impl SqliteStore {
         content: &str,
         tags: &[String],
     ) -> Result<bool> {
-        validate_tag_format(tags)?;
-        let tags = &normalize_tags(tags);
-        validate_tags_against_registry(self, tags).await?;
         let Some(current) = self.recall_by_id(id).await? else {
             return Ok(false);
         };
+        validate_tag_format(tags)?;
+        let tags = &self.tags_to_store(id, &current.tags, tags).await;
+        validate_tags_against_registry(self, tags).await?;
         self.check_root_unique(id, tags).await?;
         self.check_content_size(title, content).await?;
         let now = chrono_now();
@@ -1102,29 +1090,60 @@ impl SqliteStore {
         Ok(true)
     }
 
-    /// Merges `tags` into the memory's existing tag set. Returns `false` if the memory
-    /// doesn't exist. Runs the same format/cardinality validation as
-    /// `store`/`update`, checked against the *merged* set.
+    /// Merges `tags` into the memory's existing tag set. Returns `false` if
+    /// the memory doesn't exist. Runs the same format/cardinality validation
+    /// as `store`/`update`, checked against the *merged* set.
     pub async fn add_tags(&self, id: &str, tags: &[String]) -> Result<bool> {
+        self.edit_tags(id, |stored| {
+            let wanted = [stored, tags].concat();
+            validate_tag_format(&wanted)?;
+            Ok(wanted)
+        })
+        .await
+    }
+
+    /// Drops `tags` from the memory's existing tag set, leaving the rest
+    /// untouched. Returns `false` if the memory doesn't exist.
+    pub async fn remove_tags(&self, id: &str, tags: &[String]) -> Result<bool> {
+        let removed = normalize_tags(tags);
+        self.edit_tags(id, |stored| {
+            let mut wanted = stored.to_vec();
+            wanted.retain(|t| !removed.contains(&normalize_tag(t)));
+            Ok(wanted)
+        })
+        .await
+    }
+
+    /// Replaces `id`'s tags with what `edit` makes of the stored ones. Reads
+    /// and writes in one transaction, so that parallel edits keep each other.
+    async fn edit_tags(
+        &self,
+        id: &str,
+        edit: impl FnOnce(&[String]) -> Result<Vec<String>>,
+    ) -> Result<bool> {
+        let _w = self.write().await;
+        let tx = self.begin().await?;
         let Some(current) = self.recall_by_id(id).await? else {
             return Ok(false);
         };
-        let merged = normalize_tags(&[current.tags.as_slice(), tags].concat());
-        validate_tag_format(&merged)?;
-        validate_tags_against_registry(self, &merged).await?;
-        self.check_root_unique(id, &merged).await?;
-
+        let wanted = self
+            .tags_to_store(id, &current.tags, &edit(&current.tags)?)
+            .await;
+        // A removal must work on a memory whose other tags break a newer rule.
+        if wanted.iter().any(|t| !current.tags.contains(t)) {
+            validate_tags_against_registry(self, &wanted).await?;
+        }
+        // Dropping project:* moves a root's claim to the org-wide scope.
+        self.check_root_unique(id, &wanted).await?;
         let now = chrono_now();
         let hive_hash = compute_hive_content_hash(
             &current.title,
             &current.content,
-            &merged,
+            &wanted,
             &current.layer,
             &current.memory_type,
         );
-        let _w = self.write().await;
-        let tx = self.begin().await?;
-        set_tags_tx(&tx, id, &merged).await?;
+        set_tags_tx(&tx, id, &wanted).await?;
         tx.execute(
             "UPDATE memories SET updated_at = ?2, hive_content_hash = ?3 WHERE id = ?1",
             params![id, now, hive_hash],
@@ -1135,40 +1154,81 @@ impl SqliteStore {
         Ok(true)
     }
 
-    /// Drops `tags` from the memory's existing tag set, leaving the rest
-    /// untouched. Returns `false` if the memory doesn't exist.
-    pub async fn remove_tags(&self, id: &str, tags: &[String]) -> Result<bool> {
-        let Some(current) = self.recall_by_id(id).await? else {
-            return Ok(false);
-        };
-        let removed = normalize_tags(tags);
-        let mut remaining = current.tags.clone();
-        remaining.retain(|t| !removed.contains(&normalize_tag(t)));
-        // Dropping project:* moves a root's claim to the org-wide scope.
-        self.check_root_unique(id, &remaining).await?;
-        // Two projects may still be left, one of them spaced: keep those as is.
-        if self.check_tags(&remaining).await.is_ok() {
-            remaining = normalize_tags(&remaining);
+    /// `wanted` as an edit of a memory with the `stored` tags saves it: new
+    /// tags normalized, and stored ones too unless that breaks a rule. An edit
+    /// of something else must not fail on, or change, what such a memory claims.
+    pub(crate) async fn tags_to_store(
+        &self,
+        id: &str,
+        stored: &[String],
+        wanted: &[String],
+    ) -> Vec<String> {
+        let mut kept: Vec<String> = wanted
+            .iter()
+            .map(|t| match t.to_lowercase() {
+                t if stored.contains(&t) => t,
+                t => normalize_tag(&t),
+            })
+            .collect();
+        kept.sort_unstable();
+        kept.dedup();
+        let clean = normalize_tags(&kept);
+        // A rule the tags break anyway, say on a since restricted namespace, is no reason.
+        let breaks_rule =
+            self.check_tags(&clean).await.is_err() && self.check_tags(&kept).await.is_ok();
+        if !breaks_rule && self.check_root_unique(id, &clean).await.is_ok() {
+            clean
+        } else {
+            kept
         }
-        let now = chrono_now();
-        let hive_hash = compute_hive_content_hash(
-            &current.title,
-            &current.content,
-            &remaining,
-            &current.layer,
-            &current.memory_type,
-        );
-        let _w = self.write().await;
-        let tx = self.begin().await?;
-        set_tags_tx(&tx, id, &remaining).await?;
-        tx.execute(
-            "UPDATE memories SET updated_at = ?2, hive_content_hash = ?3 WHERE id = ?1",
-            params![id, now, hive_hash],
-        )
-        .await?;
-        journal_tx(&tx, id, &current.content, now).await?;
-        tx.commit().await?;
-        Ok(true)
+    }
+
+    /// Normalizes tags that an older version, a peer or an import stored with
+    /// spaces. Memories where that would break a tag rule or add a second root
+    /// stay as they are and are logged.
+    pub async fn trim_stored_tags(&self) -> Result<()> {
+        // Oldest first: of two spaced roots of one project, `find_root` picks that one too.
+        let mut rows = self
+            .conn
+            .query(
+                "SELECT m.id, t.tag FROM memory_tags t JOIN memories m ON m.id = t.memory_id \
+                 ORDER BY m.created_at, m.id",
+                (),
+            )
+            .await?;
+        let mut ids: Vec<String> = Vec::new();
+        while let Some(row) = rows.next().await? {
+            let (id, tag): (String, String) = (row.get(0)?, row.get(1)?);
+            if normalize_tag(&tag) != tag && ids.last() != Some(&id) {
+                ids.push(id);
+            }
+        }
+        let mut left = Vec::new();
+        for id in ids {
+            let _w = self.write().await;
+            let tx = self.begin().await?;
+            let stored = self.fetch_tags(&id).await?;
+            let tags = self.tags_to_store(&id, &stored, &stored).await;
+            if tags == stored {
+                left.push(id);
+                continue;
+            }
+            set_tags_tx(&tx, &id, &tags).await?;
+            // One second newer, so peers take this copy. The next manifest fills in the hash.
+            tx.execute(
+                "UPDATE memories SET updated_at = updated_at + 1, hive_content_hash = NULL WHERE id = ?1",
+                params![id.as_str()],
+            )
+            .await?;
+            tx.commit().await?;
+        }
+        if !left.is_empty() {
+            tracing::warn!(
+                "tags with spaces kept, because trimming them would break a tag rule or add a second root: {}",
+                left.join(", ")
+            );
+        }
+        Ok(())
     }
 
     /// Computes `DeleteImpact` for `id` without deleting anything. Links,
@@ -2618,41 +2678,6 @@ impl SqliteStore {
         Ok(changed > 0)
     }
 
-    /// Stores a peer's memory at `updated_at`, or skips it when its tags break
-    /// a rule here: an error would stop the whole pull, every round.
-    async fn store_incoming(
-        &self,
-        incoming: &MemoryEntry,
-        updated_at: i64,
-    ) -> Result<ApplyOutcome> {
-        if let Err(e) = self.check_tags(&incoming.tags).await {
-            tracing::warn!("skipped memory {} from a peer: {e:#}", incoming.id);
-            return Ok(ApplyOutcome::KeptLocal);
-        }
-        // An older peer compares raw tags: with an equal timestamp it would
-        // record a conflict on every sync, one second newer it takes the
-        // trimmed form.
-        let tags = received_tags(&incoming.tags);
-        let trimmed = incoming
-            .tags
-            .iter()
-            .any(|t| !tags.contains(&t.to_lowercase()));
-        self.store_with_timestamp(
-            &NewMemoryRow {
-                id: &incoming.id,
-                title: &incoming.title,
-                content: &incoming.content,
-                tags: &tags,
-                token_count: incoming.token_count,
-                layer: &incoming.layer,
-                memory_type: &incoming.memory_type,
-            },
-            updated_at + i64::from(trimmed),
-        )
-        .await?;
-        Ok(ApplyOutcome::Applied)
-    }
-
     /// Applies a memory received from a peer (push or pull) under
     /// last-write-wins with a conflict row for ties and implausible clocks.
     /// The content hash is recomputed here from the incoming fields rather
@@ -2686,7 +2711,20 @@ impl SqliteStore {
             } else {
                 incoming.updated_at
             };
-            return self.store_incoming(incoming, updated_at).await;
+            self.store_with_timestamp(
+                &NewMemoryRow {
+                    id: &incoming.id,
+                    title: &incoming.title,
+                    content: &incoming.content,
+                    tags: &incoming.tags,
+                    token_count: incoming.token_count,
+                    layer: &incoming.layer,
+                    memory_type: &incoming.memory_type,
+                },
+                updated_at,
+            )
+            .await?;
+            return Ok(ApplyOutcome::Applied);
         };
 
         let local_hash = compute_hive_content_hash(
@@ -2721,7 +2759,20 @@ impl SqliteStore {
         }
 
         if incoming.updated_at > local.updated_at {
-            self.store_incoming(incoming, incoming.updated_at).await
+            self.store_with_timestamp(
+                &NewMemoryRow {
+                    id: &incoming.id,
+                    title: &incoming.title,
+                    content: &incoming.content,
+                    tags: &incoming.tags,
+                    token_count: incoming.token_count,
+                    layer: &incoming.layer,
+                    memory_type: &incoming.memory_type,
+                },
+                incoming.updated_at,
+            )
+            .await?;
+            Ok(ApplyOutcome::Applied)
         } else if incoming.updated_at < local.updated_at {
             Ok(ApplyOutcome::KeptLocal)
         } else {

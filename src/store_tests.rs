@@ -3269,24 +3269,6 @@ async fn spaced_root_is_refused_when_the_project_has_one() {
 }
 
 #[tokio::test]
-async fn editing_an_uncleaned_second_root_is_refused() {
-    let (s, _dir) = make_store().await;
-    let tags = ["role:root".to_string(), "project:demo".to_string()];
-    s.store(&test_row("mem_1", "t", "c", &tags)).await.unwrap();
-    s.store(&test_row("mem_2", "t", "c", &[])).await.unwrap();
-    // As the V13 cleanup leaves it: a spaced project next to the real root.
-    s.conn
-        .execute_batch(
-            "INSERT INTO memory_tags VALUES ('mem_2', 'role:root'), ('mem_2', 'project: demo');",
-        )
-        .await
-        .unwrap();
-    let stored = s.recall_by_id("mem_2").await.unwrap().unwrap().tags;
-    let err = s.update("mem_2", "t2", "c", &stored).await.unwrap_err();
-    assert!(err.to_string().contains("already has a root"), "{err}");
-}
-
-#[tokio::test]
 async fn add_and_remove_tags_ignore_spaces() {
     let (s, _dir) = make_store().await;
     s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
@@ -3309,13 +3291,6 @@ async fn remove_tags_drops_a_tag_stored_with_a_space() {
     s.remove_tags("mem_1", &["topic:a".into()]).await.unwrap();
     let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
     assert!(entry.tags.is_empty(), "{:?}", entry.tags);
-}
-
-#[test]
-fn stored_hash_ignores_spaces_and_case() {
-    let hash =
-        |tag: &str| compute_hive_content_hash("t", "c", &[tag.to_string()], "workspace", "project");
-    assert_eq!(hash("Project: Demo"), hash("project:demo"));
 }
 
 #[tokio::test]
@@ -3359,84 +3334,6 @@ fn incoming_with_tags(tags: &[&str], updated_at: i64) -> MemoryEntry {
 }
 
 #[tokio::test]
-async fn incoming_spaced_tag_is_stored_trimmed_and_one_second_newer() {
-    let (s, _dir) = make_store().await;
-    let ts = chrono_now() - 1000;
-    // The second round overwrites the copy the first one stored.
-    for ts in [ts, ts + 10] {
-        let mut incoming = incoming_with_tags(&["project: demo"], ts);
-        incoming.content = format!("written at {ts}");
-        let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
-        assert!(matches!(outcome, ApplyOutcome::Applied));
-        let stored = s.recall_by_id("mem_1").await.unwrap().unwrap();
-        assert_eq!(stored.tags, ["project:demo"]);
-        assert_eq!(stored.updated_at, ts + 1);
-    }
-}
-
-#[tokio::test]
-async fn incoming_spaced_tag_equal_to_local_is_no_conflict() {
-    let (s, _dir) = make_store().await;
-    let ts = chrono_now() - 1000;
-    for tag in ["project:demo", "project: demo"] {
-        let incoming = incoming_with_tags(&[tag], ts);
-        s.apply_incoming_memory(&incoming, None).await.unwrap();
-    }
-    assert_eq!(s.pending_conflict_count().await.unwrap(), 0);
-    let stored = s.recall_by_id("mem_1").await.unwrap().unwrap();
-    assert_eq!(stored.updated_at, ts);
-}
-
-#[tokio::test]
-async fn incoming_spaced_tag_does_not_hide_a_real_conflict() {
-    let (s, _dir) = make_store().await;
-    let ts = chrono_now() - 1000;
-    let local = incoming_with_tags(&["project:demo"], ts);
-    s.apply_incoming_memory(&local, None).await.unwrap();
-    let mut incoming = incoming_with_tags(&["project: demo"], ts);
-    incoming.content = "different".to_string();
-    let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
-    assert!(matches!(outcome, ApplyOutcome::Conflicted));
-}
-
-#[tokio::test]
-async fn incoming_memory_with_refused_tags_is_skipped() {
-    let (s, _dir) = make_store().await;
-    let incoming = incoming_with_tags(&[" project:a", "project:b"], chrono_now() - 1000);
-    let outcome = s.apply_incoming_memory(&incoming, None).await.unwrap();
-    assert!(matches!(outcome, ApplyOutcome::KeptLocal));
-    assert_eq!(s.count().await.unwrap(), 0);
-}
-
-// A forgotten root, spaced and older, must not become the root of `demo` by
-// arriving from a peer or an export, whichever of the two arrives first.
-#[tokio::test]
-async fn received_spaced_root_does_not_replace_the_real_one() {
-    let ts = chrono_now() - 1000;
-    let mut forgotten = incoming_with_tags(&["role:root", "Project: Demo"], ts);
-    forgotten.id = "mem_a".to_string();
-    let mut real = incoming_with_tags(&["role:root", "project:demo"], ts + 10);
-    real.id = "mem_b".to_string();
-    for order in [[&forgotten, &real], [&real, &forgotten]] {
-        let (peer, _dir) = make_store().await;
-        let (import, _dir) = make_store().await;
-        for m in order {
-            peer.apply_incoming_memory(m, None).await.unwrap();
-            import
-                .restore(&test_row(&m.id, &m.title, &m.content, &m.tags))
-                .await
-                .unwrap();
-        }
-        for s in [peer, import] {
-            let root = s.find_root(Some("demo")).await.unwrap().unwrap();
-            assert_eq!(root.id, "mem_b");
-            let kept = s.recall_by_id("mem_a").await.unwrap().unwrap();
-            assert_eq!(kept.tags, ["project: demo", "role:root"]);
-        }
-    }
-}
-
-#[tokio::test]
 async fn removing_one_of_two_projects_trims_the_other() {
     let (s, _dir) = make_store().await;
     s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
@@ -3464,4 +3361,184 @@ async fn removing_a_tag_keeps_two_projects_as_stored() {
     s.remove_tags("mem_1", &["x".into()]).await.unwrap();
     let entry = s.recall_by_id("mem_1").await.unwrap().unwrap();
     assert_eq!(entry.tags, [" project:a", "project:b"]);
+}
+
+/// Stores `id` with `tags` exactly as given, as an older version or a peer left them.
+async fn store_raw(s: &SqliteStore, id: &str, tags: &[&str], updated_at: i64) {
+    let mut m = incoming_with_tags(tags, updated_at);
+    m.id = id.to_string();
+    s.apply_incoming_memory(&m, None).await.unwrap();
+}
+
+async fn tags_of(s: &SqliteStore, id: &str) -> Vec<String> {
+    s.recall_by_id(id).await.unwrap().unwrap().tags
+}
+
+#[tokio::test]
+async fn trim_stored_tags_cleans_what_an_edit_would_accept() {
+    let (s, _dir) = make_store().await;
+    // (id, tags before, tags after)
+    let cases: &[(&str, &[&str], &[&str])] = &[
+        (
+            "plain",
+            &["project:x", "topic:a b"],
+            &["project:x", "topic:a b"],
+        ),
+        (
+            "space",
+            &["project: x", " topic : a ", "\u{a0}foo"],
+            &["foo", "project:x", "topic:a"],
+        ),
+        ("dupe", &["topic: a", "topic:a"], &["topic:a"]),
+        (
+            "two_projects",
+            &[" project:a", "project:b"],
+            &[" project:a", "project:b"],
+        ),
+        // `kind` only allows its registered values.
+        ("refused_value", &["kind : foo"], &["kind : foo"]),
+        (
+            "forgotten",
+            &["project: demo", "role:root"],
+            &["project: demo", "role:root"],
+        ),
+        (
+            "root",
+            &["project:demo", "role:root"],
+            &["project:demo", "role:root"],
+        ),
+        (
+            "lone_root",
+            &[" role:root", "project: solo"],
+            &["project:solo", "role:root"],
+        ),
+    ];
+    for (id, tags, _) in cases {
+        store_raw(&s, id, tags, 10).await;
+    }
+    // The second round must find nothing left to change.
+    for _ in 0..2 {
+        s.trim_stored_tags().await.unwrap();
+        for (id, before, after) in cases {
+            assert_eq!(tags_of(&s, id).await, *after, "{id}");
+            let at = s.recall_by_id(id).await.unwrap().unwrap().updated_at;
+            assert_eq!(at, 10 + i64::from(before != after), "{id}");
+        }
+    }
+    let root = s.find_root(Some("demo")).await.unwrap().unwrap();
+    assert_eq!(root.id, "root");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_tag_edits_keep_each_other() {
+    let (s, _dir) = make_store().await;
+    let s = std::sync::Arc::new(s);
+    for i in 0..50 {
+        let id = format!("mem_{i}");
+        s.store(&test_row(&id, "t", "c", &["old".into()]))
+            .await
+            .unwrap();
+        let edits = ["a", "b", "old"].map(|tag| {
+            let (s, id) = (s.clone(), id.clone());
+            tokio::spawn(async move {
+                let tags = [tag.to_string()];
+                match tag {
+                    "old" => s.remove_tags(&id, &tags).await,
+                    _ => s.add_tags(&id, &tags).await,
+                }
+            })
+        });
+        for edit in edits {
+            assert!(edit.await.unwrap().unwrap());
+        }
+        assert_eq!(tags_of(&s, &id).await, ["a", "b"]);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_tag_edit_leaves_the_store_writable() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &["project:a".into()]))
+        .await
+        .unwrap();
+    assert!(s.add_tags("mem_1", &["project:b".into()]).await.is_err());
+    s.add_tags("mem_1", &["x".into()]).await.unwrap();
+    assert_eq!(tags_of(&s, "mem_1").await, ["project:a", "x"]);
+}
+
+#[tokio::test]
+async fn a_newer_copy_with_only_a_space_removed_is_applied() {
+    let (s, _dir) = make_store().await;
+    let ts = chrono_now() - 1000;
+    store_raw(&s, "mem_1", &["role:root", "project: demo"], ts).await;
+    store_raw(&s, "mem_1", &["role:root", "project:demo"], ts + 1).await;
+    assert!(s.find_root(Some("demo")).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn an_older_peers_quick_second_edit_is_applied() {
+    let (s, _dir) = make_store().await;
+    let ts = chrono_now() - 1000;
+    let mut edit = incoming_with_tags(&["project: demo"], ts);
+    s.apply_incoming_memory(&edit, None).await.unwrap();
+    edit.updated_at = ts + 1;
+    edit.content = "second".to_string();
+    let outcome = s.apply_incoming_memory(&edit, None).await.unwrap();
+    assert!(matches!(outcome, ApplyOutcome::Applied));
+}
+
+#[tokio::test]
+async fn a_peer_memory_with_two_spaced_projects_still_arrives() {
+    let (s, _dir) = make_store().await;
+    store_raw(&s, "mem_1", &[" project:a", "project:b"], 10).await;
+    assert_eq!(tags_of(&s, "mem_1").await, [" project:a", "project:b"]);
+}
+
+async fn store_with_forgotten_root() -> (SqliteStore, TempDir) {
+    let (s, dir) = make_store().await;
+    store_raw(&s, "mem_old", &["role:root", "project: demo"], 10).await;
+    store_raw(&s, "mem_root", &["role:root", "project:demo"], 20).await;
+    (s, dir)
+}
+
+#[tokio::test]
+async fn a_forgotten_root_is_found_by_its_tag() {
+    let (s, _dir) = store_with_forgotten_root().await;
+    let expr = crate::tag_query::TagExpr::and_all(&["project: demo".into()]).unwrap();
+    assert_eq!(s.find_by_tag_expr(&expr).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_forgotten_root_stays_editable_and_forgotten() {
+    let (s, _dir) = store_with_forgotten_root().await;
+    let c = s
+        .write_conflict("mem_old", "remote", "local", 1, 1, None)
+        .await
+        .unwrap();
+    assert!(s.resolve_conflict(&c.id, "keep_local").await.unwrap());
+    s.add_tags("mem_old", &["Topic: A".into()]).await.unwrap();
+    s.add_tags("mem_old", &["x".into()]).await.unwrap();
+    s.remove_tags("mem_old", &["x".into()]).await.unwrap();
+    let m = s.recall_by_id("mem_old").await.unwrap().unwrap();
+    assert_eq!(m.content, "local");
+    assert_eq!(m.tags, ["project: demo", "role:root", "topic:a"]);
+    // Asking for the project's real tag is a new claim.
+    let claim = ["role:root".to_string(), "project:demo".to_string()];
+    let err = s.update("mem_old", "t", "c", &claim).await.unwrap_err();
+    assert!(err.to_string().contains("already has a root"), "{err}");
+}
+
+#[tokio::test]
+async fn trim_stored_tags_ignores_a_rule_that_was_broken_before() {
+    let (s, _dir) = make_store().await;
+    s.store(&test_row("mem_1", "t", "c", &[])).await.unwrap();
+    // `kind:foo` predates the namespace's fixed values.
+    s.conn
+        .execute_batch(
+            "INSERT INTO memory_tags VALUES ('mem_1', 'kind:foo'), ('mem_1', 'project: demo');",
+        )
+        .await
+        .unwrap();
+    s.trim_stored_tags().await.unwrap();
+    assert_eq!(tags_of(&s, "mem_1").await, ["kind:foo", "project:demo"]);
 }
