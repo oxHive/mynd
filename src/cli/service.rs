@@ -216,6 +216,36 @@ fn pidfile_holds(path: &Path, pid: u32) -> bool {
     std::fs::read_to_string(path).is_ok_and(|s| s.trim().parse() == Ok(pid))
 }
 
+/// What install says about one unit; `Err` if it did not stay up. That is not
+/// a reason to stop: the other units and linger still get set up.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+type Unit = std::result::Result<String, String>;
+
+/// Install's whole output: an error, failures first, if any unit is down.
+/// `rest` only makes sense when all are up.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn install_report(units: Vec<Unit>, login_note: &str, rest: Vec<String>) -> Result<String> {
+    let (mut up, mut down) = (Vec::new(), Vec::new());
+    for unit in units {
+        match unit {
+            Ok(message) => up.push(message),
+            Err(message) => down.push(message),
+        }
+    }
+    if !down.is_empty() {
+        up.push(login_note.to_string());
+        bail!(
+            "{}\n\nThe rest of the install:\n{}",
+            down.join("\n\n"),
+            up.join("\n")
+        );
+    }
+    up.push("\nMynd will now start automatically on login.".to_string());
+    up.push(login_note.to_string());
+    up.extend(rest);
+    Ok(up.join("\n"))
+}
+
 /// Install's message for `unit`, or the error when it did not stay up.
 /// `installed` is the first part of the message, `logs` says where the log is
 /// and `tail` is its end.
@@ -226,7 +256,7 @@ fn start_report(
     unit: &str,
     logs: &str,
     tail: Option<&str>,
-) -> Result<String> {
+) -> Unit {
     match check {
         StartCheck::Ready => Ok(format!(
             "{installed} and started it (enabled to run on login)."
@@ -239,12 +269,12 @@ fn start_report(
             let tail = tail
                 .map(|t| format!("Last log lines:\n{t}\n\n"))
                 .unwrap_or_default();
-            bail!(
+            Err(format!(
                 "{installed}, but {unit} did not stay up.\n\
                  {tail}See the full log: {logs}\n\
                  It stays installed and keeps trying to start. Fix the problem and run \
                  `mynd service install` again, or remove it with `mynd service uninstall`."
-            )
+            ))
         }
     }
 }
@@ -258,7 +288,7 @@ fn check_started(
     logs: &str,
     pid: impl FnMut() -> Option<u32>,
     tail: &mut Command,
-) -> Result<String> {
+) -> Unit {
     let check = wait_for_start(
         pid,
         |pid| pidfile_holds(pidfile, pid),
@@ -401,7 +431,7 @@ fn systemd_main_pid(show: &str) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn check_started_linux(unit_name: &str, pidfile: &Path, installed: &str) -> Result<String> {
+fn check_started_linux(unit_name: &str, pidfile: &Path, installed: &str) -> Unit {
     check_started(
         unit_name,
         pidfile,
@@ -430,7 +460,7 @@ fn service_install_unit_linux(
     description: &str,
     exec_args: &[&str],
     pidfile: &Path,
-) -> Result<String> {
+) -> Result<Unit> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
     check_systemd_exe(&exe, systemd_version())?;
     let unit = systemd_unit_content(description, &exe, exec_args);
@@ -450,11 +480,11 @@ fn service_install_unit_linux(
     // to pick up the rewritten ExecStart/Environment lines.
     run_ok(Command::new("systemctl").args(["--user", "restart", unit_name]))?;
 
-    check_started_linux(
+    Ok(check_started_linux(
         unit_name,
         pidfile,
         &format!("Installed {}", unit_path.display()),
-    )
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -585,7 +615,7 @@ fn service_install_linux(
     } else {
         (&["up", "--headless"], "Mynd server (API only)")
     };
-    let mut messages = vec![service_install_unit_linux(
+    let mut units = vec![service_install_unit_linux(
         CURRENT_UNIT,
         desc,
         args,
@@ -603,7 +633,7 @@ fn service_install_linux(
                  Run `mynd matrix login` first, then re-run `mynd service install --matrix`."
             );
         }
-        messages.push(service_install_unit_linux(
+        units.push(service_install_unit_linux(
             CURRENT_MATRIX_UNIT,
             "Mynd Matrix chat bot",
             &["matrix", "run"],
@@ -639,7 +669,7 @@ fn service_install_linux(
                  Run `mynd discord login` first, then re-run `mynd service install --discord`."
             );
         }
-        messages.push(service_install_unit_linux(
+        units.push(service_install_unit_linux(
             CURRENT_DISCORD_UNIT,
             "Mynd Discord chat bot",
             &["discord", "run"],
@@ -653,9 +683,7 @@ fn service_install_linux(
         LingerOutcome::Skipped
     };
 
-    messages.push(String::new());
-    messages.push("Mynd will now start automatically on login.".to_string());
-    messages.push(linger_note(&linger));
+    let mut messages = Vec::new();
     if dashboard {
         let port = crate::config::load_server_settings(&crate::config::global_config_path())
             .map(|s| s.dashboard_port)
@@ -674,7 +702,7 @@ fn service_install_linux(
     }
     messages.push("Check on it any time with `mynd service status`.".to_string());
 
-    Ok(messages.join("\n"))
+    install_report(units, &linger_note(&linger), messages)
 }
 
 #[cfg(target_os = "linux")]
@@ -901,8 +929,7 @@ mod matrix_service_tests {
         run_ok(Command::new("systemctl").args(["--user", "start", &unit.name])).unwrap();
 
         let err = check_started_linux(&unit.name, &dir.path().join("none.pid"), "Installed x")
-            .unwrap_err()
-            .to_string();
+            .unwrap_err();
         assert!(err.contains("did not stay up"), "{err}");
         assert!(err.contains("boom"), "{err}");
     }
@@ -1039,7 +1066,7 @@ mod start_check_tests {
         assert!(pidfile_holds(&file, 7));
     }
 
-    fn report(check: StartCheck, tail: Option<&str>) -> Result<String> {
+    fn report(check: StartCheck, tail: Option<&str>) -> Unit {
         start_report(
             check,
             "Installed /u/mynd.service",
@@ -1063,19 +1090,83 @@ mod start_check_tests {
     }
 
     #[test]
+    fn a_service_that_is_down_does_not_hide_the_rest_of_the_install() {
+        let units = vec![Ok("up".to_string()), Err("bot down".to_string())];
+        let err = install_report(units, "linger note", vec!["Dashboard: x".to_string()])
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "bot down\n\nThe rest of the install:\nup\nlinger note");
+
+        assert_eq!(
+            install_report(
+                vec![Ok("up".to_string())],
+                "linger note",
+                vec!["Dashboard: x".to_string()]
+            )
+            .unwrap(),
+            "up\n\nMynd will now start automatically on login.\nlinger note\nDashboard: x"
+        );
+    }
+
+    /// Reloads an agent whose old process 7 answers `kill -0` `alive` times.
+    fn reload(old: Option<u32>, alive: usize) -> (Vec<String>, usize) {
+        let (mut ran, mut left, mut pauses) = (Vec::new(), alive, 0);
+        reload_launch_agent(
+            "l",
+            "p",
+            old,
+            |argv| {
+                ran.push(argv.join(" "));
+                if argv[0] == "kill" {
+                    if left == 0 {
+                        bail!("no such process");
+                    }
+                    left -= 1;
+                }
+                Ok(())
+            },
+            || pauses += 1,
+        )
+        .unwrap();
+        (ran, pauses)
+    }
+
+    #[test]
+    fn a_reload_waits_for_the_old_process_to_exit() {
+        let (ran, pauses) = reload(Some(7), 2);
+        assert_eq!(
+            ran,
+            [
+                "launchctl unload p",
+                "kill -0 7",
+                "kill -0 7",
+                "kill -0 7",
+                "launchctl load -w p",
+                "launchctl list l",
+            ]
+        );
+        assert_eq!(pauses, 2);
+    }
+
+    #[test]
+    fn a_reload_does_not_wait_forever() {
+        let (ran, pauses) = reload(Some(7), usize::MAX);
+        assert_eq!(pauses, 50);
+        assert_eq!(ran.last().unwrap(), "launchctl list l");
+    }
+
+    #[test]
     fn the_report_of_a_failure_shows_the_log() {
         let rest = "See the full log: journalctl --user -u mynd\n\
              It stays installed and keeps trying to start. Fix the problem and run `mynd service \
              install` again, or remove it with `mynd service uninstall`.";
         let first = "Installed /u/mynd.service, but mynd did not stay up.";
         assert_eq!(
-            report(StartCheck::Down, Some("Error: x"))
-                .unwrap_err()
-                .to_string(),
+            report(StartCheck::Down, Some("Error: x")).unwrap_err(),
             format!("{first}\nLast log lines:\nError: x\n\n{rest}")
         );
         assert_eq!(
-            report(StartCheck::Down, None).unwrap_err().to_string(),
+            report(StartCheck::Down, None).unwrap_err(),
             format!("{first}\n{rest}")
         );
     }
@@ -1344,6 +1435,37 @@ fn launch_agent_exe(plist: &str) -> Option<PathBuf> {
     (!exe.is_empty()).then(|| PathBuf::from(exe))
 }
 
+/// 10 seconds of `START_CHECK_PAUSE`, twice the server's own shutdown limit.
+#[cfg(any(target_os = "macos", test))]
+const RELOAD_WAIT_CHECKS: usize = 50;
+
+/// launchd re-reads a plist only on load, so a change needs unload and load.
+/// `old` is the PID that ran before, if known. `unload` may return while it is
+/// still shutting down, and loading then can fail, so wait for it to exit.
+#[cfg(any(target_os = "macos", test))]
+fn reload_launch_agent(
+    label: &str,
+    plist: &str,
+    old: Option<u32>,
+    mut run: impl FnMut(&[&str]) -> Result<()>,
+    mut pause: impl FnMut(),
+) -> Result<()> {
+    // Legacy load/unload exit 0 even when they fail (launchctl(1)), so the
+    // unload result means nothing and `list` checks that the load took.
+    let _ = run(&["launchctl", "unload", plist]);
+    if let Some(old) = old.map(|pid| pid.to_string()) {
+        for _ in 0..RELOAD_WAIT_CHECKS {
+            if run(&["kill", "-0", &old]).is_err() {
+                break;
+            }
+            pause();
+        }
+    }
+    run(&["launchctl", "load", "-w", plist])?;
+    run(&["launchctl", "list", label])
+        .with_context(|| format!("the plist did not load; check it with `plutil -lint {plist}`"))
+}
+
 /// The PID in `launchctl list <label>`, which has none while the agent is not
 /// running.
 #[cfg(any(target_os = "macos", test))]
@@ -1365,7 +1487,7 @@ fn service_install_unit_macos(
     exec_args: &[&str],
     description: &str,
     pidfile: &Path,
-) -> Result<String> {
+) -> Result<Unit> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
     let plist_path = launch_agent_path(label);
     // See the systemd path_env comment in service_install_unit_linux: launchd
@@ -1382,29 +1504,27 @@ fn service_install_unit_macos(
     std::fs::write(&plist_path, &plist)
         .with_context(|| format!("writing {}", plist_path.display()))?;
 
-    // Best-effort: unload any stale copy (e.g. from a previous install)
-    // before loading the fresh one, so a reinstall actually picks up
-    // changed args instead of `launchctl load` no-op'ing against an
-    // already-loaded label.
-    let _ = Command::new("launchctl")
-        .args(["unload", "-w", plist_path.to_str().unwrap()])
-        .output();
-    run_ok(Command::new("launchctl").args(["load", "-w", plist_path.to_str().unwrap()]))?;
+    let pid = || {
+        launchd_pid(&command_stdout(
+            Command::new("launchctl").args(["list", label]),
+        )?)
+    };
+    let old = pid();
+    reload_launch_agent(label, &plist_path.to_string_lossy(), old, run_argv, || {
+        std::thread::sleep(START_CHECK_PAUSE)
+    })?;
 
-    check_started(
+    Ok(check_started(
         label,
         pidfile,
         &format!("Installed {} ({description})", plist_path.display()),
-        "~/Library/Logs/mynd.log",
-        || {
-            launchd_pid(&command_stdout(
-                Command::new("launchctl").args(["list", label]),
-            )?)
-        },
+        "~/Library/Logs/mynd.log (shared by all Mynd services)",
+        // If the old process is still around, it is not the new one.
+        || pid().filter(|&pid| Some(pid) != old),
         Command::new("tail")
             .args(["-n", "10"])
             .arg(home_dir().join("Library/Logs/mynd.log")),
-    )
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -1461,7 +1581,7 @@ fn service_install_macos(
     } else {
         (&["up", "--headless"], "Mynd server (API only)")
     };
-    let mut messages = vec![service_install_unit_macos(
+    let mut units = vec![service_install_unit_macos(
         LAUNCH_AGENT_LABEL,
         args,
         desc,
@@ -1479,7 +1599,7 @@ fn service_install_macos(
                  Run `mynd matrix login` first, then re-run `mynd service install --matrix`."
             );
         }
-        messages.push(service_install_unit_macos(
+        units.push(service_install_unit_macos(
             MATRIX_LAUNCH_AGENT_LABEL,
             &["matrix", "run"],
             "Mynd Matrix chat bot",
@@ -1515,7 +1635,7 @@ fn service_install_macos(
                  Run `mynd discord login` first, then re-run `mynd service install --discord`."
             );
         }
-        messages.push(service_install_unit_macos(
+        units.push(service_install_unit_macos(
             DISCORD_LAUNCH_AGENT_LABEL,
             &["discord", "run"],
             "Mynd Discord chat bot",
@@ -1523,13 +1643,9 @@ fn service_install_macos(
         )?);
     }
 
-    messages.push(String::new());
-    messages.push("Mynd will now start automatically on login.".to_string());
-    messages.push(
-        "This starts again on login, not unattended at boot — see auto-login if this needs \
-         to survive a reboot with nobody signed in."
-            .to_string(),
-    );
+    let login_note = "This starts again on login, not unattended at boot — see auto-login if \
+         this needs to survive a reboot with nobody signed in.";
+    let mut messages = Vec::new();
     if dashboard {
         let port = crate::config::load_server_settings(&crate::config::global_config_path())
             .map(|s| s.dashboard_port)
@@ -1539,7 +1655,7 @@ fn service_install_macos(
     messages.push("Logs: ~/Library/Logs/mynd.log".to_string());
     messages.push("Check on it any time with `mynd service status`.".to_string());
 
-    Ok(messages.join("\n"))
+    install_report(units, login_note, messages)
 }
 
 #[cfg(target_os = "macos")]
@@ -1570,13 +1686,7 @@ fn service_restart_macos(mut run: impl FnMut(&[&str]) -> Result<()>) -> Result<S
     }
     restart_each(&installed, Vec::new(), |label| {
         let plist = launch_agent_path(label).to_string_lossy().into_owned();
-        // Legacy load/unload exit 0 even when they fail (launchctl(1)), so the
-        // unload result means nothing and `list` checks that the load took.
-        let _ = run(&["launchctl", "unload", &plist]);
-        run(&["launchctl", "load", "-w", &plist])?;
-        run(&["launchctl", "list", label]).with_context(|| {
-            format!("the plist did not load; check it with `plutil -lint {plist}`")
-        })
+        reload_launch_agent(label, &plist, None, &mut run, || {})
     })
 }
 

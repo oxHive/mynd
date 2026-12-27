@@ -812,8 +812,8 @@ mynd status    # previews exactly what would be injected
 The message ends with the last log lines. `cannot listen on 127.0.0.1:3456` means
 another program has that port, often an older Mynd service that is still running.
 Find it with `ss -ltnp | grep 3456` (Linux) or `lsof -i :3456` (macOS). Stop it, or
-set another `port` under `[server]` in `~/.config/mynd/config.toml`, then run
-`mynd service install` again.
+set another `port` in `~/.config/mynd/config.toml`, under `[server]` for the API or
+under `[dashboard]` for the dashboard, then run `mynd service install` again.
 
 ### A background service on a headless box (e.g. Raspberry Pi) keeps restarting
 

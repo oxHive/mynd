@@ -224,8 +224,6 @@ pub async fn run(settings: MatrixSettings, agent: AgentSettings, mynd_bin: Strin
     use matrix_sdk::{Room, RoomState};
 
     let client = restore_client(&settings).await?;
-    tracing::debug!("starting initial sync");
-    let _pid_guard = write_pidfile()?;
 
     let status_reply = Arc::new(Mutex::new(StatusReply {
         logged_in: true,
@@ -396,6 +394,13 @@ pub async fn run(settings: MatrixSettings, agent: AgentSettings, mynd_bin: Strin
         }
     });
 
+    tracing::debug!("starting initial sync");
+    // No long poll here: with a saved sync token it would wait for an event.
+    client
+        .sync_once(MatrixSyncSettings::default().timeout(std::time::Duration::ZERO))
+        .await?;
+    // Only now: `mynd service install` takes this for "logged in and synced".
+    let _pid_guard = write_pidfile()?;
     {
         let mut r = status_reply.lock().await;
         r.sync_state = "synced".to_string();

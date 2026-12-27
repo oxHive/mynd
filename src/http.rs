@@ -299,8 +299,7 @@ pub fn spawn_change_poller(
 }
 
 /// Removes the pidfile when dropped. Held for the lifetime of `run_up` so an
-/// early `?` return (e.g. the dashboard listener failing to bind) still
-/// cleans up; the Ctrl+C path in `tui::up_view` bypasses Drop entirely (it
+/// early `?` return still cleans up; the Ctrl+C path in `tui::up_view` bypasses Drop entirely (it
 /// calls `std::process::exit`) and removes the file itself instead.
 struct PidGuard(std::path::PathBuf);
 
@@ -629,7 +628,7 @@ pub async fn run_up(
         }))
     };
 
-    // Only now: `mynd service install` takes this for "all ports are bound".
+    // Only now: `mynd service install` takes this for "API and dashboard ports bound".
     let _pid_guard = write_pidfile()?;
 
     let run_tui = !headless && crate::tui::is_interactive(plain);
