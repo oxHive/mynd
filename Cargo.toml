@@ -5,6 +5,7 @@ edition = "2024"
 description = "A persistent memory MCP server for AI agents"
 repository = "https://github.com/oxhive/mynd"
 license = "AGPL-3.0-only"
+publish = false
 keywords = ["mcp", "memory", "ai", "agent", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 

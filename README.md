@@ -1,7 +1,5 @@
 # Mynd
 
-[![Crates.io](https://img.shields.io/crates/v/oxmynd.svg)](https://crates.io/crates/oxmynd)
-[![Crates.io Downloads](https://img.shields.io/crates/d/oxmynd.svg)](https://crates.io/crates/oxmynd)
 [![CI](https://github.com/oxhive/mynd/actions/workflows/pull-request.yml/badge.svg?event=pull_request)](https://github.com/oxhive/mynd/actions/workflows/pull-request.yml)
 [![codecov](https://codecov.io/gh/oxhive/mynd/branch/main/graph/badge.svg)](https://codecov.io/gh/oxhive/mynd)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
@@ -91,8 +89,10 @@ brew install oxhive/tap/mynd                   # or via Homebrew
 The install script reads `INSTALL_DIR` to change the location and `VERSION` to pin a release. Set them on the `sh` side of the pipe:
 
 ```sh
-curl -fsSL https://get.oxhive.dev/mynd | INSTALL_DIR="$HOME/bin" VERSION=v0.19.0 sh
+curl -fsSL https://get.oxhive.dev/mynd | INSTALL_DIR="$HOME/bin" VERSION=v0.26.0 sh
 ```
+
+Pre-built binaries cover Linux (x86_64, arm64) and macOS on Apple silicon. On an Intel Mac, compile from source.
 
 Upgrade later with `mynd upgrade` (install-script installs) or `brew update && brew upgrade oxhive/tap/mynd`.
 
@@ -304,7 +304,7 @@ mynd up --headless  # MCP (HTTP) + REST API, no dashboard
 To keep the dashboard available persistently, install Mynd as a user-level service:
 
 ```sh
-mynd service install
+mynd service install --dashboard   # leave out --dashboard for MCP + REST API only
 ```
 
 This writes a unit file (Linux) or launchd plist (macOS) and enables it immediately, with no `sudo` required.
@@ -408,7 +408,7 @@ mynd tags value-add/value-remove <name> <v>   Manage a namespace's suggested/fix
 
 mynd limits show / set <tokens>               View or change the max-content-tokens guardrail
 
-mynd data export [--output FILE]              Export memories + edges to JSON
+mynd data export [--output FILE]              Export memories + edges to JSON (org layer not included)
 mynd data import <file>                       Import from a previous export
 mynd data wipe [--yes]                        Permanently delete all memories, edges, feedback, conflicts
 
@@ -638,8 +638,8 @@ Then run it:
 mynd matrix run
 ```
 
-Or install it as a background service alongside `mynd up` — `mynd service
-install` automatically adds a second unit once `[matrix]` is configured.
+Or install it as a background service alongside `mynd up`: `mynd service
+install --matrix` adds a second unit once `[matrix]` is configured.
 
 ### Using it
 
@@ -710,10 +710,9 @@ layer tagged `channel:<id-or-alias>` + `source:discord` instead of your configur
 > **Trust boundary:** `permission_gate` only restricts the `/mynd` slash command. Freeform
 > @mention chat in a guild channel is open to any member of that guild who can see the
 > channel: it's gated by Discord's own channel permissions, not by `permission_gate` or
-> `allowed_users` (`allowed_users` only gates DMs). This mirrors Matrix's trust model,
-> where room membership is the boundary, but Discord guilds are typically much larger
-> than Matrix rooms, so make sure you're comfortable with everyone in a guild before
-> inviting the bot to it.
+> `allowed_users` (`allowed_users` only gates DMs). This is looser than Matrix, where
+> `allowed_users` applies in rooms too, so make sure you're comfortable with everyone
+> in a guild before inviting the bot to it.
 
 Then run it:
 
