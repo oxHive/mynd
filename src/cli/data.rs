@@ -163,6 +163,7 @@ fn cmd_import(input: PathBuf) -> Result<()> {
                 .await?;
             mem_count += 1;
         }
+        store.trim_stored_tags().await?;
         let mut edge_count = 0usize;
         for e in &body.edges {
             if !["active", "pending", "rejected"].contains(&e.status.as_str()) {

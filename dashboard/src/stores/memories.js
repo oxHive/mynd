@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import * as api from '../api/memories.js'
-import { inProject, matchesTags, projectOf } from '../lib/filter.js'
+import { cleanTag, inProject, matchesTags, projectOf } from '../lib/filter.js'
 import { readStored } from '../lib/localStore.js'
 import { withMention } from '../lib/mention.js'
 import { looksLikeTagExpr, parseTagExpr } from '../lib/tagExpr.js'
@@ -447,7 +447,7 @@ export const useMemoriesStore = defineStore('memories', () => {
       const { id } = await api.createMemory(body)
       // It exists now, so a failed read must not leave a draft that creates it again.
       const created = await api.getMemory(id).catch(() => (
-        { ...body, id, tags: [...new Set(body.tags.map(t => t.toLowerCase()))].sort() }
+        { ...body, id, tags: [...new Set(body.tags.map(cleanTag))].sort() }
       ))
       if (gone) all.value = all.value.filter(m => m.id !== key)
       if (!all.value.some(m => m.id === id)) all.value.unshift(created)

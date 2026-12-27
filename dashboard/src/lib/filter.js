@@ -1,3 +1,9 @@
+// The stored form of a tag, as normalize_tag in src/store.rs.
+export function cleanTag(tag) {
+  const [, ns, value] = tag.match(/^([^:]*):(.*)$/s) ?? []
+  return (ns === undefined ? tag.trim() : `${ns.trim()}:${value.trim()}`).toLowerCase()
+}
+
 export function projectOf(tags) {
   const tag = (tags || []).find(t => t.toLowerCase().startsWith('project:'))
   return tag?.slice('project:'.length) || null

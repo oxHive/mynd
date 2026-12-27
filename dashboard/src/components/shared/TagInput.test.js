@@ -80,3 +80,27 @@ describe('TagInput keeps keyboard focus', () => {
     w.unmount()
   })
 })
+
+describe('TagInput spaces around the colon', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useTagSettingsStore().namespaces = { role: { values: ['root', 'index'], values_mode: 'fixed' } }
+  })
+
+  it.each([['Project : Demo', 'project:demo'], ['role: index', 'role:index']])('adds %j as %s', async (typed, tag) => {
+    const w = mountInput()
+    const input = w.get('input[aria-label="Add tag"]')
+    await input.setValue(typed)
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(added(w)).toEqual([tag])
+    expect(w.text()).not.toContain('only allows')
+    w.unmount()
+  })
+
+  it('suggests values after a space', async () => {
+    const w = mountInput()
+    await w.get('input[aria-label="Add tag"]').setValue('role: in')
+    expect(w.findAll('[role="option"]').map(o => o.text())).toEqual(['role:index'])
+    w.unmount()
+  })
+})

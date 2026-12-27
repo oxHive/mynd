@@ -250,3 +250,9 @@ describe('edits', () => {
     expect(seen).toHaveLength(2)
   })
 })
+
+it('files a memory with a spaced project tag in that project', async () => {
+  const { id } = await memories.createMemory({ title: 'a', content: 'b', tags: ['project: demo'], layer: 'workspace' })
+  const { nodes } = await memories.getProjectTree('demo')
+  expect(nodes.map(n => n.id)).toEqual([id])
+})
