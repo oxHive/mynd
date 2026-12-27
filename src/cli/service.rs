@@ -161,6 +161,117 @@ fn restart_each(
     Ok(report.join("\n"))
 }
 
+// ── did it start? ─────────────────────────────────────────────────────────────
+// systemd and launchd report success once the process exists, even if it exits
+// a moment later, say because its port is taken. So install waits for the
+// daemon's own pidfile, which it writes once it is up.
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, PartialEq, Eq)]
+enum StartCheck {
+    Ready,
+    /// It kept running, but its pidfile did not show up where we look, e.g.
+    /// because the service has another `XDG_DATA_HOME` than this shell.
+    Unconfirmed,
+    Down,
+}
+
+/// Well under systemd's `RestartSec=5`, so a crash is seen before the restart.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const START_CHECK_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const START_CHECK_SECONDS: usize = 15;
+
+/// Watches a just started service for up to `checks` looks. `pid` is its
+/// current PID, `None` while it is not running.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn wait_for_start(
+    mut pid: impl FnMut() -> Option<u32>,
+    ready: impl Fn(u32) -> bool,
+    mut pause: impl FnMut(),
+    checks: usize,
+) -> StartCheck {
+    let mut first = None;
+    for i in 0..checks {
+        if i > 0 {
+            pause();
+        }
+        let now = pid();
+        if first.is_some() && now != first {
+            return StartCheck::Down;
+        }
+        first = now;
+        if now.is_some_and(&ready) {
+            return StartCheck::Ready;
+        }
+    }
+    match first {
+        Some(_) => StartCheck::Unconfirmed,
+        None => StartCheck::Down,
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn pidfile_holds(path: &Path, pid: u32) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|s| s.trim().parse() == Ok(pid))
+}
+
+/// Install's message for `unit`, or the error when it did not stay up.
+/// `installed` is the first part of the message, `logs` says where the log is
+/// and `tail` is its end.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn start_report(
+    check: StartCheck,
+    installed: &str,
+    unit: &str,
+    logs: &str,
+    tail: Option<&str>,
+) -> Result<String> {
+    match check {
+        StartCheck::Ready => Ok(format!(
+            "{installed} and started it (enabled to run on login)."
+        )),
+        StartCheck::Unconfirmed => Ok(format!(
+            "{installed} (enabled to run on login). {unit} is running, but could not be \
+             confirmed as ready after {START_CHECK_SECONDS} seconds. Check its log: {logs}"
+        )),
+        StartCheck::Down => {
+            let tail = tail
+                .map(|t| format!("Last log lines:\n{t}\n\n"))
+                .unwrap_or_default();
+            bail!(
+                "{installed}, but {unit} did not stay up.\n\
+                 {tail}See the full log: {logs}\n\
+                 It stays installed and keeps trying to start. Fix the problem and run \
+                 `mynd service install` again, or remove it with `mynd service uninstall`."
+            )
+        }
+    }
+}
+
+/// Waits for `unit`, whose PID `pid` reads, and reports how it went.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn check_started(
+    unit: &str,
+    pidfile: &Path,
+    installed: &str,
+    logs: &str,
+    pid: impl FnMut() -> Option<u32>,
+    tail: &mut Command,
+) -> Result<String> {
+    let check = wait_for_start(
+        pid,
+        |pid| pidfile_holds(pidfile, pid),
+        || std::thread::sleep(START_CHECK_PAUSE),
+        START_CHECK_SECONDS * 1000 / START_CHECK_PAUSE.as_millis() as usize,
+    );
+    let tail = match check {
+        StartCheck::Down => command_stdout(tail),
+        _ => None,
+    };
+    start_report(check, installed, unit, logs, tail.as_deref())
+}
+
 // ── Linux / systemd user unit ─────────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
@@ -282,11 +393,43 @@ fn check_systemd_exe(exe: &Path, version: Option<u32>) -> Result<()> {
     Ok(())
 }
 
+/// The PID in `systemctl show -p MainPID --value`, which is 0 while the unit
+/// is not running.
+#[cfg(target_os = "linux")]
+fn systemd_main_pid(show: &str) -> Option<u32> {
+    show.trim().parse().ok().filter(|&pid| pid != 0)
+}
+
+#[cfg(target_os = "linux")]
+fn check_started_linux(unit_name: &str, pidfile: &Path, installed: &str) -> Result<String> {
+    check_started(
+        unit_name,
+        pidfile,
+        installed,
+        &format!("journalctl --user -u {unit_name}"),
+        || {
+            let show = ["--user", "show", unit_name, "-p", "MainPID", "--value"];
+            systemd_main_pid(&command_stdout(Command::new("systemctl").args(show))?)
+        },
+        Command::new("journalctl").args([
+            "--user",
+            "-u",
+            unit_name,
+            "-n",
+            "10",
+            "--no-pager",
+            "-o",
+            "cat",
+        ]),
+    )
+}
+
 #[cfg(target_os = "linux")]
 fn service_install_unit_linux(
     unit_name: &str,
     description: &str,
     exec_args: &[&str],
+    pidfile: &Path,
 ) -> Result<String> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
     check_systemd_exe(&exe, systemd_version())?;
@@ -307,10 +450,11 @@ fn service_install_unit_linux(
     // to pick up the rewritten ExecStart/Environment lines.
     run_ok(Command::new("systemctl").args(["--user", "restart", unit_name]))?;
 
-    Ok(format!(
-        "Installed {} and started it (enabled to run on login).",
-        unit_path.display()
-    ))
+    check_started_linux(
+        unit_name,
+        pidfile,
+        &format!("Installed {}", unit_path.display()),
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -441,7 +585,12 @@ fn service_install_linux(
     } else {
         (&["up", "--headless"], "Mynd server (API only)")
     };
-    let mut messages = vec![service_install_unit_linux(CURRENT_UNIT, desc, args)?];
+    let mut messages = vec![service_install_unit_linux(
+        CURRENT_UNIT,
+        desc,
+        args,
+        &crate::db::up_pidfile_path(),
+    )?];
 
     if matrix {
         let configured = crate::config::load_matrix_settings(&crate::config::global_config_path())
@@ -458,6 +607,7 @@ fn service_install_linux(
             CURRENT_MATRIX_UNIT,
             "Mynd Matrix chat bot",
             &["matrix", "run"],
+            &crate::db::matrix_pidfile_path(),
         )?);
     }
 
@@ -493,6 +643,7 @@ fn service_install_linux(
             CURRENT_DISCORD_UNIT,
             "Mynd Discord chat bot",
             &["discord", "run"],
+            &crate::db::discord_pidfile_path(),
         )?);
     }
 
@@ -730,6 +881,33 @@ mod matrix_service_tests {
     }
 
     #[test]
+    #[ignore = "needs a running systemd user manager"]
+    fn crash_looping_unit_is_reported_down() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("mynd");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 2\necho boom >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let units =
+            PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join("systemd/user");
+        std::fs::create_dir_all(&units).unwrap();
+        let name = format!("mynd-crash-test-{}.service", std::process::id());
+        let unit = TestUnit {
+            file: units.join(&name),
+            name,
+        };
+        std::fs::write(&unit.file, systemd_unit_content("d", &exe, &["up"])).unwrap();
+        run_ok(Command::new("systemctl").args(["--user", "start", &unit.name])).unwrap();
+
+        let err = check_started_linux(&unit.name, &dir.path().join("none.pid"), "Installed x")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("did not stay up"), "{err}");
+        assert!(err.contains("boom"), "{err}");
+    }
+
+    #[test]
     fn linger_note_enabled_mentions_boot() {
         assert!(linger_note(&LingerOutcome::Enabled).contains("boot"));
     }
@@ -780,6 +958,125 @@ mod matrix_service_tests {
             systemd_unit_path(CURRENT_UNIT).ends_with("mynd.service"),
             "unit path: {}",
             systemd_unit_path(CURRENT_UNIT).display()
+        );
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod start_check_tests {
+    use super::*;
+
+    /// Runs `wait_for_start` with one entry of `pids` per check, the service
+    /// being ready from check number `ready_at` on. Also returns the pauses.
+    fn check(pids: &[Option<u32>], ready_at: usize) -> (StartCheck, usize) {
+        let (seen, pauses) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let result = wait_for_start(
+            || {
+                seen.set(seen.get() + 1);
+                pids[seen.get() - 1]
+            },
+            |_| seen.get() >= ready_at,
+            || pauses.set(pauses.get() + 1),
+            4,
+        );
+        (result, pauses.get())
+    }
+    const NEVER: usize = usize::MAX;
+
+    #[test]
+    fn ready_as_soon_as_the_pidfile_matches() {
+        assert_eq!(check(&[Some(7), Some(7)], 2), (StartCheck::Ready, 1));
+    }
+
+    #[test]
+    fn down_when_a_running_service_stops() {
+        assert_eq!(check(&[Some(7), None], NEVER), (StartCheck::Down, 1));
+    }
+
+    #[test]
+    fn down_when_it_was_restarted() {
+        assert_eq!(check(&[Some(7), Some(8)], NEVER), (StartCheck::Down, 1));
+    }
+
+    #[test]
+    fn a_late_first_pid_is_not_a_failure() {
+        let pids = [None, Some(7), Some(7)];
+        assert_eq!(check(&pids, 3), (StartCheck::Ready, 2));
+    }
+
+    #[test]
+    fn down_when_it_never_ran() {
+        assert_eq!(check(&[None; 4], NEVER), (StartCheck::Down, 3));
+    }
+
+    #[test]
+    fn unconfirmed_when_it_runs_but_never_reports() {
+        assert_eq!(check(&[Some(7); 4], NEVER), (StartCheck::Unconfirmed, 3));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_pid_is_read_from_systemctl() {
+        assert_eq!(systemd_main_pid("2062\n"), Some(2062));
+        assert_eq!(systemd_main_pid("0\n"), None);
+    }
+
+    #[test]
+    fn the_pid_is_read_from_launchctl() {
+        let list = "{\n\t\"Label\" = \"dev.oxhive.mynd\";\n\t\"LastExitStatus\" = 256;\n\t\"PID\" = 812;\n};\n";
+        assert_eq!(launchd_pid(list), Some(812));
+        assert_eq!(launchd_pid("{\n\t\"LastExitStatus\" = 256;\n};\n"), None);
+    }
+
+    #[test]
+    fn another_processs_pidfile_does_not_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mynd.pid");
+        assert!(!pidfile_holds(&file, 7));
+        std::fs::write(&file, "6").unwrap();
+        assert!(!pidfile_holds(&file, 7));
+        std::fs::write(&file, "7").unwrap();
+        assert!(pidfile_holds(&file, 7));
+    }
+
+    fn report(check: StartCheck, tail: Option<&str>) -> Result<String> {
+        start_report(
+            check,
+            "Installed /u/mynd.service",
+            "mynd",
+            "journalctl --user -u mynd",
+            tail,
+        )
+    }
+
+    #[test]
+    fn the_report_says_started_only_when_ready() {
+        assert_eq!(
+            report(StartCheck::Ready, None).unwrap(),
+            "Installed /u/mynd.service and started it (enabled to run on login)."
+        );
+        assert_eq!(
+            report(StartCheck::Unconfirmed, None).unwrap(),
+            "Installed /u/mynd.service (enabled to run on login). mynd is running, but could \
+             not be confirmed as ready after 15 seconds. Check its log: journalctl --user -u mynd"
+        );
+    }
+
+    #[test]
+    fn the_report_of_a_failure_shows_the_log() {
+        let rest = "See the full log: journalctl --user -u mynd\n\
+             It stays installed and keeps trying to start. Fix the problem and run `mynd service \
+             install` again, or remove it with `mynd service uninstall`.";
+        let first = "Installed /u/mynd.service, but mynd did not stay up.";
+        assert_eq!(
+            report(StartCheck::Down, Some("Error: x"))
+                .unwrap_err()
+                .to_string(),
+            format!("{first}\nLast log lines:\nError: x\n\n{rest}")
+        );
+        assert_eq!(
+            report(StartCheck::Down, None).unwrap_err().to_string(),
+            format!("{first}\n{rest}")
         );
     }
 }
@@ -1047,6 +1344,17 @@ fn launch_agent_exe(plist: &str) -> Option<PathBuf> {
     (!exe.is_empty()).then(|| PathBuf::from(exe))
 }
 
+/// The PID in `launchctl list <label>`, which has none while the agent is not
+/// running.
+#[cfg(any(target_os = "macos", test))]
+fn launchd_pid(list: &str) -> Option<u32> {
+    list.lines()
+        .find_map(|l| l.trim().strip_prefix("\"PID\" = "))?
+        .trim_end_matches(';')
+        .parse()
+        .ok()
+}
+
 /// Unlike a systemd --user unit, a LaunchAgent has no lingering equivalent:
 /// it only ever starts when this user's launchd session starts, which
 /// happens on login, never unattended at boot — matches wardn's launchd
@@ -1056,6 +1364,7 @@ fn service_install_unit_macos(
     label: &str,
     exec_args: &[&str],
     description: &str,
+    pidfile: &Path,
 ) -> Result<String> {
     let exe = std::env::current_exe().context("locating the mynd binary")?;
     let plist_path = launch_agent_path(label);
@@ -1082,10 +1391,20 @@ fn service_install_unit_macos(
         .output();
     run_ok(Command::new("launchctl").args(["load", "-w", plist_path.to_str().unwrap()]))?;
 
-    Ok(format!(
-        "Installed {} ({description}) and started it (enabled to run on login).",
-        plist_path.display()
-    ))
+    check_started(
+        label,
+        pidfile,
+        &format!("Installed {} ({description})", plist_path.display()),
+        "~/Library/Logs/mynd.log",
+        || {
+            launchd_pid(&command_stdout(
+                Command::new("launchctl").args(["list", label]),
+            )?)
+        },
+        Command::new("tail")
+            .args(["-n", "10"])
+            .arg(home_dir().join("Library/Logs/mynd.log")),
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -1142,7 +1461,12 @@ fn service_install_macos(
     } else {
         (&["up", "--headless"], "Mynd server (API only)")
     };
-    let mut messages = vec![service_install_unit_macos(LAUNCH_AGENT_LABEL, args, desc)?];
+    let mut messages = vec![service_install_unit_macos(
+        LAUNCH_AGENT_LABEL,
+        args,
+        desc,
+        &crate::db::up_pidfile_path(),
+    )?];
 
     if matrix {
         let configured = crate::config::load_matrix_settings(&crate::config::global_config_path())
@@ -1159,6 +1483,7 @@ fn service_install_macos(
             MATRIX_LAUNCH_AGENT_LABEL,
             &["matrix", "run"],
             "Mynd Matrix chat bot",
+            &crate::db::matrix_pidfile_path(),
         )?);
     }
 
@@ -1194,6 +1519,7 @@ fn service_install_macos(
             DISCORD_LAUNCH_AGENT_LABEL,
             &["discord", "run"],
             "Mynd Discord chat bot",
+            &crate::db::discord_pidfile_path(),
         )?);
     }
 

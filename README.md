@@ -807,6 +807,14 @@ If `mynd_session_start` errors during a session, the most likely causes are:
 mynd status    # previews exactly what would be injected
 ```
 
+### `mynd service install` says the service did not stay up
+
+The message ends with the last log lines. `cannot listen on 127.0.0.1:3456` means
+another program has that port, often an older Mynd service that is still running.
+Find it with `ss -ltnp | grep 3456` (Linux) or `lsof -i :3456` (macOS). Stop it, or
+set another `port` under `[server]` in `~/.config/mynd/config.toml`, then run
+`mynd service install` again.
+
 ### A background service on a headless box (e.g. Raspberry Pi) keeps restarting
 
 Hive Mode, the Matrix bot, and the Discord bot all store a secret (a device
