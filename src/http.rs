@@ -7,7 +7,7 @@ use crate::{
     store::SqliteStore,
     update::SharedUpdateState,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::{
     Router,
     body::Body,
@@ -324,7 +324,9 @@ async fn bind_with_retry(host: &str, port: u16) -> Result<tokio::net::TcpListene
                 attempt += 1;
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => {
+                return Err(e).with_context(|| format!("cannot listen on {host}:{port}"));
+            }
         }
     }
 }
@@ -519,7 +521,6 @@ pub async fn run_up(
     }
 
     let listener = bind_with_retry(settings.host.as_str(), settings.port).await?;
-    let _pid_guard = write_pidfile()?;
     tracing::info!(
         "MCP endpoint:  http://{}:{}/mcp",
         settings.host,
@@ -627,6 +628,9 @@ pub async fn run_up(
             }
         }))
     };
+
+    // Only now: `mynd service install` takes this for "all ports are bound".
+    let _pid_guard = write_pidfile()?;
 
     let run_tui = !headless && crate::tui::is_interactive(plain);
     if run_tui {
@@ -1340,5 +1344,19 @@ mod tests {
 
         let listener = bind_with_retry("127.0.0.1", port).await.unwrap();
         assert_eq!(listener.local_addr().unwrap().port(), port);
+    }
+
+    #[tokio::test]
+    async fn bind_with_retry_names_a_port_that_stays_taken() {
+        let taken = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let err = format!(
+            "{:#}",
+            bind_with_retry("127.0.0.1", port).await.unwrap_err()
+        );
+        assert!(err.contains(&format!("127.0.0.1:{port}")), "{err}");
+        assert!(err.to_lowercase().contains("in use"), "{err}");
     }
 }
