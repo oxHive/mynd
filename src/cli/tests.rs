@@ -1244,6 +1244,35 @@ fn upsert_json_mcp_updates_existing_entry() {
 }
 
 #[test]
+fn upsert_json_mcp_replaces_a_remote_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp.json");
+    fs::write(
+        &path,
+        r#"{"mcpServers":{"mynd":{"serverUrl":"http://x/mcp"}}}"#,
+    )
+    .unwrap();
+    upsert_json_mcp(&path, "mynd", serde_json::json!({"command": "mynd"})).unwrap();
+    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        val["mcpServers"]["mynd"],
+        serde_json::json!({"command": "mynd"})
+    );
+}
+
+// OpenCode applies permission rules in file order and the last match wins.
+#[test]
+fn upsert_json_mcp_keeps_the_order_of_other_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode.json");
+    let rules = r#"{"permission":{"bash":{"npm *":"allow","* --force":"deny"}},"mcp":{}}"#;
+    fs::write(&path, rules).unwrap();
+    upsert_json_mcp(&path, "mynd", serde_json::json!({"type": "local"})).unwrap();
+    let out = fs::read_to_string(&path).unwrap();
+    assert!(out.find("npm *").unwrap() < out.find("* --force").unwrap());
+}
+
+#[test]
 fn upsert_json_mcp_creates_parent_dirs() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested").join("deep").join("mcp.json");
@@ -3165,7 +3194,7 @@ fn mcp_install_opencode_writes_the_entry_opencode_accepts() {
     // `mynd` as Mynd 0.28 and older wrote it, which OpenCode rejects.
     fs::write(
         &path,
-        r#"{"theme":"x","mcp":{"other":{"type":"remote"},"mynd":{"type":"local","command":"mynd","args":[]}}}"#,
+        r#"{"theme":"x","mcp":{"other":{"type":"remote"},"mynd":{"type":"local","command":"mynd","args":[],"environment":{"MYND_DB_PATH":"/x.db"}}}}"#,
     )
     .unwrap();
     cmd_mcp_install("opencode").unwrap();
@@ -3177,10 +3206,25 @@ fn mcp_install_opencode_writes_the_entry_opencode_accepts() {
             "theme": "x",
             "mcp": {
                 "other": {"type": "remote"},
-                "mynd": {"type": "local", "command": [exe_path()], "enabled": true}
+                "mynd": {
+                    "type": "local",
+                    "command": [exe_path()],
+                    "enabled": true,
+                    "environment": {"MYND_DB_PATH": "/x.db"}
+                }
             }
         })
     );
+}
+
+#[test]
+fn mcp_install_opencode_creates_the_config_under_home() {
+    let mut env = crate::test_env_lock::lock_env();
+    let home = tempfile::tempdir().unwrap();
+    env.set("HOME", home.path());
+    env.remove("XDG_CONFIG_HOME");
+    cmd_mcp_install("opencode").unwrap();
+    assert!(detect_registered_clients(home.path()).contains(&"opencode"));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use anyhow::Result;
+use serde_json::Value;
 
-use super::init::home_dir;
+use super::init::{home_dir, write_atomic};
 
 // ── mcp install ───────────────────────────────────────────────────────────────
 
@@ -65,17 +66,31 @@ pub(crate) fn install_claude_plugin() -> Result<()> {
 fn install_opencode() -> Result<()> {
     // Always the config file: `opencode mcp add` only works interactively.
     // OpenCode merges this file with an `opencode.jsonc` next to it.
-    let config_path = std::env::var_os("XDG_CONFIG_HOME")
+    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| home_dir().join(".config"))
-        .join("opencode")
-        .join("opencode.json");
+        .join("opencode");
+    let config_path = config_dir.join("opencode.json");
     upsert_json_mcp(
         &config_path,
         SERVER_KEY,
         serde_json::json!({ "type": "local", "command": [exe_path()], "enabled": true }),
     )?;
     println!("Written to {}", config_path.display());
+    if std::fs::read_to_string(&config_path).is_ok_and(|s| s.contains("\"hivemind\"")) {
+        println!(
+            "Delete the old \"hivemind\" entry from that file: \
+             OpenCode rejects the whole config if its \"command\" is not a list."
+        );
+    }
+    let jsonc = config_dir.join("opencode.jsonc");
+    if std::fs::read_to_string(&jsonc).is_ok_and(|s| already_registered(&s)) {
+        println!(
+            "{} also has a \"{SERVER_KEY}\" entry, and OpenCode uses that one. \
+             Remove it, or check that its \"command\" is a list: [\"mynd\"]",
+            jsonc.display()
+        );
+    }
     println!("Mynd registered with OpenCode.");
     println!();
     println!("Next steps:");
@@ -188,13 +203,10 @@ fn install_windsurf() -> Result<()> {
 }
 
 /// Read an mcpServers-style JSON config, insert or update the named server entry, write back.
+/// An update keeps what the user added to the entry, such as environment variables.
 /// Creates the file and parent directories if absent. A file it can't edit (comments,
 /// a syntax error, an unexpected shape) is left as it is; the error shows the entry to add.
-pub(crate) fn upsert_json_mcp(
-    path: &std::path::Path,
-    name: &str,
-    entry: serde_json::Value,
-) -> Result<()> {
+pub(crate) fn upsert_json_mcp(path: &std::path::Path, name: &str, entry: Value) -> Result<()> {
     std::fs::create_dir_all(path.parent().unwrap())?;
 
     let raw = if path.exists() {
@@ -205,7 +217,7 @@ pub(crate) fn upsert_json_mcp(
     let parsed = if raw.trim().is_empty() {
         Ok(serde_json::json!({}))
     } else {
-        serde_json::from_str::<serde_json::Value>(&raw)
+        serde_json::from_str::<Value>(&raw)
     };
 
     // OpenCode uses {"mcp": {...}}; all other clients use {"mcpServers": {...}}.
@@ -220,7 +232,8 @@ pub(crate) fn upsert_json_mcp(
     let by_hand = |reason: String| {
         let snippet = serde_json::json!({ servers_key: { name: &entry } });
         anyhow::anyhow!(
-            "{} was not changed: {reason}\nAdd this to it by hand:\n{snippet:#}",
+            "{} was not changed: {reason}\n\
+             Merge this into it by hand, replacing any old \"{name}\" entry:\n{snippet:#}",
             path.display()
         )
     };
@@ -233,8 +246,17 @@ pub(crate) fn upsert_json_mcp(
         })
         .and_then(|servers| servers.as_object_mut())
         .ok_or_else(|| by_hand(format!("it has no \"{servers_key}\" object to add to")))?;
-    servers.insert(name.to_string(), entry.clone());
+    match (servers.get_mut(name), entry) {
+        // An entry without a `command` is a remote server: nothing in it fits a local one.
+        (Some(Value::Object(old)), Value::Object(new)) if old.contains_key("command") => {
+            old.remove("args"); // OpenCode has none; the other clients' entries bring their own
+            old.remove("disabled"); // installing turns the server on
+            old.extend(new);
+        }
+        (_, entry) => {
+            servers.insert(name.to_string(), entry);
+        }
+    }
 
-    std::fs::write(path, serde_json::to_string_pretty(&root)?)?;
-    Ok(())
+    write_atomic(path, &serde_json::to_string_pretty(&root)?)
 }

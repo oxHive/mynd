@@ -108,12 +108,16 @@ pub fn cmd_init() -> Result<()> {
         for client in &installed {
             println!();
             if super::common::confirm(&format!("Register Mynd with {client}?"), false)? {
-                if *client == "claude" {
-                    super::install_claude_plugin()?;
+                let result = if *client == "claude" {
+                    super::install_claude_plugin()
                 } else {
-                    super::cmd_mcp_install(client)?;
+                    super::cmd_mcp_install(client)
+                };
+                // One client's broken config must not stop the others.
+                match result {
+                    Ok(()) => registered = true,
+                    Err(e) => eprintln!("Could not register Mynd with {client}: {e:#}"),
                 }
-                registered = true;
             }
         }
     }
