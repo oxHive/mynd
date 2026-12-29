@@ -3,6 +3,7 @@
 /docs/MYND_*.md
 /.superpowers/
 /.testenv/
+/.lab/
 /.claude/
 
 # opencode plugin build artifacts

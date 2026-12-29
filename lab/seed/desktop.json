@@ -1,0 +1,251 @@
+{
+  "memories": [
+    {
+      "id": "mem_44f028f93f29b8d8da45b0856868227a",
+      "title": "A season starts on the first of March",
+      "content": "Reports group by season, not by calendar year.",
+      "tags": [
+        "project:orchard",
+        "topic:domain"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 90
+    },
+    {
+      "id": "mem_9a7e01b6df962d17afc506f30fa650f0",
+      "title": "Every tree has a permanent number",
+      "content": "Numbers are never reused, even after a tree is removed.",
+      "tags": [
+        "project:orchard",
+        "topic:domain"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 79
+    },
+    {
+      "id": "mem_eb2c7924b90dbf72c66c5e66d4a32955",
+      "title": "The app must work offline",
+      "content": "There is no signal in the lower field. Changes sync when the phone is back online.",
+      "tags": [
+        "project:orchard",
+        "topic:sync"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 66
+    },
+    {
+      "id": "mem_5740b991f4d23f10ca0a56b65513e4c8",
+      "title": "Duplicate harvests after a bad retry",
+      "content": "The upload was retried without an idempotency key. Every upload now carries one.",
+      "tags": [
+        "project:orchard",
+        "topic:sync"
+      ],
+      "layer": "workspace",
+      "memory_type": "history",
+      "days_ago": 52
+    },
+    {
+      "id": "mem_cc322a38691c497fedcd0e232a73c653",
+      "title": "Weights are stored in grams",
+      "content": "Kilograms with decimals caused rounding errors in the totals.",
+      "tags": [
+        "project:orchard",
+        "topic:storage"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 38
+    },
+    {
+      "id": "mem_4cbf287205fa0bc474a7f90fd5d614b4",
+      "title": "Exports are plain CSV",
+      "content": "The accountant's software reads nothing else.",
+      "tags": [
+        "project:orchard",
+        "topic:reports"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 24
+    },
+    {
+      "id": "mem_7f62baa3fd7ba45bb0f05e1efbc4889f",
+      "title": "Photos stay on the phone",
+      "content": "Only a thumbnail is uploaded, to save mobile data.",
+      "tags": [
+        "project:orchard",
+        "topic:media"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 10
+    },
+    {
+      "id": "mem_172695c5208067d61826a31f15cb1f25",
+      "title": "The picking list fits on one page",
+      "content": "It is printed and carried around in the rain.",
+      "tags": [
+        "project:orchard",
+        "topic:reports"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 3
+    },
+    {
+      "id": "mem_40081124b66756799ab0edbb358163e0",
+      "title": "orchard root",
+      "content": "# orchard\n\nInvented farm planner used as lab data.\n\n- [A season starts on the first of March](child:mem_44f028f93f29b8d8da45b0856868227a)\n- [Every tree has a permanent number](child:mem_9a7e01b6df962d17afc506f30fa650f0)\n- [The app must work offline](child:mem_eb2c7924b90dbf72c66c5e66d4a32955)\n- [Duplicate harvests after a bad retry](child:mem_5740b991f4d23f10ca0a56b65513e4c8)\n- [Weights are stored in grams](child:mem_cc322a38691c497fedcd0e232a73c653)\n- [Exports are plain CSV](child:mem_4cbf287205fa0bc474a7f90fd5d614b4)\n- [Photos stay on the phone](child:mem_7f62baa3fd7ba45bb0f05e1efbc4889f)\n- [The picking list fits on one page](child:mem_172695c5208067d61826a31f15cb1f25)",
+      "tags": [
+        "project:orchard",
+        "role:root"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 90
+    },
+    {
+      "id": "mem_30024cc08a8fbf2e1afa2dcbfb67f54b",
+      "title": "Text is held in a piece table",
+      "content": "A gap buffer was slow with several cursors.",
+      "tags": [
+        "project:typewriter",
+        "topic:engine"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 72
+    },
+    {
+      "id": "mem_05458361ceefbe27a6f4acf4bc53daea",
+      "title": "Undo works per word",
+      "content": "Per character was tedious and per paragraph lost too much.",
+      "tags": [
+        "project:typewriter",
+        "topic:engine"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 58
+    },
+    {
+      "id": "mem_b37c3237dda3c5f1c34a105cd35bf286",
+      "title": "Autosave writes to a temporary file first",
+      "content": "Then it renames the file, so a crash never leaves half a document.",
+      "tags": [
+        "project:typewriter",
+        "topic:storage"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 44
+    },
+    {
+      "id": "mem_2f8851f0db4de07fe8af66ba7d369e6f",
+      "title": "Large pastes used to freeze the window",
+      "content": "Syntax highlighting now runs in the background.",
+      "tags": [
+        "project:typewriter",
+        "topic:engine"
+      ],
+      "layer": "workspace",
+      "memory_type": "history",
+      "days_ago": 30
+    },
+    {
+      "id": "mem_73d83e4dec33b5db9af77f931c8d32cc",
+      "title": "Themes are plain JSON files",
+      "content": "Users share them by copying one file.",
+      "tags": [
+        "project:typewriter",
+        "topic:frontend"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 18
+    },
+    {
+      "id": "mem_45e33097912e57a8f6c0a04716a860a2",
+      "title": "No plugins before version 2",
+      "content": "The internal API still changes too often.",
+      "tags": [
+        "project:typewriter",
+        "topic:process"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 0
+    },
+    {
+      "id": "mem_bcd11f93ef6d35feaca26cfabd3602ab",
+      "title": "typewriter root",
+      "content": "# typewriter\n\nInvented text editor used as lab data.\n\n- [Text is held in a piece table](child:mem_30024cc08a8fbf2e1afa2dcbfb67f54b)\n- [Undo works per word](child:mem_05458361ceefbe27a6f4acf4bc53daea)\n- [Autosave writes to a temporary file first](child:mem_b37c3237dda3c5f1c34a105cd35bf286)\n- [Large pastes used to freeze the window](child:mem_2f8851f0db4de07fe8af66ba7d369e6f)\n- [Themes are plain JSON files](child:mem_73d83e4dec33b5db9af77f931c8d32cc)\n- [No plugins before version 2](child:mem_45e33097912e57a8f6c0a04716a860a2)",
+      "tags": [
+        "project:typewriter",
+        "role:root"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 72
+    },
+    {
+      "id": "mem_a1d72da53024f059c78b91d68ce671bb",
+      "title": "Prefers examples over theory",
+      "content": "Show a small working example first.",
+      "tags": [
+        "topic:style"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 83
+    },
+    {
+      "id": "mem_400b4d9fc5d0d973b4fbfd5cfabbe301",
+      "title": "Uses tabs for indentation",
+      "content": "Except in files where the format forbids it.",
+      "tags": [
+        "topic:style"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 46
+    },
+    {
+      "id": "mem_7fbe9112e2ea7ee77ed4fc4720cf43a7",
+      "title": "Wants small pull requests",
+      "content": "Under 300 changed lines where possible.",
+      "tags": [
+        "topic:process"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 14
+    }
+  ],
+  "edges": [
+    {
+      "source_id": "mem_eb2c7924b90dbf72c66c5e66d4a32955",
+      "target_id": "mem_5740b991f4d23f10ca0a56b65513e4c8",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_cc322a38691c497fedcd0e232a73c653",
+      "target_id": "mem_4cbf287205fa0bc474a7f90fd5d614b4",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_30024cc08a8fbf2e1afa2dcbfb67f54b",
+      "target_id": "mem_05458361ceefbe27a6f4acf4bc53daea",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_b37c3237dda3c5f1c34a105cd35bf286",
+      "target_id": "mem_2f8851f0db4de07fe8af66ba7d369e6f",
+      "relationship": "sibling"
+    }
+  ]
+}

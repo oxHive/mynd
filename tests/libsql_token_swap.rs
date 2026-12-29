@@ -1,6 +1,7 @@
 //! libsql embedded replicas against a real sqld: can a replica take a new auth
 //! token without reopening `org.db` (oxHive/mynd#226), and does one open and
-//! migrate through `open_database` (oxHive/mynd#236)? Runs sqld in podman:
+//! migrate through `open_database` (oxHive/mynd#236), also when several devices do
+//! it at once? Runs sqld in podman:
 //! `cargo test --test libsql_token_swap -- --ignored`
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
@@ -313,4 +314,43 @@ async fn open_database_and_run_migrations_on_a_replica() {
     .unwrap();
     within(db.sync()).await.unwrap();
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM memory_tags").await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs podman and the ghcr.io/tursodatabase/libsql-server image"]
+async fn devices_opening_a_new_org_database_at_once_all_migrate_it() {
+    let key = key();
+    for round in 0..5 {
+        let sqld = Sqld::start(&b64(key.verifying_key().as_bytes())).await;
+        let start = Arc::new(tokio::sync::Barrier::new(4));
+        let mut devices = Vec::new();
+        for _ in 0..4 {
+            let sync = oxmynd::config::SyncSettings {
+                enabled: true,
+                remote_url: sqld.url.clone(),
+                api_key: jwt(&key, "rw", now() + 3600),
+                ..Default::default()
+            };
+            let start = start.clone();
+            devices.push(tokio::spawn(async move {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("org.db");
+                let db = oxmynd::db::open_database(&sync, path.to_str().unwrap()).await?;
+                let conn = db.connect()?;
+                start.wait().await;
+                oxmynd::db::run_migrations(&conn).await?;
+                let twice = "SELECT COUNT(*) - COUNT(DISTINCT name) FROM _migrations";
+                assert_eq!(count(&conn, twice).await, 0);
+                // The column the slower device used to trip over.
+                count(&conn, "SELECT COUNT(hive_content_hash) FROM memories").await;
+                anyhow::Ok(())
+            }));
+        }
+        for (i, device) in devices.into_iter().enumerate() {
+            within(device)
+                .await
+                .unwrap()
+                .unwrap_or_else(|e| panic!("round {round}, device {i}: {e:#}"));
+        }
+    }
 }

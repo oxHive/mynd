@@ -210,10 +210,24 @@ async fn apply_migration(conn: &libsql::Connection, name: &str, sql: &str) -> Re
     // `name` comes from MIGRATIONS, never from input.
     let record =
         format!("INSERT INTO _migrations (name, applied_at) VALUES ('{name}', unixepoch());");
-    conn.execute_transactional_batch(&format!("{sql}\n{record}"))
+    let Err(e) = conn
+        .execute_transactional_batch(&format!("{sql}\n{record}"))
         .await
-        .with_context(|| format!("failed to apply migration {name}"))?;
-    Ok(())
+    else {
+        return Ok(());
+    };
+    // Another device sharing the primary may have applied it since we looked. Ask with
+    // a write: a read could be answered by our own replica, which may be behind.
+    let applied = conn
+        .execute(
+            "UPDATE _migrations SET applied_at = applied_at WHERE name = ?1",
+            params![name],
+        )
+        .await;
+    if matches!(applied, Ok(1)) {
+        return Ok(());
+    }
+    Err(e).with_context(|| format!("failed to apply migration {name}"))
 }
 
 #[cfg(test)]
@@ -345,6 +359,23 @@ mod tests {
             pragma(&conn, "PRAGMA foreign_keys").await,
             libsql::Value::Integer(1)
         );
+    }
+
+    #[tokio::test]
+    async fn a_migration_another_device_just_applied_counts_as_applied() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let db = open_database(&SyncSettings::default(), path.to_str().unwrap())
+            .await
+            .unwrap();
+        let conn = db.connect().unwrap();
+        run_migrations(&conn).await.unwrap();
+        // V9 is recorded already, so its ALTER TABLE fails here as it does for the slower device.
+        let (name, sql) = MIGRATIONS
+            .iter()
+            .find(|(name, _)| *name == "V9__hive_sync")
+            .unwrap();
+        apply_migration(&conn, name, sql).await.unwrap();
     }
 
     #[tokio::test]

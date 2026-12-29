@@ -1,0 +1,263 @@
+{
+  "memories": [
+    {
+      "id": "mem_56bfda449865763cf03fb41daf3e5265",
+      "title": "Cart is stored server side",
+      "content": "The cart lives in the session table, not in the browser, so it follows a customer across devices.",
+      "tags": [
+        "project:teapot",
+        "topic:storage"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 88
+    },
+    {
+      "id": "mem_512ed168bd927741a67488105ca564d5",
+      "title": "Prices are integers in cents",
+      "content": "Never use floats for money. Every amount is an integer number of cents plus a currency code.",
+      "tags": [
+        "project:teapot",
+        "topic:billing"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 81
+    },
+    {
+      "id": "mem_1d4df10dee939f37081d7d1d3c1028ca",
+      "title": "Search uses SQLite FTS5",
+      "content": "A separate search server was rejected: the catalogue has fewer than 5,000 products.",
+      "tags": [
+        "project:teapot",
+        "topic:search"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 74
+    },
+    {
+      "id": "mem_2a84a58b63c319c34b11c8348637ddfb",
+      "title": "Checkout outage caused by an expired certificate",
+      "content": "The payment callback failed for two hours. Renewal is now automatic and alerts 14 days before expiry.",
+      "tags": [
+        "project:teapot",
+        "topic:billing"
+      ],
+      "layer": "workspace",
+      "memory_type": "history",
+      "days_ago": 60
+    },
+    {
+      "id": "mem_8c43fd08186d469e16610fdf8973d3cb",
+      "title": "Product images are resized on upload",
+      "content": "Three widths: 320, 640 and 1280 pixels, all WebP.",
+      "tags": [
+        "project:teapot",
+        "topic:media"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 47
+    },
+    {
+      "id": "mem_49dc3e09703337483ef5d54a19bd781e",
+      "title": "Tax is computed per line item",
+      "content": "Rounding the total instead gave one-cent differences on invoices.",
+      "tags": [
+        "project:teapot",
+        "topic:billing"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 33
+    },
+    {
+      "id": "mem_5364edbc8e35041c6e2fab4b550261de",
+      "title": "Moved from polling to webhooks",
+      "content": "Order status used to be polled every minute. Webhooks cut API calls by 95 percent.",
+      "tags": [
+        "project:teapot",
+        "topic:billing"
+      ],
+      "layer": "workspace",
+      "memory_type": "history",
+      "days_ago": 21
+    },
+    {
+      "id": "mem_a8e1e8d4939984b59456de35af7898b6",
+      "title": "Forms must work without a mouse",
+      "content": "Every field has a visible label, and errors are announced to screen readers.",
+      "tags": [
+        "project:teapot",
+        "topic:frontend"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 9
+    },
+    {
+      "id": "mem_63b428d4250594627af0d737b88a99dc",
+      "title": "Release on Tuesdays",
+      "content": "Deploys go out on Tuesday mornings so the whole team is around.",
+      "tags": [
+        "project:teapot",
+        "topic:process"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 2
+    },
+    {
+      "id": "mem_2d67d206d1d40151d0d69b6c2fe9aecd",
+      "title": "teapot root",
+      "content": "# teapot\n\nInvented web shop used as lab data.\n\n- [Cart is stored server side](child:mem_56bfda449865763cf03fb41daf3e5265)\n- [Prices are integers in cents](child:mem_512ed168bd927741a67488105ca564d5)\n- [Search uses SQLite FTS5](child:mem_1d4df10dee939f37081d7d1d3c1028ca)\n- [Checkout outage caused by an expired certificate](child:mem_2a84a58b63c319c34b11c8348637ddfb)\n- [Product images are resized on upload](child:mem_8c43fd08186d469e16610fdf8973d3cb)\n- [Tax is computed per line item](child:mem_49dc3e09703337483ef5d54a19bd781e)\n- [Moved from polling to webhooks](child:mem_5364edbc8e35041c6e2fab4b550261de)\n- [Forms must work without a mouse](child:mem_a8e1e8d4939984b59456de35af7898b6)\n- [Release on Tuesdays](child:mem_63b428d4250594627af0d737b88a99dc)",
+      "tags": [
+        "project:teapot",
+        "role:root"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 88
+    },
+    {
+      "id": "mem_b9aa8271c746149c50b09929e1f75442",
+      "title": "Sensors report every 30 seconds",
+      "content": "A reading older than 5 minutes is shown as stale.",
+      "tags": [
+        "project:lighthouse",
+        "topic:ingest"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 69
+    },
+    {
+      "id": "mem_f2f9df5717dd03273ea2189d07e0ad94",
+      "title": "Raw readings are kept for 90 days",
+      "content": "Hourly averages are kept forever.",
+      "tags": [
+        "project:lighthouse",
+        "topic:storage"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 55
+    },
+    {
+      "id": "mem_1336a81ce599b747ab36023b2398fcf3",
+      "title": "Everything is stored in metric units",
+      "content": "Conversion happens only when a value is displayed.",
+      "tags": [
+        "project:lighthouse",
+        "topic:storage"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 41
+    },
+    {
+      "id": "mem_43de2dbdc02a2332539e0fa7c44c4102",
+      "title": "A sensor with a wrong clock broke the charts",
+      "content": "Readings from the future are now stamped with the time of arrival.",
+      "tags": [
+        "project:lighthouse",
+        "topic:ingest"
+      ],
+      "layer": "workspace",
+      "memory_type": "history",
+      "days_ago": 28
+    },
+    {
+      "id": "mem_65766be31b705b16cc179a2a6f54c1fd",
+      "title": "Wind alerts need three readings in a row",
+      "content": "A single gust used to trigger false alarms.",
+      "tags": [
+        "project:lighthouse",
+        "topic:alerts"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 12
+    },
+    {
+      "id": "mem_58c626d39abd2997504c8ee0c70e0be5",
+      "title": "The map uses offline tiles",
+      "content": "The station has no reliable internet connection.",
+      "tags": [
+        "project:lighthouse",
+        "topic:frontend"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 0
+    },
+    {
+      "id": "mem_2e47c9a9b87acac7a9c677a0131e7bd4",
+      "title": "lighthouse root",
+      "content": "# lighthouse\n\nInvented weather station used as lab data.\n\n- [Sensors report every 30 seconds](child:mem_b9aa8271c746149c50b09929e1f75442)\n- [Raw readings are kept for 90 days](child:mem_f2f9df5717dd03273ea2189d07e0ad94)\n- [Everything is stored in metric units](child:mem_1336a81ce599b747ab36023b2398fcf3)\n- [A sensor with a wrong clock broke the charts](child:mem_43de2dbdc02a2332539e0fa7c44c4102)\n- [Wind alerts need three readings in a row](child:mem_65766be31b705b16cc179a2a6f54c1fd)\n- [The map uses offline tiles](child:mem_58c626d39abd2997504c8ee0c70e0be5)",
+      "tags": [
+        "project:lighthouse",
+        "role:root"
+      ],
+      "layer": "workspace",
+      "memory_type": "project",
+      "days_ago": 69
+    },
+    {
+      "id": "mem_702d632f7d1f4f4087acbf04f9b708f1",
+      "title": "Prefers short answers",
+      "content": "Lead with the answer, then the reason.",
+      "tags": [
+        "topic:style"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 86
+    },
+    {
+      "id": "mem_deeb078161a732ed9d1beca4e3b36329",
+      "title": "Write the failing test first",
+      "content": "Applies to every bug fix.",
+      "tags": [
+        "topic:process"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 50
+    },
+    {
+      "id": "mem_6cf13027b7864a10ac6cca15203b2700",
+      "title": "Commit messages explain why",
+      "content": "The diff already shows what changed.",
+      "tags": [
+        "topic:process"
+      ],
+      "layer": "personal",
+      "memory_type": "preference",
+      "days_ago": 16
+    }
+  ],
+  "edges": [
+    {
+      "source_id": "mem_512ed168bd927741a67488105ca564d5",
+      "target_id": "mem_49dc3e09703337483ef5d54a19bd781e",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_56bfda449865763cf03fb41daf3e5265",
+      "target_id": "mem_1d4df10dee939f37081d7d1d3c1028ca",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_b9aa8271c746149c50b09929e1f75442",
+      "target_id": "mem_43de2dbdc02a2332539e0fa7c44c4102",
+      "relationship": "sibling"
+    },
+    {
+      "source_id": "mem_1336a81ce599b747ab36023b2398fcf3",
+      "target_id": "mem_f2f9df5717dd03273ea2189d07e0ad94",
+      "relationship": "sibling"
+    }
+  ]
+}
