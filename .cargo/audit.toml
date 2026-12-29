@@ -58,6 +58,20 @@
 # Exposure needs a database and -wal pair written by a less trusted party. mynd
 # only opens files in its own data directory or at a user-set MYND_DB_PATH.
 # Revisit when matrix-sdk moves to rusqlite 0.41 and libsql to SQLite 3.54+.
+#
+# Unmaintained crates that only an upstream release can remove. Issues #287, #288
+# and #290 stay open as the reminder; drop the ignore when its issue is closed.
+#
+# - RUSTSEC-2025-0141 (bincode 1.3.3, #287): libsql's replication feature.
+#   Revisit when libsql replaces it (tursodatabase/libsql#2207). bincode 3.0.0 is
+#   not a fix, it is only a compile error.
+# - RUSTSEC-2026-0543 (chrono, #288): mynd itself, oauth2 (via matrix-sdk), libsql
+#   and rmcp. Moving mynd to jiff does not clear it alone. Revisit when oauth2
+#   (ramosbugs/oauth2-rs#355) and libsql have moved.
+# - RUSTSEC-2025-0134 (rustls-pemfile, #290): libsql 0.10.0 -> hyper-rustls 0.25.
+#   libsql main has dropped hyper-rustls 0.25. Revisit at the next libsql release.
+# - RUSTSEC-2024-0388 (derivative, #289): only in Cargo.lock, through matrix-sdk's
+#   IndexedDB store for browsers. Never compiled into mynd.
 [advisories]
 ignore = [
     "RUSTSEC-2026-0098", # rustls-webpki: URI name constraints incorrectly accepted
@@ -69,4 +83,8 @@ ignore = [
     "RUSTSEC-2026-0349", # rustls 0.22: ServerHello can downgrade post-quantum key exchange
     "RUSTSEC-2026-0382", # rustls-webpki 0.102: distrusted emSign intermediates accepted
     "RUSTSEC-2026-0459", # libsqlite3-sys: uninitialized memory via mismatched -wal page size
+    "RUSTSEC-2025-0141", # bincode: unmaintained (libsql)
+    "RUSTSEC-2026-0543", # chrono: unmaintained (mynd, oauth2, libsql, rmcp)
+    "RUSTSEC-2025-0134", # rustls-pemfile: unmaintained (libsql)
+    "RUSTSEC-2024-0388", # derivative: unmaintained, not compiled
 ]
