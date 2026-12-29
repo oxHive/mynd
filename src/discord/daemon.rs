@@ -127,6 +127,7 @@ struct Handler {
     sessions: crate::discord::session::SessionMap,
     status_reply: Arc<Mutex<StatusReply>>,
     permission_gate: Option<serenity::model::Permissions>,
+    pid_guard: std::sync::OnceLock<PidGuard>,
 }
 
 fn build_mynd_command(permission_gate: Option<serenity::model::Permissions>) -> CreateCommand {
@@ -253,6 +254,14 @@ async fn respond_followup(ctx: &Context, command: &serenity::all::CommandInterac
 impl EventHandler for Handler {
     async fn ready(&self, ctx: Context, _ready: Ready) {
         tracing::debug!("discord gateway ready, registering /mynd command");
+        // Only now: `mynd service install` takes this for "connected". Comes
+        // again after a reconnect.
+        if self.pid_guard.get().is_none() {
+            match write_pidfile() {
+                Ok(guard) => drop(self.pid_guard.set(guard)),
+                Err(e) => tracing::warn!("failed to write the pidfile: {e:#}"),
+            }
+        }
         // Overwrites the whole global command list (this bot only has the
         // one), which also drops the pre-rename `/hm` from Discord.
         if let Err(e) =
@@ -445,8 +454,6 @@ pub async fn run(settings: DiscordSettings, agent: AgentSettings, mynd_bin: Stri
     .ok_or_else(|| anyhow::anyhow!("no saved bot token — run `mynd discord login` first"))?;
     tracing::debug!("bot token loaded from keyring");
 
-    let _pid_guard = write_pidfile()?;
-
     let permission_gate = settings
         .permission_gate
         .as_deref()
@@ -489,6 +496,7 @@ pub async fn run(settings: DiscordSettings, agent: AgentSettings, mynd_bin: Stri
         sessions,
         status_reply,
         permission_gate,
+        pid_guard: std::sync::OnceLock::new(),
     };
 
     let intents = GatewayIntents::GUILD_MESSAGES
