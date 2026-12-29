@@ -68,7 +68,7 @@ test('Escape hides a focused rail label and keeps focus on the item', async ({ p
   await page.keyboard.press('Escape')
   await expect(navLabel(page, 'Analytics')).toHaveCSS('opacity', '0')
   await expect(navItem(page, 'Analytics')).toBeFocused()
-  // Space must still press the item, not toggle the graph's pan mode.
+  // Space must still press the item.
   await page.keyboard.press('Space')
   await expect(navItem(page, 'Analytics')).toHaveAttribute('aria-current', 'page')
   // The next focus shows tooltips again.

@@ -83,7 +83,7 @@ test('a refused update can be retried or closed', async ({ page }) => {
   await expect(dialog(page)).toBeHidden()
 })
 
-// With a memory, the graph is mounted behind every page and listens for Space (pan mode).
+// With a memory, the graph is mounted behind every page.
 test('Space scrolls the release notes when there are memories', async ({ page, api }) => {
   await createMemory(api, { title: 'behind the dialog' })
   await mockUpdate(page)

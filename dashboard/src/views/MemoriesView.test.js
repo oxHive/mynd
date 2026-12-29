@@ -21,7 +21,6 @@ const unmounted = vi.fn()
 const canvasFocus = vi.fn()
 const GraphCanvas = {
   name: 'GraphCanvas', template: '<canvas tabindex="0" />', mounted, unmounted,
-  data: () => ({ panMode: false }),
   methods: { focus(id) { canvasFocus(id); this.$el.focus() } },
 }
 
@@ -182,17 +181,6 @@ it('deleting the open memory leaves focus on the view button', async () => {
   await flushPromises()
   expect(memories.all.map(m => m.id)).toEqual(['m2'])
   expect(document.activeElement).toBe(w.find('[aria-label="Show memories as"] [aria-pressed="true"]').element)
-})
-
-it('Escape leaves pan mode first, but only where the graph shows', async () => {
-  const canvas = w.findComponent({ name: 'GraphCanvas' })
-  canvas.vm.panMode = true
-  await open('m1')
-  await escape(document.body)
-  expect(memories.selected.id).toBe('m1')
-  await show('list') // pan mode can't be left from here
-  await escape(document.body)
-  expect(memories.selected).toBe(null)
 })
 
 it('Escape in a field, a dialog or another view keeps the details', async () => {

@@ -22,8 +22,9 @@ const tagSearch = ref(null)
 function handleDocClick(e) {
   if (open.value && !root.value.contains(e.target)) open.value = false
 }
-onMounted(() => document.addEventListener('mousedown', handleDocClick))
-onUnmounted(() => document.removeEventListener('mousedown', handleDocClick))
+// Capturing: the graph keeps a press on it to itself.
+onMounted(() => document.addEventListener('mousedown', handleDocClick, true))
+onUnmounted(() => document.removeEventListener('mousedown', handleDocClick, true))
 
 const LAYERS = [
   { label: 'All', value: 'all' },

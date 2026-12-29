@@ -1,6 +1,6 @@
 /* The landing page's embed only (MYND-028). style.css turns the animations off with reduced motion. */
 .hm-shell.embed { min-width: 0; } /* fits a phone, unlike the dashboard */
-/* A swipe over the graph scrolls the landing page. !important: d3-drag sets none on the canvas itself. */
+/* A swipe over the graph scrolls the landing page; two fingers move the graph. !important: GraphCanvas.vue sets none. */
 .embed .graph-canvas { touch-action: pan-y !important; }
 /* The toast wraps, or a phone cuts off both its ends. */
 .embed > [role="status"] { width: max-content; max-width: calc(100% - 24px); }

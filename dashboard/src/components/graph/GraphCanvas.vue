@@ -5,28 +5,25 @@ import { select } from 'd3-selection'
 import { drag } from 'd3-drag'
 import { useMemoriesStore } from '../../stores/memories.js'
 import { useGraphStore } from '../../stores/graph.js'
+import { useUiStore } from '../../stores/ui.js'
 import { inProject, projectOf } from '../../lib/filter.js'
 import { LABEL_PAD, clearOverlaps, groupByProject, layoutSimulation, nodeRadius, projectBox } from '../../lib/graphLayout.js'
 import { boxLabel, clusterCenters, shownIds } from '../../lib/graphScope.js'
 import { readStored } from '../../lib/localStore.js'
-import { dialogOpen } from '../../lib/overlays.js'
 import { nextInDirection, startNode, announceNode } from '../../lib/graphNav.js'
 
 const emit = defineEmits(['node-hover', 'edge-hover'])
 const memories = useMemoriesStore()
 const graph = useGraphStore()
+const ui = useUiStore()
 
 const canvasEl = ref(null)
-const panMode = ref(false)
 const hoveredNodeId = ref(null)
 let sim = null
 let centers = new Map() // per project, where the layout pulls its memories
 let rafId = null
 let nodes = []
 let links = []
-let panning = false
-let middlePanning = false
-let lastMid = [0, 0]
 
 const CAMERA_KEY = 'mynd.graph.camera'
 
@@ -197,36 +194,13 @@ function toWorld(px, py) {
 function clientToCanvas(clientX, clientY) {
   const el = canvasEl.value
   const rect = el.getBoundingClientRect()
-  return [
-    (clientX - rect.left) / rect.width * el.offsetWidth,
-    (clientY - rect.top) / rect.height * el.offsetHeight,
-  ]
+  const zoomed = rect.width / el.offsetWidth || 1 // hidden during a drag, it has no size
+  return [(clientX - rect.left) / zoomed, (clientY - rect.top) / zoomed]
 }
 
 function clientToWorld(clientX, clientY) {
   const [px, py] = clientToCanvas(clientX, clientY)
   return toWorld(px, py)
-}
-
-function isEditableTarget(el) {
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
-}
-
-function handleKeydown(e) {
-  // The canvas already used this key (Space opens the keyboard cursor's node).
-  if (e.defaultPrevented) return
-  // Not shown (List, Tree, another view), or covered by the details.
-  if (canvasEl.value.offsetParent === null || canvasEl.value.closest('[inert]')) return
-  if (isEditableTarget(document.activeElement)) return
-  if (dialogOpen()) return
-  if (e.code === 'Space') {
-    // Space activates a focused control (button, select, link) and scrolls the details (a region).
-    if (document.activeElement?.closest('[role="region"], button, select, a[href], summary, [role="button"], [role="tab"]')) return
-    e.preventDefault()
-    panMode.value = !panMode.value
-  } else if (e.key === 'Escape') {
-    panMode.value = false
-  }
 }
 
 const shown = computed(() => shownIds(memories.all, graph.edges, memories.projectFilter, memories.selected?.id))
@@ -691,9 +665,8 @@ function relayout() {
 }
 
 function handleClick(e) {
-  // A click leaves keyboard mode: no ring, and Space toggles pan mode again.
+  // A click leaves keyboard mode: no ring.
   if (kbActive.value) { kbActive.value = false; scheduleDraw() }
-  if (panMode.value) return
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
   const node = hitTestNode(mx, my)
   if (node) {
@@ -712,7 +685,7 @@ function ptSegDist(px, py, ax, ay, bx, by) {
 
 // ── Keyboard cursor (MYND-007) ──
 // Arrows move a cursor between nodes the layer and tag filters don't dim;
-// Enter (and Space, once in keyboard mode) opens it like a click.
+// Enter or Space opens it like a click.
 const kbActive = ref(false)
 const kbMsg = ref('')
 let cursorId = null
@@ -767,8 +740,7 @@ function placeCursor() {
 
 function handleCanvasKeydown(e) {
   const arrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown'
-  // After a mouse click Space keeps toggling pan mode (handleKeydown); it opens nodes only in keyboard mode.
-  if (!arrow && e.key !== 'Enter' && !(e.key === ' ' && kbActive.value)) return
+  if (!arrow && e.key !== 'Enter' && e.key !== ' ') return
   e.preventDefault()
   // The first key press after a mouse focus places the cursor; it doesn't move or open.
   const cur = kbActive.value ? validCursor() : null
@@ -799,8 +771,7 @@ function focus(nodeId) {
   requestedId = nodeId || null
   canvasEl.value?.focus()
 }
-// panMode lets MemoriesView leave an Escape that exits pan mode to handleKeydown.
-defineExpose({ focus, panMode })
+defineExpose({ focus })
 
 // What the mouse or the cursor was on may be hidden now.
 watch(shown, () => {
@@ -825,16 +796,6 @@ function handleMouseLeave() {
 }
 
 function handleMouseMove(e) {
-  if (panMode.value) {
-    canvasEl.value.style.cursor = panning ? 'grabbing' : 'grab'
-    if (hoveredNodeId.value !== null) {
-      hoveredNodeId.value = null
-      scheduleDraw()
-    }
-    emit('node-hover', null)
-    hoverEdge(null)
-    return
-  }
   const [mx, my] = clientToWorld(e.clientX, e.clientY)
   const foundNode = hitTestNode(mx, my)
   if (hoveredNodeId.value !== (foundNode?.id ?? null)) {
@@ -855,49 +816,27 @@ function handleMouseMove(e) {
   }
   hoverEdge(foundEdge)
 
-  canvasEl.value.style.cursor = foundNode ? 'pointer' : 'default'
+  canvasEl.value.style.cursor = foundNode ? 'pointer' : 'grab'
 }
 
-// Two-finger trackpad scroll fires as a plain (non-ctrl) wheel event —
-// d3.zoom would normally treat that as zoom, same as mouse-wheel. In pan
-// mode we want it to pan instead, so it's intercepted here and blocked from
-// reaching d3.zoom's own wheel handler via the filter below. A trackpad
-// pinch gesture still carries ctrlKey, so that's left alone to zoom.
-function handleWheel(e) {
-  if (!panMode.value || e.ctrlKey) return
-  e.preventDefault()
-  const newX = transform.x - e.deltaX
-  const newY = transform.y - e.deltaY
-  select(canvasEl.value).call(zoomBehavior.transform, zoomIdentity.translate(newX, newY).scale(transform.k))
-}
-
-// Middle-mouse-button drag pans regardless of pan-mode state — matches the
-// convention in most canvas/design tools where the scroll-wheel click is a
-// dedicated pan gesture independent of whichever tool is active.
 function handleMouseDown(e) {
   autoFit = false
   held = null
-  if (e.button !== 1) return
-  e.preventDefault()
-  middlePanning = true
-  lastMid = [e.clientX, e.clientY]
-  canvasEl.value.style.cursor = 'grabbing'
+  if (e.button === 1) e.preventDefault() // it moves the graph, so no autoscroll
 }
 
-function handleWindowMouseMove(e) {
-  if (!middlePanning) return
-  const dx = e.clientX - lastMid[0]
-  const dy = e.clientY - lastMid[1]
-  lastMid = [e.clientX, e.clientY]
-  const newX = transform.x + dx
-  const newY = transform.y + dy
-  select(canvasEl.value).call(zoomBehavior.transform, zoomIdentity.translate(newX, newY).scale(transform.k))
-}
-
-function handleWindowMouseUp(e) {
-  if (e.button !== 1 || !middlePanning) return
-  middlePanning = false
-  canvasEl.value.style.cursor = panMode.value ? 'grab' : 'default'
+// What moves the camera: the wheel, a mouse drag that doesn't start on a memory (with the middle
+// button also from there), and touch, also from a memory (MYND-029).
+function movesCamera(e) {
+  if (e.type === 'wheel') return true
+  if (e.touches) {
+    // d3-zoom reads all fingers on the screen, also one resting beside the graph.
+    Object.defineProperty(e, 'touches', { value: e.targetTouches })
+    // In the landing page's embed one finger scrolls the page.
+    return !(__HOSTED__ && ui.embed) || e.touches.length > 1
+  }
+  if (e.button === 1) return true
+  return !e.button && !e.ctrlKey && !hitTestNode(...clientToWorld(e.clientX, e.clientY))
 }
 
 let ro = null
@@ -916,11 +855,7 @@ onMounted(() => {
     scheduleDraw()
   })
   ro.observe(canvasEl.value.parentElement)
-  window.addEventListener('keydown', handleKeydown)
-  canvasEl.value.addEventListener('wheel', handleWheel, { passive: false })
   canvasEl.value.addEventListener('mousedown', handleMouseDown)
-  window.addEventListener('mousemove', handleWindowMouseMove)
-  window.addEventListener('mouseup', handleWindowMouseUp)
 
   // Theme flips restyle CSS variables — drop the cached canvas colors and
   // repaint (the canvas doesn't react to CSS changes on its own).
@@ -929,18 +864,15 @@ onMounted(() => {
 
   zoomBehavior = zoom()
     .scaleExtent([0.2, 5])
-    // In pan mode, a plain wheel event (trackpad two-finger scroll) is
-    // handled by handleWheel instead — only a ctrlKey wheel (pinch-zoom)
-    // is left for d3.zoom to treat as zoom.
-    .filter(event => {
-      if (event.type === 'wheel') return !panMode.value || event.ctrlKey
-      return panMode.value
-    })
+    .filter(movesCamera)
+    .clickDistance(3) // a hand that shakes a little still clicks
     .on('start', event => {
-      if (panMode.value && event.sourceEvent?.type !== 'wheel') {
-        panning = true
-        canvasEl.value.style.cursor = 'grabbing'
-      }
+      if (!event.sourceEvent) return // a move of our own
+      autoFit = false
+      held = null
+      if (event.sourceEvent.type === 'wheel') return
+      handleMouseLeave() // or the card of what the mouse was on stays behind
+      canvasEl.value.style.cursor = 'grabbing'
     })
     .on('zoom', event => {
       transform.x = event.transform.x
@@ -953,14 +885,14 @@ onMounted(() => {
       }
       scheduleDraw()
     })
-    .on('end', event => {
-      if (event.sourceEvent?.type !== 'wheel') {
-        panning = false
-        if (panMode.value) canvasEl.value.style.cursor = 'grab'
-      }
-    })
+    .on('end', () => { if (canvasEl.value.style.cursor === 'grabbing') canvasEl.value.style.cursor = 'grab' })
+  // d3 reads the pointer in screen px, off by the CSS zoom (see clientToCanvas), unless the element has these two SVG methods.
+  Object.assign(canvasEl.value, {
+    createSVGPoint: () => ({ matrixTransform() { const [x, y] = clientToCanvas(this.x, this.y); return { x, y } } }),
+    getScreenCTM: () => ({ inverse() {} }),
+  })
   const sel = select(canvasEl.value)
-  sel.call(zoomBehavior)
+  sel.call(zoomBehavior).on('dblclick.zoom', null) // also the double tap
   // The starting view, not a move.
   moveCamera(transform)
 
@@ -968,7 +900,8 @@ onMounted(() => {
   // node is fixed, so moving one node just moves that node — its edges follow
   // in draw(), and nothing else can drift.
   const dragBehavior = drag()
-    .filter(() => !panMode.value)
+    .filter(e => !e.button && !e.ctrlKey)
+    .touchable(false) // a finger moves the graph
     .subject(event => {
       const [mx, my] = clientToWorld(event.sourceEvent.clientX, event.sourceEvent.clientY)
       return hitTestNode(mx, my)
@@ -1040,11 +973,7 @@ onUnmounted(() => {
   themeObserver?.disconnect()
   sim?.stop()
   if (rafId) cancelAnimationFrame(rafId)
-  window.removeEventListener('keydown', handleKeydown)
-  canvasEl.value?.removeEventListener('wheel', handleWheel)
   canvasEl.value?.removeEventListener('mousedown', handleMouseDown)
-  window.removeEventListener('mousemove', handleWindowMouseMove)
-  window.removeEventListener('mouseup', handleWindowMouseUp)
 })
 
 watch([nodeData, linkData], () => startSimulation())
@@ -1080,6 +1009,7 @@ watch([() => memories.projectFilter, () => memories.selected?.id], ([project, id
 </template>
 
 <style scoped>
+.graph-canvas { touch-action: none; }
 /* Keyboard hint pill (MYND-007), shown only while the canvas has keyboard focus. */
 .kbhint {
   position: absolute; left: 16px; bottom: 16px; z-index: 5;
