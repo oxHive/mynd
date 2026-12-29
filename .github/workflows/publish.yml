@@ -43,8 +43,7 @@ jobs:
   hosted-site:
     needs: release
     # Keep !failure() && !cancelled(): without them GitHub skips this job, because
-    # some jobs inside `release` are always skipped. The result check covers a
-    # build that never got a runner: that is `cancelled`, not a failure.
+    # some jobs inside `release` are always skipped.
     if: ${{ !failure() && !cancelled() && needs.release.result != 'cancelled' && !contains(github.ref_name, '-rc') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -61,6 +60,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The `if` above misses a build that never got a runner (run
+      # 52442823071), so check for the release itself.
+      - run: gh release view "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: dashboard/package.json
