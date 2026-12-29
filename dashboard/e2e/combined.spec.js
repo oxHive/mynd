@@ -11,7 +11,6 @@ const card = (page, name) => page.locator('.memory-card', { hasText: name })
 const leaf = (page, name) => page.locator('button[data-memory-id]', { hasText: name })
 const closeButton = page => page.getByRole('button', { name: 'Close details' })
 const left = page => page.getByTestId('left')
-const cursor = page => canvas(page).evaluate(el => el.style.cursor)
 const nextFrame = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
 const live = page => page.locator('canvas ~ [aria-live="polite"]')
 
@@ -146,23 +145,13 @@ test('/ focuses search in every view', async ({ page, api }) => {
   }
 })
 
-test('Escape: menu, then pan mode, then details; the delete dialog closes alone', async ({ page, api }) => {
+test('Escape: menu, then details; the delete dialog closes alone', async ({ page, api }) => {
   await seed(page, api)
   await clickAlpha(page)
   await expect(details(page)).toBeVisible()
-  const box = await canvas(page).boundingBox()
-
-  await page.keyboard.press('Space') // the canvas has focus from the click
-  await page.mouse.move(box.x + 40, box.y + 40)
-  expect(await cursor(page)).toBe('grab')
   await page.getByRole('button', { name: 'Filter', exact: true }).click()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('group', { name: 'Filters' })).toBeHidden()
-  await page.mouse.move(box.x + 42, box.y + 40)
-  expect(await cursor(page)).toBe('grab')
-  await page.keyboard.press('Escape')
-  await page.mouse.move(box.x + 44, box.y + 40)
-  expect(await cursor(page)).not.toBe('grab')
   await expect(details(page)).toBeVisible()
 
   await page.getByRole('button', { name: 'Delete memory' }).click()
@@ -238,31 +227,12 @@ test('switching to List shows the card of the open memory, far down and in a col
   await expect(far).toBeInViewport()
 })
 
-test('Space in List and Tree does not turn on pan mode', async ({ page, api }) => {
+test('Space opens the focused card in List', async ({ page, api }) => {
   await seed(page, api)
-  for (const view of ['List', 'Tree']) {
-    await showAs(page, view)
-    await page.evaluate(() => document.activeElement.blur())
-    await page.keyboard.press('Space')
-    await showAs(page, 'Graph')
-    const box = await canvas(page).boundingBox()
-    await page.mouse.move(box.x + 40, box.y + 40)
-    await page.mouse.move(box.x + 50, box.y + 50)
-    await expect.poll(() => cursor(page)).toBe('default')
-  }
   await showAs(page, 'List')
   await card(page, 'Alpha').focus()
   await page.keyboard.press('Space')
   await expect(title(page)).toHaveValue('Alpha')
-})
-
-test('pan mode left on in Graph does not swallow Escape in List', async ({ page, api }) => {
-  await seed(page, api)
-  await clickAlpha(page)
-  await page.keyboard.press('Space')
-  await showAs(page, 'List')
-  await page.keyboard.press('Escape')
-  await expect(details(page)).toBeHidden()
 })
 
 test('New, close, New: the text is still there; Cancel discards it', async ({ page, api }) => {
@@ -291,12 +261,6 @@ async function openFromSearch(page, name) {
   await search(page).press('Enter')
   await expect(title(page)).toHaveValue(name)
   await search(page).fill('')
-}
-async function panCursor(page) {
-  const box = await canvas(page).boundingBox()
-  await page.mouse.move(box.x + 40, box.y + 40)
-  await page.mouse.move(box.x + 50, box.y + 50)
-  return cursor(page)
 }
 
 for (const width of [1280, 900]) {
@@ -359,7 +323,7 @@ test('Enter on "N more in other projects" only clears the project filter', async
   await expect(details(page)).toBeVisible()
 })
 
-test("Space in the details' text scrolls; Escape from there leaves pan mode", async ({ page, api }) => {
+test("Space in the details' text scrolls; Escape from there closes them", async ({ page, api }) => {
   const long = Array.from({ length: 80 }, (_, i) => `Line ${i}`).join('\n\n')
   await createMemory(api, { title: 'Long', content: long })
   await seed(page, api)
@@ -368,15 +332,7 @@ test("Space in the details' text scrolls; Escape from there leaves pan mode", as
   await details(page).getByText('Line 3', { exact: true }).click()
   await page.keyboard.press('Space')
   await expect.poll(scrolled).toBeGreaterThan(100)
-  expect(await panCursor(page)).not.toBe('grab')
-
-  await page.evaluate(() => document.activeElement.blur())
-  await page.keyboard.press('Space')
-  expect(await panCursor(page)).toBe('grab')
   await body(page).click({ position: { x: 10, y: 200 } })
-  await page.keyboard.press('Escape')
-  expect(await panCursor(page)).not.toBe('grab')
-  await expect(details(page)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(details(page)).toBeHidden()
 
@@ -459,17 +415,6 @@ test('Ctrl+S in a dialog saves nothing', async ({ page, api }) => {
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   await expect(page.getByText('Changes saved')).toHaveCount(0)
-})
-
-test('Escape in a dialog leaves pan mode on, also when nothing has focus', async ({ page, api }) => {
-  await seed(page, api)
-  await clickAlpha(page)
-  await page.keyboard.press('Space')
-  await page.getByRole('button', { name: 'Delete memory' }).click()
-  await page.getByRole('dialog').getByText('will be permanently deleted').click()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeHidden()
-  expect(await panCursor(page)).toBe('grab')
 })
 
 test('saving by keyboard keeps the focus in the details', async ({ page, api }) => {

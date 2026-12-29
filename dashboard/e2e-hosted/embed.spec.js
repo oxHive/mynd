@@ -96,6 +96,31 @@ test('on a phone the embed shows the graph first and fits', async ({ page, baseU
   expect(problems).toEqual([])
 })
 
+test.describe('by touch', () => {
+  test.use({ hasTouch: true })
+  test('in the embed one finger leaves the graph alone, two fingers zoom it', async ({ page }) => {
+    await page.goto('/demo/embed/')
+    const graph = page.getByLabel('Memory graph')
+    await expect(graph).toBeVisible()
+    const { x, y, width, height } = await graph.boundingBox()
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: xs.map((dx, id) => ({ x: x + width / 2 + dx, y: y + height / 2, id })) })
+    const camera = () => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))
+    await expect.poll(camera).not.toBeNull() // it opens centered on a memory
+    const before = await camera()
+    // Sideways, since the browser itself takes a vertical swipe.
+    await touch('touchStart', 0)
+    for (const dx of [20, 40, 80]) await touch('touchMove', dx)
+    await touch('touchEnd')
+    expect(await camera()).toEqual(before)
+    await touch('touchStart', -40)
+    await touch('touchStart', -40, 40)
+    for (const dx of [60, 80]) await touch('touchMove', -dx, dx)
+    await touch('touchEnd')
+    expect((await camera()).k).toBeGreaterThan(before.k * 1.5)
+  })
+})
+
 test('on the smallest phone the Filter menu and the list fit', async ({ page, baseURL }) => {
   const { demo } = await openEmbed(page, baseURL, { width: 276 })
   const fits = async at => {

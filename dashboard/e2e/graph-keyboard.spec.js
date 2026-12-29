@@ -117,10 +117,6 @@ test.describe('graph keyboard (MYND-007)', () => {
     await page.keyboard.press(' ')
     await expect(panelTitle(page)).toHaveValue(b.title)
     await expect(page.locator('canvas')).toBeFocused()
-    // That Space opened B without also toggling pan mode (which would swallow node clicks).
-    const box = await page.locator('canvas').boundingBox()
-    await page.mouse.move(box.x + 40, box.y + 40)
-    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).not.toBe('grab')
   })
 
   test('tabbing back in after a search jump starts on the selected node', async ({ page, api }) => {
@@ -148,18 +144,7 @@ test.describe('graph keyboard (MYND-007)', () => {
     await expect(hint(page)).toBeVisible()
   })
 
-  test('space after a mouse click still toggles pan mode', async ({ page, api }) => {
-    await seedGraph(page, api)
-    const box = await page.locator('canvas').boundingBox()
-    await page.mouse.click(box.x + 40, box.y + 40)
-    await page.keyboard.press(' ')
-    await page.mouse.move(box.x + 50, box.y + 50)
-    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).toBe('grab')
-    await expect(panel(page)).toBeHidden()
-    await expect(hint(page)).toHaveCount(0)
-  })
-
-  test('a click ends keyboard mode: Space pans, and Escape leaves pan mode before it closes the panel', async ({ page, api }) => {
+  test('a click ends keyboard mode, and Escape closes the panel', async ({ page, api }) => {
     const { cy } = await seedGraph(page, api)
     await tabTo(page, page.locator('canvas'))
     await page.keyboard.press('Enter')                       // the panel shows A, and the narrowed canvas centers it
@@ -169,11 +154,6 @@ test.describe('graph keyboard (MYND-007)', () => {
     await page.mouse.click(box.x + box.width / 2, box.y + cy) // click A
     await expect(panel(page)).toBeVisible()
     await expect(hint(page)).toHaveCount(0)
-    await page.keyboard.press(' ')
-    await page.mouse.move(box.x + 40, box.y + 40)
-    expect(await page.locator('canvas').evaluate(el => el.style.cursor)).toBe('grab')
-    await page.keyboard.press('Escape')                      // pan mode only
-    await expect(panel(page)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(panel(page)).toBeHidden()
   })

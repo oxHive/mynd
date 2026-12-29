@@ -77,8 +77,7 @@ async function focusLeft(id) {
   toolbar.value.focusView()
 }
 
-// On document: before GraphCanvas's window handler, which leaves pan mode, and also when
-// nothing has focus. Modals and the audit panel are outside this view and close themselves.
+// On document: also when nothing has focus. Modals and the audit panel are outside this view and close themselves.
 function onEscape(e) {
   if (e.key !== 'Escape' || ui.activeView !== 'memories' || !(detailsShown.value || peek.value)) return
   const t = e.target
@@ -86,8 +85,6 @@ function onEscape(e) {
   if (dialogOpen()) return
   // Fields keep Escape for themselves.
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return
-  // One thing per Escape: this one leaves pan mode.
-  if (ui.memoriesView === 'graph' && !covered.value && canvasRef.value?.panMode) return
   memories.select(null)
 }
 
