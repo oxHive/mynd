@@ -1158,7 +1158,7 @@ fn detect_registered_clients_opencode_via_config_home() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("opencode.json"),
-        r#"{"mcp":{"mynd":{"type":"local","command":"mynd"}}}"#,
+        r#"{"mcp":{"mynd":{"type":"local","command":["mynd"],"enabled":true}}}"#,
     )
     .unwrap();
     let result = detect_registered_clients(home.path());
@@ -1216,7 +1216,7 @@ fn upsert_json_mcp_uses_mcp_key_when_entry_has_type_field() {
     upsert_json_mcp(
         &path,
         "mynd",
-        serde_json::json!({"type": "local", "command": "mynd", "args": []}),
+        serde_json::json!({"type": "local", "command": ["mynd"], "enabled": true}),
     )
     .unwrap();
     let raw = fs::read_to_string(&path).unwrap();
@@ -1261,6 +1261,37 @@ fn upsert_json_mcp_detects_mcp_key_from_existing_file() {
     let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert!(val["mcp"]["mynd"]["command"] == "mynd");
     assert!(val.get("mcpServers").is_none());
+}
+
+#[test]
+fn upsert_json_mcp_never_touches_a_file_it_cannot_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode.json");
+    for original in [
+        "{\n  // my servers\n  \"mcp\": {\"other\": {}}\n}",
+        r#"{"mcp": "#,
+        "[]",
+        r#"{"mcp": []}"#,
+    ] {
+        fs::write(&path, original).unwrap();
+        let entry = serde_json::json!({"type": "local", "command": ["/bin/mynd"]});
+        let err = upsert_json_mcp(&path, "mynd", entry)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        // The error holds the entry to add by hand.
+        assert!(err.contains(r#""mcp""#), "{err}");
+        assert!(err.contains("/bin/mynd"), "{err}");
+    }
+}
+
+#[test]
+fn upsert_json_mcp_fills_an_empty_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp.json");
+    fs::write(&path, "\n").unwrap();
+    upsert_json_mcp(&path, "mynd", serde_json::json!({"command": "mynd"})).unwrap();
+    assert!(already_registered(&fs::read_to_string(&path).unwrap()));
 }
 
 #[test]
@@ -3109,9 +3140,8 @@ fn audit_lifecycle_against_mock_server() {
 //
 // `cmd_mcp_install("claude")` only points at the plugin (no CLI call), and
 // `install_claude_plugin` is never run here: it would mutate this
-// environment's real Claude Code plugins. opencode/kimi/codex/cursor/windsurf
-// have no CLI on PATH, so their "write the config file directly" branches run
-// deterministically.
+// environment's real Claude Code plugins. opencode/codex/cursor/windsurf always
+// write the config file directly; kimi does too, as its CLI isn't on PATH here.
 
 fn with_isolated_home<T>(f: impl FnOnce(&Path) -> T) -> T {
     let mut env = crate::test_env_lock::lock_env();
@@ -3126,21 +3156,31 @@ fn mcp_install_rejects_unknown_client() {
 }
 
 #[test]
-fn mcp_install_opencode_writes_config_when_cli_absent() {
+fn mcp_install_opencode_writes_the_entry_opencode_accepts() {
     let mut env = crate::test_env_lock::lock_env();
-    let home = tempfile::tempdir().unwrap();
     let xdg_config = tempfile::tempdir().unwrap();
-    // Empty PATH dir so the opencode CLI is really absent, even on machines
-    // that have it installed.
-    let empty_path = tempfile::tempdir().unwrap();
-    env.set("HOME", home.path());
     env.set("XDG_CONFIG_HOME", xdg_config.path());
-    env.set("PATH", empty_path.path());
-    let result = cmd_mcp_install("opencode");
-    result.unwrap();
-    let content =
-        fs::read_to_string(xdg_config.path().join("opencode").join("opencode.json")).unwrap();
-    assert!(content.contains("mynd"));
+    let path = xdg_config.path().join("opencode").join("opencode.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // `mynd` as Mynd 0.28 and older wrote it, which OpenCode rejects.
+    fs::write(
+        &path,
+        r#"{"theme":"x","mcp":{"other":{"type":"remote"},"mynd":{"type":"local","command":"mynd","args":[]}}}"#,
+    )
+    .unwrap();
+    cmd_mcp_install("opencode").unwrap();
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        serde_json::json!({
+            "theme": "x",
+            "mcp": {
+                "other": {"type": "remote"},
+                "mynd": {"type": "local", "command": [exe_path()], "enabled": true}
+            }
+        })
+    );
 }
 
 #[test]

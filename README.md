@@ -164,7 +164,7 @@ The `mynd` binary itself still needs to be installed and on `PATH` (see [Install
 mynd mcp install opencode
 ```
 
-Writes to `~/.config/opencode/opencode.json` directly (uses the `opencode` CLI if available). Redundant once the plugin is installed, since the plugin registers the MCP server itself — use this if you'd rather not add a plugin dependency, or need MCP-only without the auto-injected instructions or skills. Manual config:
+Writes to `~/.config/opencode/opencode.json`. If that file has comments, Mynd leaves it alone and prints the entry to add by hand. Redundant once the plugin is installed, since the plugin registers the MCP server itself — use this if you'd rather not add a plugin dependency, or need MCP-only without the auto-injected instructions or skills. Manual config:
 
 ```json
 {
@@ -172,8 +172,8 @@ Writes to `~/.config/opencode/opencode.json` directly (uses the `opencode` CLI i
   "mcp": {
     "mynd": {
       "type": "local",
-      "command": "mynd",
-      "args": []
+      "command": ["mynd"],
+      "enabled": true
     }
   }
 }
