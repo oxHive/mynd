@@ -194,10 +194,8 @@ function toWorld(px, py) {
 function clientToCanvas(clientX, clientY) {
   const el = canvasEl.value
   const rect = el.getBoundingClientRect()
-  return [
-    (clientX - rect.left) / rect.width * el.offsetWidth,
-    (clientY - rect.top) / rect.height * el.offsetHeight,
-  ]
+  const zoomed = rect.width / el.offsetWidth || 1 // hidden during a drag, it has no size
+  return [(clientX - rect.left) / zoomed, (clientY - rect.top) / zoomed]
 }
 
 function clientToWorld(clientX, clientY) {
@@ -831,8 +829,12 @@ function handleMouseDown(e) {
 // button also from there), and touch, also from a memory (MYND-029).
 function movesCamera(e) {
   if (e.type === 'wheel') return true
-  // In the landing page's embed one finger scrolls the page.
-  if (e.touches) return !(__HOSTED__ && ui.embed) || e.touches.length > 1
+  if (e.touches) {
+    // d3-zoom reads all fingers on the screen, also one resting beside the graph.
+    Object.defineProperty(e, 'touches', { value: e.targetTouches })
+    // In the landing page's embed one finger scrolls the page.
+    return !(__HOSTED__ && ui.embed) || e.touches.length > 1
+  }
   if (e.button === 1) return true
   return !e.button && !e.ctrlKey && !hitTestNode(...clientToWorld(e.clientX, e.clientY))
 }
@@ -884,6 +886,11 @@ onMounted(() => {
       scheduleDraw()
     })
     .on('end', () => { if (canvasEl.value.style.cursor === 'grabbing') canvasEl.value.style.cursor = 'grab' })
+  // d3 reads the pointer in screen px, off by the CSS zoom (see clientToCanvas), unless the element has these two SVG methods.
+  Object.assign(canvasEl.value, {
+    createSVGPoint: () => ({ matrixTransform() { const [x, y] = clientToCanvas(this.x, this.y); return { x, y } } }),
+    getScreenCTM: () => ({ inverse() {} }),
+  })
   const sel = select(canvasEl.value)
   sel.call(zoomBehavior).on('dblclick.zoom', null) // also the double tap
   // The starting view, not a move.

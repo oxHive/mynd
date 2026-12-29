@@ -107,6 +107,7 @@ test.describe('by touch', () => {
     const touch = (type, ...xs) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: xs.map((dx, id) => ({ x: x + width / 2 + dx, y: y + height / 2, id })) })
     const camera = () => page.evaluate(() => JSON.parse(localStorage.getItem('mynd.graph.camera')))
     await expect.poll(camera).not.toBeNull() // it opens centered on a memory
+    await graph.click({ button: 'right' }) // after any press the settling layout no longer centers that memory again
     const before = await camera()
     // Sideways, since the browser itself takes a vertical swipe.
     await touch('touchStart', 0)

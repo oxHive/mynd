@@ -70,6 +70,36 @@ test('Space no longer changes what a click does', async ({ page, api }) => {
   await expect(details(page)).toBeVisible()
 })
 
+test('at another base font size the graph stays under the pointer', async ({ page, api }) => {
+  await page.addInitScript(() => localStorage.setItem('mynd.baseFontPx', '20')) // a CSS zoom of 20 / 14
+  const { at } = await seed(page, api)
+  await drag(page, at(60, 300), at(160, 300))
+  expect((await camera(page)).x).toBeCloseTo(100 * 14 / 20, 0)
+})
+
+test('leaving the graph during a drag keeps a usable camera', async ({ page, api }) => {
+  const { at } = await seed(page, api)
+  await page.mouse.move(...at(60, 300))
+  await page.mouse.down()
+  await page.mouse.move(...at(100, 300))
+  await page.evaluate(() => { location.hash = '#/analytics' })
+  await expect(canvas(page)).toBeHidden()
+  await page.mouse.move(...at(110, 300))
+  await page.mouse.up()
+  expect(await camera(page)).toEqual({ x: expect.any(Number), y: expect.any(Number), k: 1 })
+})
+
+for (const [what, y] of [['empty canvas', 500], ['a memory', 200]]) {
+  test(`a press on ${what} closes the Filter menu`, async ({ page, api }) => {
+    const { at } = await seed(page, api)
+    const menu = page.getByRole('group', { name: 'Filters' })
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await expect(menu).toBeVisible()
+    await page.mouse.click(...at(200, y))
+    await expect(menu).toBeHidden()
+  })
+}
+
 test.describe('by touch', () => {
   test.use({ hasTouch: true })
 
@@ -97,6 +127,20 @@ test.describe('by touch', () => {
     expect(moved.y).toBeGreaterThan(20)
     expect(await pins(page)).toEqual({ [id]: { x: 200, y: 200 } })
     await expect(details(page)).toBeHidden()
+  })
+
+  test('a finger resting beside the graph does not turn a drag into a zoom', async ({ page, api }) => {
+    const { at } = await seed(page, api)
+    const touch = await hand(page)
+    const resting = at(-100, 300) // on the sidebar
+    await touch(resting)
+    await touch(resting, at(100, 300))
+    await touch(resting, at(130, 300))
+    await touch(resting, at(200, 300))
+    await touch()
+    const moved = await camera(page)
+    expect(moved.k).toBe(1)
+    expect(moved.x).toBeGreaterThan(20)
   })
 
   test('two fingers zoom', async ({ page, api }) => {
