@@ -17,10 +17,19 @@ pub(crate) fn already_registered(haystack: &str) -> bool {
 }
 
 pub(crate) fn exe_path() -> String {
-    std::env::current_exe()
+    let exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.to_str().map(String::from))
-        .unwrap_or_else(|| "mynd".to_string())
+        .unwrap_or_else(|| "mynd".to_string());
+    homebrew_link(&exe).unwrap_or(exe)
+}
+
+/// Homebrew's link to a binary in its Cellar. Linux reports the versioned folder
+/// behind the link, and the next `brew upgrade` deletes that folder.
+pub(crate) fn homebrew_link(exe: &str) -> Option<String> {
+    let (prefix, _) = exe.split_once("/Cellar/")?;
+    let link = format!("{prefix}/bin/mynd");
+    std::path::Path::new(&link).exists().then_some(link)
 }
 
 /// Shown wherever a user still has to register Mynd with a client.

@@ -1337,6 +1337,19 @@ fn home_dir_returns_a_path() {
 }
 
 #[test]
+fn homebrew_link_is_used_instead_of_the_versioned_folder() {
+    let prefix = tempfile::tempdir().unwrap();
+    let prefix = prefix.path().to_str().unwrap();
+    let exe = format!("{prefix}/Cellar/mynd/0.28.2/bin/mynd");
+    let homebrew_link = crate::cli::mcp_install::homebrew_link;
+    assert_eq!(homebrew_link(&exe), None); // not linked
+    fs::create_dir(format!("{prefix}/bin")).unwrap();
+    fs::write(format!("{prefix}/bin/mynd"), "").unwrap();
+    assert_eq!(homebrew_link(&exe), Some(format!("{prefix}/bin/mynd")));
+    assert_eq!(homebrew_link("/usr/local/bin/mynd"), None);
+}
+
+#[test]
 fn exe_path_returns_non_empty_string() {
     let p = exe_path();
     assert!(!p.is_empty());
