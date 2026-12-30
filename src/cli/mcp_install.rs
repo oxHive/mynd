@@ -72,20 +72,45 @@ pub(crate) fn install_claude_plugin() -> Result<()> {
     Ok(())
 }
 
+/// True for an entry OpenCode accepts, unless it runs a binary that is gone.
+fn opencode_entry_works(entry: &Value) -> bool {
+    match entry["type"].as_str() {
+        Some("remote") => entry["url"].is_string(),
+        Some("local") => entry["command"].as_array().is_some_and(|command| {
+            command.iter().all(Value::is_string)
+                && command.first().and_then(Value::as_str).is_some_and(|bin| {
+                    let bin = std::path::Path::new(bin);
+                    !bin.is_absolute() || bin.exists()
+                })
+        }),
+        _ => false,
+    }
+}
+
 fn install_opencode() -> Result<()> {
     // Always the config file: `opencode mcp add` only works interactively.
     // OpenCode merges this file with an `opencode.jsonc` next to it.
-    let config_dir = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
+    let config_dir = crate::config::xdg_config_home()
         .unwrap_or_else(|| home_dir().join(".config"))
         .join("opencode");
     let config_path = config_dir.join("opencode.json");
-    upsert_json_mcp(
-        &config_path,
-        SERVER_KEY,
-        serde_json::json!({ "type": "local", "command": [exe_path()], "enabled": true }),
-    )?;
+    let kept = std::fs::read_to_string(&config_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .map(|mut root| root["mcp"][SERVER_KEY].take())
+        .filter(opencode_entry_works);
+    let keeps_entry = kept.is_some();
+    let mut entry =
+        kept.unwrap_or_else(|| serde_json::json!({ "type": "local", "command": [exe_path()] }));
+    entry["enabled"] = Value::Bool(true); // installing turns the server on
+    upsert_json_mcp(&config_path, SERVER_KEY, entry)?;
     println!("Written to {}", config_path.display());
+    if keeps_entry {
+        println!(
+            "Kept your existing \"{SERVER_KEY}\" entry. \
+             To replace it with this binary, delete it and run this again."
+        );
+    }
     if std::fs::read_to_string(&config_path).is_ok_and(|s| s.contains("\"hivemind\"")) {
         println!(
             "Delete the old \"hivemind\" entry from that file: \

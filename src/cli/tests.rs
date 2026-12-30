@@ -3231,13 +3231,57 @@ fn mcp_install_opencode_writes_the_entry_opencode_accepts() {
 }
 
 #[test]
+fn mcp_install_opencode_replaces_only_an_entry_that_cannot_work() {
+    let mut env = crate::test_env_lock::lock_env();
+    let xdg_config = tempfile::tempdir().unwrap();
+    env.set("XDG_CONFIG_HOME", xdg_config.path());
+    let path = xdg_config.path().join("opencode").join("opencode.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let install_over = |entry: &serde_json::Value| -> serde_json::Value {
+        let config = serde_json::json!({ "mcp": { "mynd": entry } });
+        fs::write(&path, config.to_string()).unwrap();
+        cmd_mcp_install("opencode").unwrap();
+        let mut config: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        config["mcp"]["mynd"].take()
+    };
+
+    for mut entry in [
+        serde_json::json!({"type": "remote", "url": "https://x.dev", "headers": {"Authorization": "Bearer t"}}),
+        serde_json::json!({"type": "local", "command": ["docker", "run", "-i", "mynd"], "enabled": false}),
+    ] {
+        let installed = install_over(&entry);
+        entry["enabled"] = true.into();
+        assert_eq!(installed, entry);
+    }
+
+    let gone = xdg_config.path().join("gone/mynd");
+    for entry in [
+        serde_json::json!({"type": "remote"}),
+        serde_json::json!({"type": "local", "command": []}),
+        serde_json::json!({"type": "local", "command": [gone]}),
+    ] {
+        assert_eq!(
+            install_over(&entry),
+            serde_json::json!({"type": "local", "command": [exe_path()], "enabled": true})
+        );
+    }
+}
+
+#[test]
 fn mcp_install_opencode_creates_the_config_under_home() {
     let mut env = crate::test_env_lock::lock_env();
-    let home = tempfile::tempdir().unwrap();
-    env.set("HOME", home.path());
     env.remove("XDG_CONFIG_HOME");
-    cmd_mcp_install("opencode").unwrap();
-    assert!(detect_registered_clients(home.path()).contains(&"opencode"));
+    for empty in [false, true] {
+        if empty {
+            env.set("XDG_CONFIG_HOME", "");
+        }
+        let home = tempfile::tempdir().unwrap();
+        env.set("HOME", home.path());
+        cmd_mcp_install("opencode").unwrap();
+        assert!(home.path().join(".config/opencode/opencode.json").exists());
+        assert!(detect_registered_clients(home.path()).contains(&"opencode"));
+    }
 }
 
 #[test]
@@ -3521,6 +3565,17 @@ fn write_atomic_keeps_the_file_permissions() {
 
     let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
+}
+
+#[test]
+fn write_atomic_leaves_no_temp_file_when_it_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mcp.json");
+    fs::create_dir(&path).unwrap(); // a file can't replace a directory
+
+    write_atomic(&path, "token").unwrap_err();
+
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[cfg(unix)]
