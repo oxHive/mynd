@@ -71,6 +71,12 @@ pub fn resolve_db_path() -> String {
         .into_owned()
 }
 
+/// The `[spaces]` lines applied to this database, next to it. Not in it:
+/// it may sync, and each device has its own config.toml.
+pub fn spaces_applied_path() -> std::path::PathBuf {
+    std::path::Path::new(&resolve_db_path()).with_file_name("spaces-applied.json")
+}
+
 pub fn resolve_org_db_path() -> String {
     if let Ok(p) = std::env::var("HIVEMIND_ORG_DB_PATH") {
         return p;

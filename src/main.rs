@@ -113,11 +113,8 @@ async fn open_store(
 
 /// Applies `[spaces]` edits made in config.toml while Mynd was not running.
 async fn reconcile_spaces(store: &SqliteStore) {
-    let moved = match config::load_space_overrides(&config::global_config_path()) {
-        Ok(overrides) => oxmynd::space::reconcile(store, &overrides).await,
-        Err(e) => Err(e),
-    };
-    match moved {
+    let (config, applied) = (config::global_config_path(), db::spaces_applied_path());
+    match oxmynd::space::reconcile(store, &config, &applied).await {
         Ok(moved) => {
             for (project, space, count) in moved {
                 tracing::info!("moved {count} memories of {project} to the space {space}");

@@ -1,6 +1,9 @@
 //! Spaces group a user's projects. A project's memories say which one with a
 //! `space:<name>` tag; memories without one are in the default space.
 
+use crate::config::{
+    load_space_overrides, read_global_config_text, set_project_space, write_private_file,
+};
 use crate::store::{MAX_TAG_LEN, SqliteStore, normalize_tag};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
@@ -90,22 +93,56 @@ pub async fn resolve(
         .unwrap_or_else(|| DEFAULT_SPACE.to_string()))
 }
 
-/// Moves each project named in `[spaces]` to the space its line says. Returns
-/// (project, space, memories moved) for the lines that moved something.
+/// The `[spaces]` lines this device already applied; empty when unreadable.
+fn applied_lines(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Notes that the tags match the line of each of `projects`, so that a later
+/// difference means another device moved the project.
+pub(crate) fn mark_applied(path: &Path, projects: &BTreeMap<String, String>) -> Result<()> {
+    let mut lines = applied_lines(path);
+    lines.extend(projects.clone());
+    write_private_file(path, &serde_json::to_string(&lines)?)
+}
+
+/// Brings the `[spaces]` table of `config` and the tags together, the newer of
+/// the two winning. A line that is new or edited since the last time (see
+/// `applied`) moves its project. Where an old line and the tags differ, another
+/// device moved the project, and the line follows. Returns (project, space,
+/// memories moved) for the lines that moved something.
 pub async fn reconcile(
     store: &SqliteStore,
-    overrides: &BTreeMap<String, String>,
+    config: &Path,
+    applied: &Path,
 ) -> Result<Vec<(String, String, usize)>> {
+    let mut lines = load_space_overrides(config)?;
+    let before = applied_lines(applied);
     let mut out = Vec::new();
-    for (project, space) in overrides {
+    for (project, space) in &mut lines {
         // This runs at every start, and on a synced store a transaction costs several round trips.
         if !store.is_outside_space(project, space).await? {
             continue;
         }
-        let moved = store.retag_project_space(project, space).await?.len();
-        if moved > 0 {
+        if before.get(project) != Some(space) {
+            let moved = store.retag_project_space(project, space).await?.len();
             out.push((project.clone(), space.clone(), moved));
+        } else if let Some(now) = store.project_space(project, None).await?
+            && now != *space
+        {
+            let written = set_project_space(&read_global_config_text(config)?, project, &now)
+                .and_then(|text| write_private_file(config, &text));
+            match written {
+                Ok(()) => *space = now,
+                Err(e) => tracing::warn!("[spaces] {project} is now in {now}, line kept: {e:#}"),
+            }
         }
+    }
+    if lines != before {
+        write_private_file(applied, &serde_json::to_string(&lines)?)?;
     }
     Ok(out)
 }
@@ -228,16 +265,54 @@ mod tests {
             memory_type: "project",
         };
         s.restore(&stray, None).await.unwrap();
-        let over = BTreeMap::from([
-            ("mynd".to_string(), "oxhive".to_string()),
-            ("absent".to_string(), "work".to_string()),
-        ]);
-        let moved = reconcile(&s, &over).await.unwrap();
+        let (config, applied) = (_dir.path().join("c.toml"), _dir.path().join("a.json"));
+        std::fs::write(&config, "[spaces]\nmynd = \"oxhive\"\nabsent = \"work\"\n").unwrap();
+        let moved = reconcile(&s, &config, &applied).await.unwrap();
         assert_eq!(moved, [("mynd".to_string(), "oxhive".to_string(), 1)]);
         let _busy = s.write().await;
-        let again = tokio::time::timeout(Duration::from_secs(5), reconcile(&s, &over));
+        let again = tokio::time::timeout(Duration::from_secs(5), reconcile(&s, &config, &applied));
         let again = again.await.expect("nothing to move must not wait to write");
         assert!(again.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_move_from_another_device_beats_an_applied_line() {
+        let (s, dir) = make_store().await;
+        let (config, applied) = (dir.path().join("c.toml"), dir.path().join("a.json"));
+        put(&s, "mem_1", &["project:mynd"]).await;
+        std::fs::write(&config, "# mine\n[spaces]\nmynd = \"oxhive\"\n").unwrap();
+        assert_eq!(reconcile(&s, &config, &applied).await.unwrap().len(), 1);
+
+        // The other device's move arrives through sync.
+        s.retag_project_space("mynd", "work").await.unwrap();
+        assert!(reconcile(&s, &config, &applied).await.unwrap().is_empty());
+        let space = s.project_space("mynd", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("work"));
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert_eq!(text, "# mine\n[spaces]\nmynd = \"work\"\n");
+
+        // A line edited after that is newer again.
+        std::fs::write(&config, "[spaces]\nmynd = \"oxhive\"\n").unwrap();
+        assert_eq!(reconcile(&s, &config, &applied).await.unwrap().len(), 1);
+        let space = s.project_space("mynd", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("oxhive"));
+    }
+
+    #[tokio::test]
+    async fn a_locked_config_keeps_its_line_and_the_synced_move() {
+        let (s, dir) = make_store().await;
+        let (config, applied) = (dir.path().join("c.toml"), dir.path().join("a.json"));
+        put(&s, "mem_1", &["project:mynd"]).await;
+        let text = "[dashboard]\nallow_config_edit = false\n[spaces]\nmynd = \"oxhive\"\n";
+        std::fs::write(&config, text).unwrap();
+        reconcile(&s, &config, &applied).await.unwrap();
+        s.retag_project_space("mynd", "work").await.unwrap();
+        for _ in 0..2 {
+            assert!(reconcile(&s, &config, &applied).await.unwrap().is_empty());
+        }
+        let space = s.project_space("mynd", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("work"));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
     }
 
     #[cfg(unix)]

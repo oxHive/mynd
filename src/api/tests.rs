@@ -4240,6 +4240,8 @@ async fn tags_via_rest(app: &Router, id: &str) -> Value {
 fn config_in(dir: &TempDir, text: &str) -> (crate::test_env_lock::EnvGuard, std::path::PathBuf) {
     let mut env = crate::test_env_lock::lock_env();
     env.set("XDG_CONFIG_HOME", dir.path());
+    // `spaces-applied.json` goes next to it.
+    env.set("MYND_DB_PATH", dir.path().join("mynd.db"));
     let path = crate::config::global_config_path();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, text).unwrap();
@@ -4378,11 +4380,82 @@ async fn a_config_save_during_a_space_change_is_kept() {
         let uri = format!("/api/v1/spaces/{path}");
         let change = tokio::spawn(async move { req(app, "POST", &uri, Some(body)).await });
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        std::fs::write(&config, "[spaces]\nduring = \"a\"\nother = \"c\"\n").unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text + "other = \"c\"\n").unwrap();
         drop(writing);
         assert_eq!(change.await.unwrap().0, StatusCode::OK, "{path}");
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.contains("during = \"b\""), "{path}: {text}");
         assert!(text.contains("other = \"c\""), "{path}: {text}");
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_config_that_cannot_be_written_moves_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let (app, dir) = test_router().await;
+    let (_env, config) = config_in(&dir, "[spaces]\nstuck = \"old\"\n");
+    let id = create_in(&app, "stuck", None).await;
+    let folder = config.parent().unwrap();
+    let mode = |m| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
+    for (path, body) in [
+        ("move", json!({ "project": "stuck", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        mode(0o500);
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &uri, Some(body)).await;
+        mode(0o700);
+        assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        let tags = tags_via_rest(&app, &id).await;
+        assert_eq!(tags, json!(["project:stuck", "space:old"]), "{path}");
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_failed_space_change_puts_the_config_back() {
+    for (path, body) in [
+        ("move", json!({ "project": "broken", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let text = "[spaces]\nbroken = \"old\"\n";
+        let (_env, config) = config_in(&dir, text);
+        create_in(&app, "broken", None).await;
+        store
+            .conn
+            .execute("DROP TABLE sync_journal", ())
+            .await
+            .unwrap();
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app, "POST", &uri, Some(body)).await;
+        assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text, "{path}");
+    }
+}
+
+// Else the next start would take the dashboard's own line for a hand edit.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_dashboard_move_counts_as_applied() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "moved", None).await;
+    for (path, body) in [
+        ("move", json!({ "project": "moved", "space": "a" })),
+        ("rename", json!({ "from": "a", "to": "b" })),
+    ] {
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &uri, Some(body)).await;
+        assert_eq!(st, StatusCode::OK, "{path}");
+    }
+    store.retag_project_space("moved", "c").await.unwrap();
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("moved", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("c"));
 }

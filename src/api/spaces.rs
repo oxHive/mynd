@@ -74,13 +74,11 @@ pub(super) async fn move_project(
         return Err(unprocessable("project must not be empty"));
     }
     let path = global_config_path();
-    // Before the move, so that a locked config refuses all of it.
-    set_project_space(&read_global_config_text(&path)?, &project, &space).map_err(refused)?;
-    let moved = store.retag_project_space(&project, &space).await?;
-    // Read again: another save may have landed during the move.
     let text = read_global_config_text(&path)?;
     let config = set_project_space(&text, &project, &space).map_err(refused)?;
-    write_private_file(&path, &config)?;
+    let change = store.retag_project_space(&project, &space);
+    let moved = config_first(&path, &text, &config, change).await?;
+    mark_applied([(project, space)].into());
     announce(&events, &hive, &store, &moved);
     Ok(Json(json!({ "moved": moved.len() })))
 }
@@ -99,19 +97,48 @@ pub(super) async fn rename_space(
 ) -> Result<Json<Value>, ApiError> {
     let (from, to) = (space_name(&b.from)?, space_name(&b.to)?);
     let path = global_config_path();
-    rename_space_lines(&read_global_config_text(&path)?, &from, &to).map_err(refused)?;
-    if load_space_overrides(&path)?.values().any(|s| *s == to) {
-        return Err(refused(SpaceExists.into()));
-    }
-    let renamed = store.rename_space(&from, &to).await.map_err(refused)?;
-    // Read again: another save may have landed during the rename.
     let text = read_global_config_text(&path)?;
     let config = rename_space_lines(&text, &from, &to).map_err(refused)?;
-    if config != text {
-        write_private_file(&path, &config)?;
+    let mut lines = load_space_overrides(&path)?;
+    if lines.values().any(|s| *s == to) {
+        return Err(refused(SpaceExists.into()));
     }
+    let renamed = config_first(&path, &text, &config, store.rename_space(&from, &to)).await?;
+    lines.retain(|_, space| *space == from);
+    lines.values_mut().for_each(|space| space.clone_from(&to));
+    mark_applied(lines);
     announce(&events, &hive, &store, &renamed);
     Ok(Json(json!({ "renamed": renamed.len() })))
+}
+
+/// Writes the config, then runs `change` on the database, so that a config that
+/// can't be written changes nothing. Puts the config back when `change` fails.
+async fn config_first<T>(
+    path: &std::path::Path,
+    before: &str,
+    after: &str,
+    change: impl Future<Output = anyhow::Result<T>>,
+) -> Result<T, ApiError> {
+    if after != before {
+        write_private_file(path, after)?;
+    }
+    let out = change.await;
+    // Unless another save landed meanwhile, which must not be lost.
+    if out.is_err()
+        && after != before
+        && read_global_config_text(path).is_ok_and(|now| now == after)
+        && let Err(e) = write_private_file(path, before)
+    {
+        tracing::warn!("could not put config.toml back: {e:#}");
+    }
+    out.map_err(refused)
+}
+
+/// The change is made by now, so failing to note it is no error.
+fn mark_applied(lines: std::collections::BTreeMap<String, String>) {
+    if let Err(e) = crate::space::mark_applied(&crate::db::spaces_applied_path(), &lines) {
+        tracing::warn!("could not note the applied [spaces] lines: {e:#}");
+    }
 }
 
 fn announce(events: &Events, hive: &HivePushConfig, store: &Store, ids: &[String]) {
