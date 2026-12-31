@@ -51,7 +51,7 @@ function openMemory(id) {
     <div class="analytics-inner">
       <div class="statgrid span-all">
         <StatCard label="Total memories" :value="a.total"
-          :sub="[a.personal + ' personal', a.workspace + ' workspace', a.org > 0 ? a.org + ' org' : null].filter(Boolean).join(' · ')" />
+          :sub="[a.personal + ' personal', a.space + ' space', a.org > 0 ? a.org + ' org' : null].filter(Boolean).join(' · ')" />
         <StatCard label="Added last 90 days" :value="a.in90" :trend="a.in90 - a.prev90" :sub="`vs ${a.prev90} prior 90`" />
         <StatCard label="Connections" :value="a.accepted" :sub="`${a.pending} awaiting review`" />
         <StatCard label="Distinct tags" :value="a.distinctTags" :sub="`${a.tagsPerMemory} tags per memory`" />
@@ -87,7 +87,7 @@ function openMemory(id) {
           </div>
           <hr class="divider" />
           <div class="sbrlist">
-            <SplitBarRow v-for="t in a.types" :key="t.type" :label="t.type" :personal="t.personal" :workspace="t.workspace" :org="t.org" :max="a.maxType" />
+            <SplitBarRow v-for="t in a.types" :key="t.type" :label="t.type" :personal="t.personal" :space="t.space" :org="t.org" :max="a.maxType" />
           </div>
         </template>
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No memories yet" />
@@ -147,12 +147,12 @@ function openMemory(id) {
         <template #right>
           <div class="anlegend">
             <span class="anlegend__item"><span class="sw" style="background:var(--hm-personal)"></span>Personal</span>
-            <span class="anlegend__item"><span class="sw" style="background:var(--hm-workspace)"></span>Workspace</span>
+            <span class="anlegend__item"><span class="sw" style="background:var(--hm-workspace)"></span>Space</span>
             <span v-if="a.org > 0" class="anlegend__item"><span class="sw" style="background:var(--hm-org)"></span>Org</span>
           </div>
         </template>
         <div v-if="a.topTags.length" class="sbrlist">
-          <SplitBarRow v-for="t in a.topTags" :key="t.tag" :label="t.tag" :personal="t.personal" :workspace="t.workspace" :org="t.org" :max="a.maxTag" />
+          <SplitBarRow v-for="t in a.topTags" :key="t.tag" :label="t.tag" :personal="t.personal" :space="t.space" :org="t.org" :max="a.maxTag" />
         </div>
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No tags yet" />
       </AnalyticsPanel>

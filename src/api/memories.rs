@@ -338,7 +338,7 @@ pub(super) async fn project_tree(
     Path(name): Path<String>,
     Query(p): Query<TreeParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let layer = p.layer.as_deref().unwrap_or("workspace");
+    let layer = p.layer.as_deref().unwrap_or("space");
     let parsed = layer
         .parse::<crate::model::Layer>()
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
@@ -356,7 +356,7 @@ pub(super) async fn project_tree(
     let tree = target.memory_tree(&project).await?;
     Ok(Json(json!({
         "project": project,
-        "layer": layer,
+        "layer": crate::model::public_layer(layer),
         "root_id": tree.root_id,
         "nodes": tree.nodes,
     })))

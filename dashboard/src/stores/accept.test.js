@@ -15,7 +15,7 @@ import { useUiStore } from './ui.js'
 
 let server, memories, graph
 
-const memory = (id, content) => ({ id, title: id, content, tags: [], layer: 'workspace' })
+const memory = (id, content) => ({ id, title: id, content, tags: [], layer: 'space' })
 const edge = (id, target) => ({
   id, source_id: 'm1', target_id: target, relationship: 'sibling', link_text: target, status: 'pending',
 })
@@ -499,7 +499,7 @@ it('a create whose follow-up read fails cannot be saved twice', async () => {
   expect(Object.keys(server)).toEqual(['m1', 'm2', 'm3', 'm4'])
   expect(memories.hasNewDraft).toBe(false)
   expect(memories.selected).toMatchObject({
-    id: 'm4', title: 'new', content: 'first', tags: ['topic:a', 'topic:b'], layer: 'workspace',
+    id: 'm4', title: 'new', content: 'first', tags: ['topic:a', 'topic:b'], layer: 'space',
   })
   expect(memories.dirty).toBe(false)
 })

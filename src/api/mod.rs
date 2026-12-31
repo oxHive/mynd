@@ -453,7 +453,7 @@ fn entry_json(e: &crate::store::MemoryEntry) -> Value {
         "created_at": e.created_at,
         "updated_at": e.updated_at,
         "token_count": e.token_count,
-        "layer": e.layer,
+        "layer": crate::model::public_layer(&e.layer),
         "memory_type": e.memory_type,
     })
 }

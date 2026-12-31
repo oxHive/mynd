@@ -33,7 +33,7 @@ describe('sample answers', () => {
     createFeedback: [{ memory_id: id, signal: 'outdated' }],
     getHiveStatus: [], setHiveEnabled: [true], issuePairingCode: [], revokeDevice: ['d'],
     getTrustedNetworks: [], addTrustedNetwork: ['ssid:x', 'x'], removeTrustedNetwork: ['ssid:x'],
-    listMemories: [1000], getMemory: [id], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'workspace' }],
+    listMemories: [1000], getMemory: [id], createMemory: [{ title: 'a', content: 'b', tags: [], layer: 'space' }],
     patchMemory: [id, { title: 'a' }], addMemoryTags: [id, ['topic:a']], removeMemoryTags: [id, ['topic:a']],
     deleteMemory: [id], deleteAllMemories: [], exportMemories: [],
     importMemories: [{}], getStatus: [], countTokens: [{ title: 'a', content: 'b' }], getProjectTree: ['teapot'],
@@ -117,7 +117,7 @@ describe('edits', () => {
 
   it('last until the demo is reset', async () => {
     const before = await count()
-    const { id } = await memories.createMemory({ title: 'Mine', content: 'x', tags: ['Project:teapot'], layer: 'workspace' })
+    const { id } = await memories.createMemory({ title: 'Mine', content: 'x', tags: ['Project:teapot'], layer: 'space' })
     expect(await count()).toBe(before + 1)
     expect(await treeTitles()).toContain('Mine')
     const patched = await memories.patchMemory(id, { title: 'Mine 2' })
@@ -148,7 +148,7 @@ describe('edits', () => {
 
   it('make and remove connections from links in the text', async () => {
     const target = (await memories.listMemories()).memories[0].id
-    const { id } = await memories.createMemory({ title: 'Mine', content: `[why](child:${target})`, tags: [], layer: 'workspace' })
+    const { id } = await memories.createMemory({ title: 'Mine', content: `[why](child:${target})`, tags: [], layer: 'space' })
     const mine = async () => (await edges.listEdges()).edges.filter(e => e.source_id === id)
     expect(await mine()).toMatchObject([{ target_id: target, relationship: 'child', status: 'active', link_text: 'why' }])
     await edges.patchEdge((await mine())[0].id, { status: 'rejected' })
@@ -174,9 +174,9 @@ describe('edits', () => {
   })
 
   it('refuse a second root and oversized content, as Mynd does', async () => {
-    const root = { title: 'Second', content: 'x', tags: ['project:teapot', 'role:root'], layer: 'workspace' }
+    const root = { title: 'Second', content: 'x', tags: ['project:teapot', 'role:root'], layer: 'space' }
     await expect(memories.createMemory(root)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('already has a root') })
-    const big = { title: 'Big', content: 'word '.repeat(5000), tags: [], layer: 'workspace' }
+    const big = { title: 'Big', content: 'word '.repeat(5000), tags: [], layer: 'space' }
     await expect(memories.createMemory(big)).rejects.toMatchObject({ status: 422, detail: expect.stringContaining('max_content_tokens') })
   })
 
@@ -185,14 +185,14 @@ describe('edits', () => {
     expect(await count()).toBe(0)
     expect((await edges.listEdges()).edges).toEqual([])
     expect((await listFeedback()).items).toEqual([])
-    await memories.createMemory({ title: 'First', content: 'x', tags: [], layer: 'workspace' })
+    await memories.createMemory({ title: 'First', content: 'x', tags: [], layer: 'space' })
     expect(await count()).toBe(1)
   })
 
   it('connect a plain mention as a sibling, once per target', async () => {
     const target = (await memories.listMemories()).memories[0].id
     const content = `[first](${target}) and [again](sibling:${target})`
-    const { id } = await memories.createMemory({ title: 'Mine', content, tags: ['project:teapot'], layer: 'workspace' })
+    const { id } = await memories.createMemory({ title: 'Mine', content, tags: ['project:teapot'], layer: 'space' })
     expect((await edges.listEdges()).edges.filter(e => e.source_id === id))
       .toMatchObject([{ target_id: target, relationship: 'sibling', status: 'active', link_text: 'first' }])
     expect((await memories.getProjectTree('teapot')).nodes.find(n => n.id === id).cross_refs).toEqual([{ target_id: target, text: 'first' }])
@@ -252,7 +252,7 @@ describe('edits', () => {
 })
 
 it('files a memory with a spaced project tag in that project', async () => {
-  const { id } = await memories.createMemory({ title: 'a', content: 'b', tags: ['project: demo'], layer: 'workspace' })
+  const { id } = await memories.createMemory({ title: 'a', content: 'b', tags: ['project: demo'], layer: 'space' })
   const { nodes } = await memories.getProjectTree('demo')
   expect(nodes.map(n => n.id)).toEqual([id])
 })

@@ -17,9 +17,9 @@ beforeEach(() => {
   memories = useMemoriesStore()
   ui = useUiStore()
   memories.all = [
-    { id: 'm1', title: 'One', content: 'mentions rust', tags: ['project:a'], layer: 'workspace' },
+    { id: 'm1', title: 'One', content: 'mentions rust', tags: ['project:a'], layer: 'space' },
     { id: 'm2', title: 'Rust notes', content: '', tags: ['project:a', 'x'], layer: 'personal' },
-    { id: 'm3', title: 'Three', content: 'rust again', tags: ['project:b', 'x'], layer: 'workspace' },
+    { id: 'm3', title: 'Three', content: 'rust again', tags: ['project:b', 'x'], layer: 'space' },
   ]
   w = mount(MemoriesToolbar, { attachTo: document.body, global: { stubs: { FilterMenu: true } } })
 })
@@ -77,7 +77,7 @@ it('Enter opens nothing while composing, or while held down since an earlier pre
 })
 
 it('Enter skips matches the layer or tag filter hides', async () => {
-  memories.layerFilter = 'workspace'
+  memories.layerFilter = 'space'
   await search().setValue('rust')
   await search().trigger('keydown', { key: 'Enter' })
   expect(memories.selected.id).toBe('m1')
@@ -125,7 +125,7 @@ it.each([
   ['two stores below the limit', 600, 600, false],
 ])('says that older memories are not searched, only while filtering: %s', async (_, local, org, cut) => {
   const some = (n, layer) => Array.from({ length: n }, (_, i) => ({ id: `${layer}${i}`, title: 'T', content: '', tags: [], layer }))
-  memories.all = [...some(local - 1, 'workspace'), ...some(1, 'personal'), ...some(org, 'org')]
+  memories.all = [...some(local - 1, 'space'), ...some(1, 'personal'), ...some(org, 'org')]
   await w.vm.$nextTick()
   expect(status()).not.toContain('newest')
   await search().setValue('tag:topic:backup')

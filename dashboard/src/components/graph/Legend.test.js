@@ -7,10 +7,10 @@ import { useUiStore } from '../../stores/ui.js'
 describe('Legend', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('lists org after workspace when the org layer is configured (MYND-014)', () => {
+  it('lists org after space when the org layer is configured (MYND-014)', () => {
     useUiStore().orgInfo = { configured: true }
     const items = mount(Legend).findAll('span.flex').map(s => s.text())
-    expect(items.indexOf('org')).toBe(items.indexOf('workspace') + 1)
+    expect(items.indexOf('org')).toBe(items.indexOf('space') + 1)
   })
 
   it('leaves org out otherwise', () => {

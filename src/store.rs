@@ -456,6 +456,11 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
     out
 }
 
+/// The value the database keeps for a layer name: "space" is stored as "workspace".
+fn stored_layer(layer: &str) -> Result<String> {
+    Ok(layer.parse::<crate::model::Layer>()?.to_string())
+}
+
 /// Rejects tags that are empty/whitespace-only or unreasonably long.
 const MAX_TAG_LEN: usize = 128;
 
@@ -792,6 +797,8 @@ impl SqliteStore {
     }
 
     async fn store_at(&self, m: &NewMemoryRow<'_>, created_at: i64, updated_at: i64) -> Result<()> {
+        let layer = &stored_layer(m.layer)?;
+        let m = &NewMemoryRow { layer, ..*m };
         let (token_count, hive_hash) = self.prepare_row(m).await?;
         let _w = self.write().await;
         let tx = self.begin().await?;
@@ -832,7 +839,8 @@ impl SqliteStore {
         pointer: &str,
     ) -> Result<ParentAppend> {
         let tags = &normalize_tags(m.tags);
-        let m = &NewMemoryRow { tags, ..*m };
+        let layer = &stored_layer(m.layer)?;
+        let m = &NewMemoryRow { tags, layer, ..*m };
         let pointer = validate_pointer(pointer)?;
         if parent_id == m.id {
             return Err(anyhow!("a memory cannot be its own parent"));

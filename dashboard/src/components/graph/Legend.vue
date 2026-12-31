@@ -11,7 +11,7 @@ const ui = useUiStore()
       <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-personal)"></span>personal
     </span>
     <span class="flex items-center gap-1.5">
-      <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-workspace)"></span>workspace
+      <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-workspace)"></span>space
     </span>
     <span v-if="ui.orgInfo?.configured" class="flex items-center gap-1.5">
       <span class="hm-hex" style="width:10px; height:11px; background:var(--hm-org)"></span>org

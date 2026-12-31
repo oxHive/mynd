@@ -57,7 +57,7 @@ const closeBtn = ref(null)
 
 // Where the memory is filed: its project, then the indexes down to it once the tree is there.
 const project = computed(() => projectOf(memories.selected?.tags))
-const treeLayer = computed(() => (memories.selected?.layer === 'org' ? 'org' : 'workspace'))
+const treeLayer = computed(() => (memories.selected?.layer === 'org' ? 'org' : 'space'))
 watch([project, treeLayer, () => memories.all, () => ui.activeView], () => {
   if (project.value && ui.activeView === 'memories') trees.load(project.value, treeLayer.value)
 }, { immediate: true })
@@ -461,8 +461,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
           <label class="hm-label">LAYER</label>
           <div class="flex gap-1.5 mb-6">
             <button class="hm-btn hm-btn-sm"
-              :style="memories.draft.layer==='workspace' ? 'background:var(--hm-workspace-bg); border-color:var(--hm-workspace); color:var(--hm-workspace)' : 'border-color:var(--hm-border-subtle); color:var(--hm-text-secondary)'"
-              @click="memories.draft.layer='workspace'">workspace</button>
+              :style="memories.draft.layer==='space' ? 'background:var(--hm-workspace-bg); border-color:var(--hm-workspace); color:var(--hm-workspace)' : 'border-color:var(--hm-border-subtle); color:var(--hm-text-secondary)'"
+              @click="memories.draft.layer='space'">space</button>
             <button class="hm-btn hm-btn-sm"
               :style="memories.draft.layer==='personal' ? 'background:var(--hm-personal-bg); border-color:var(--hm-personal); color:var(--hm-personal)' : 'border-color:var(--hm-border-subtle); color:var(--hm-text-secondary)'"
               @click="memories.draft.layer='personal'">personal</button>

@@ -114,7 +114,7 @@ function tree(project, layer) {
 const ROUTES = [
   ['GET', /^memories$/, () => ({ count: db.memories.length, memories: newestFirst(db.memories, 'updated_at') })],
   ['POST', /^memories$/, ({ body }) => {
-    const m = { id: newId('mem_'), created_at: now(), layer: body.layer ?? 'workspace', memory_type: body.memory_type ?? 'project', tags: [] }
+    const m = { id: newId('mem_'), created_at: now(), layer: body.layer ?? 'space', memory_type: body.memory_type ?? 'project', tags: [] }
     return { id: write(m, { title: body.title, content: body.content, tags: body.tags ?? [] }).id }
   }],
   ['POST', /^memories\/count-tokens$/, ({ body }) => ({ tokens: tokensOf(body.title ?? '', body.content ?? ''), max_content_tokens: db.maxContentTokens })],
@@ -130,7 +130,7 @@ const ROUTES = [
   ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
   ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],
   ['POST', /^memories\/([^/]+)\/tags\/remove$/, ({ id, body }) => write(memory(id), { tags: memory(id).tags.filter(t => !cleanTags(body.tags).includes(t)) })],
-  ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'workspace')],
+  ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'space')],
 
   ['GET', /^edges$/, () => ({ count: db.edges.length, edges: newestFirst(db.edges, 'created_at') })],
   ['PATCH', /^edges\/([^/]+)$/, ({ id, body }) => { find(db.edges, id, 'edge').status = body.status; changed(); return { id, status: body.status } }],
@@ -166,7 +166,7 @@ const ROUTES = [
     return { applied: true, id, touched: p.ops.map(o => o.id) }
   }],
   ['POST', /^audit-proposals\/([^/]+)\/reject$/, ({ id }) => { find(db.proposals, id, 'proposal').status = 'rejected'; changed('audit_proposals'); return { rejected: true, id } }],
-  ['GET', /^audit-sessions\/current$/, () => ({ active: false, phase: 'idle', project: null, layer: 'workspace', queued_proposal_ids: [], revising_proposal_id: null })],
+  ['GET', /^audit-sessions\/current$/, () => ({ active: false, phase: 'idle', project: null, layer: 'space', queued_proposal_ids: [], revising_proposal_id: null })],
   ['DELETE', /^audit-sessions\/current$/, () => ({ ended: true })],
 
   ['GET', /^session-logs$/, ({ query }) => { const logs = db.sessionLogs.slice(0, +(query.get('limit') ?? 50)); return { count: logs.length, logs } }],

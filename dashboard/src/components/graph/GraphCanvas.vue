@@ -174,7 +174,7 @@ function getThemeColors() {
       draft: cs.getPropertyValue('--hm-warning').trim(),
       halo: cs.getPropertyValue('--hm-bg-base').trim(),
       personal: cs.getPropertyValue('--personal').trim(),
-      workspace: cs.getPropertyValue('--workspace').trim(),
+      space: cs.getPropertyValue('--workspace').trim(),
       org: cs.getPropertyValue('--org').trim(),
       pending: cs.getPropertyValue('--gold').trim(),
       accent: cs.getPropertyValue('--accent').trim(),

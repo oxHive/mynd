@@ -4,12 +4,12 @@ const props = defineProps({ layer: String })
 const resolved = computed(() => {
   if (props.layer === 'personal') return 'personal'
   if (props.layer === 'org') return 'org'
-  return 'workspace'
+  return 'space'
 })
 const styleFor = {
   personal: 'background:var(--hm-personal-bg); color:var(--hm-personal)',
   org: 'background:var(--hm-org-bg); color:var(--hm-org)',
-  workspace: 'background:var(--hm-workspace-bg); color:var(--hm-workspace)',
+  space: 'background:var(--hm-workspace-bg); color:var(--hm-workspace)',
 }
 </script>
 

@@ -68,10 +68,15 @@ pub struct NewProposal<'a> {
     pub ops: &'a [ProposalOp],
 }
 
+fn serialize_layer<S: serde::Serializer>(layer: &str, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(crate::model::public_layer(layer))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProposalEntry {
     pub id: String,
     pub project: String,
+    #[serde(serialize_with = "serialize_layer")]
     pub layer: String,
     pub kind: String,
     pub summary: String,

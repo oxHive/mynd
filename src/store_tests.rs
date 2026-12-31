@@ -3555,3 +3555,28 @@ async fn trim_stored_tags_ignores_a_rule_that_was_broken_before() {
     s.trim_stored_tags().await.unwrap();
     assert_eq!(tags_of(&s, "mem_1").await, ["kind:foo", "project:demo"]);
 }
+
+#[tokio::test]
+async fn every_row_write_stores_workspace_for_space() {
+    let (s, _dir) = make_store().await;
+    let row = |id: &'static str| NewMemoryRow {
+        layer: "space",
+        ..test_row(id, id, "c", &[])
+    };
+    s.store(&row("mem_00000000000000000000000000000001"))
+        .await
+        .unwrap();
+    s.store_with_parent(
+        &row("mem_00000000000000000000000000000002"),
+        "mem_00000000000000000000000000000001",
+        "the second",
+    )
+    .await
+    .unwrap();
+    s.restore(&row("mem_00000000000000000000000000000003"), None)
+        .await
+        .unwrap();
+    for m in s.list_memories(10, 0).await.unwrap() {
+        assert_eq!(m.layer, "workspace", "{}", m.id);
+    }
+}

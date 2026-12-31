@@ -2532,7 +2532,7 @@ async fn memory_store_rejects_a_parent_in_the_other_store() {
         .await
         .unwrap_err();
     assert!(
-        err.to_string().contains("not found in the workspace store"),
+        err.to_string().contains("not found in the space store"),
         "{err}"
     );
     assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
@@ -2720,4 +2720,39 @@ fn session_start_tool_description_follows_the_trigger_rule() {
     let text = tool.description.unwrap();
     assert!(text.contains("CLAUDE.md or AGENTS.md"), "{text}");
     assert!(!text.contains("every session"), "{text}");
+}
+
+#[tokio::test]
+async fn memory_store_accepts_space_and_reports_space() {
+    let (hm, _dir) = test_mynd().await;
+    for layer in ["space", "workspace"] {
+        let stored = hm
+            .do_memory_store(MemoryStoreInput {
+                title: format!("in {layer}"),
+                content: "c".into(),
+                tags: vec![],
+                token_count: None,
+                layer: Some(layer.into()),
+                memory_type: None,
+                parent_id: None,
+                pointer: None,
+            })
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let id = stored["id"].as_str().unwrap().to_string();
+        let row = hm.store.recall_by_id(&id).await.unwrap().unwrap();
+        assert_eq!(row.layer, "workspace", "the stored value stays");
+        let recalled = hm
+            .do_memory_recall(MemoryRecallInput {
+                id: Some(id),
+                title: None,
+            })
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(recalled["layer"], "space");
+    }
 }

@@ -5,8 +5,9 @@ import FilterChip from './FilterChip.vue'
 describe('FilterChip', () => {
   const classes = props => mount(FilterChip, { props: { label: 'x', ...props } }).classes()
 
-  it.each(['personal', 'workspace', 'org'])('an active %s chip is a solid layer fill with --on-fill text', layer => {
-    expect(classes({ active: true, layer })).toEqual(expect.arrayContaining([`bg-${layer}`, `border-${layer}`, 'text-on-fill']))
+  // The space layer keeps the design system's token name, --workspace.
+  it.each([['personal', 'personal'], ['space', 'workspace'], ['org', 'org']])('an active %s chip is a solid layer fill with --on-fill text', (layer, token) => {
+    expect(classes({ active: true, layer })).toEqual(expect.arrayContaining([`bg-${token}`, `border-${token}`, 'text-on-fill']))
   })
 
   it('an active chip without a layer is --fg-strong with white text, and --accent with --accent-fg in dark', () => {

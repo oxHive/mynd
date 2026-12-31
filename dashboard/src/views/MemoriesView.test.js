@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
   countTokens: vi.fn(async () => ({ tokens: 1, max_content_tokens: 100 })),
   patchMemory: vi.fn(),
   deleteMemory: vi.fn(async () => null),
-  getProjectTree: vi.fn(async () => ({ project: 'a', layer: 'workspace', root_id: null, nodes: [] })),
+  getProjectTree: vi.fn(async () => ({ project: 'a', layer: 'space', root_id: null, nodes: [] })),
 }))
 vi.mock('../api/memories.js', () => api)
 
@@ -30,7 +30,7 @@ function start({ keepStores = false } = {}) {
   ui = useUiStore()
   memories.all = [
     { id: 'm2', title: 'Two', content: 'c', tags: ['project:z'], layer: 'personal', updated_at: 1 },
-    { id: 'm1', title: 'One', content: 'c', tags: ['project:a'], layer: 'workspace', updated_at: 1 },
+    { id: 'm1', title: 'One', content: 'c', tags: ['project:a'], layer: 'space', updated_at: 1 },
   ]
   w = mount(MemoriesView, { attachTo: document.body, global: { stubs: { GraphCanvas, PendingBar: true } } })
 }
@@ -145,7 +145,7 @@ it('closing hands focus to the memory, or to the view button when it is not show
 
 it('closing in Tree hands focus to the row, also under a folded index', async () => {
   const node = (id, points = []) => ({ id, title: id, homes: [], reachable: true, pointers: points.map(target_id => ({ target_id, text: '' })) })
-  memories.all.push(...['r', 'i'].map(id => ({ id, title: id, content: 'c', tags: ['project:a'], layer: 'workspace', updated_at: 1 })))
+  memories.all.push(...['r', 'i'].map(id => ({ id, title: id, content: 'c', tags: ['project:a'], layer: 'space', updated_at: 1 })))
   api.getProjectTree.mockImplementation(async project => (project === 'a'
     ? { root_id: 'r', nodes: [node('r', ['i']), node('i', ['m1']), node('m1')] }
     : { root_id: null, nodes: [] }))

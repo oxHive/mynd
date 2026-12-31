@@ -31,7 +31,8 @@ function differs(a, b) {
 function loadStashedDrafts() {
   try {
     const raw = readStored(DRAFTS_KEY)
-    return raw ? JSON.parse(raw) : {}
+    // Drafts from before spaces name the layer "workspace".
+    return raw ? JSON.parse(raw, (key, value) => (key === 'layer' && value === 'workspace' ? 'space' : value)) : {}
   } catch {
     return {}
   }
@@ -195,7 +196,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     const found = await Promise.all(ids.map(id => api.getMemory(id).catch(e => {
       const edit = stashedDrafts.value[id]
       if (e.status !== 404 || !edit) return all.value.find(m => m.id === id) // can't tell: as it was
-      return { layer: 'workspace', ...(edit.base ?? { title: edit.title, content: '', tags: edit.tags }), id, deleted: true }
+      return { layer: 'space', ...(edit.base ?? { title: edit.title, content: '', tags: edit.tags }), id, deleted: true }
     })))
     return found.filter(Boolean)
   }
@@ -361,7 +362,7 @@ export const useMemoriesStore = defineStore('memories', () => {
     creatingNew.value = true
     const prefilledTags = projectFilter.value ? [`project:${projectFilter.value}`] : []
     draft.value = stashedDrafts.value[NEW_DRAFT_KEY]
-      ?? { title: '', content: '', tags: [...prefilledTags], prefilledTags, layer: 'workspace' }
+      ?? { title: '', content: '', tags: [...prefilledTags], prefilledTags, layer: 'space' }
   }
 
   function cancelNew() {

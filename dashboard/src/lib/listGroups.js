@@ -1,13 +1,13 @@
 import { projectOf } from './filter.js'
 
 const DAY = 86_400
-const LAYERS = ['personal', 'workspace', 'org']
+const LAYERS = ['personal', 'space', 'org']
 const AGES = ['Last 7 days', 'Last 30 days', 'Older']
 
 function placeOf(m, by, now) {
   if (by === 'project') return projectOf(m.tags) ?? ''
-  // As on the cards: anything else is workspace.
-  if (by === 'layer') return LAYERS.includes(m.layer) ? m.layer : 'workspace'
+  // As on the cards: anything else is space.
+  if (by === 'layer') return LAYERS.includes(m.layer) ? m.layer : 'space'
   if (by === 'updated') {
     const age = now - (m.updated_at || m.created_at)
     return AGES[age <= 7 * DAY ? 0 : age <= 30 * DAY ? 1 : 2]

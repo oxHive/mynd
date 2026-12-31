@@ -61,7 +61,7 @@ test('an edit of a memory deleted elsewhere can be saved as a new one', async ({
   await page.reload() // and it is still there
   const nav = name => page.locator('aside > nav button', { hasText: name })
   await nav('Analytics').click()
-  await expect(page.locator('.statgrid')).toContainText('0 personal · 1 workspace')
+  await expect(page.locator('.statgrid')).toContainText('0 personal · 1 space')
   await nav('Memories').click()
   await showAs(page, 'List')
   await expect(card(page, m)).toContainText('deleted')

@@ -52,8 +52,8 @@ pub enum MemoryAction {
         /// Tag, repeatable: --tag topic:sync --tag status:done
         #[arg(long = "tag")]
         tags: Vec<String>,
-        /// Which layer to store it in: personal|workspace|org
-        #[arg(long, default_value = "workspace")]
+        /// Which layer to store it in: personal|space|org
+        #[arg(long, default_value = "space")]
         layer: String,
         /// The memory's type: preference|project|history
         #[arg(long = "type", default_value = "project")]
@@ -106,7 +106,7 @@ fn entry_json(e: &MemoryEntry) -> Value {
         "created_at": e.created_at,
         "updated_at": e.updated_at,
         "token_count": e.token_count,
-        "layer": e.layer,
+        "layer": crate::model::public_layer(&e.layer),
         "memory_type": e.memory_type,
     })
 }
@@ -115,7 +115,7 @@ fn print_entry_line(e: &MemoryEntry) {
     println!(
         "{}  [{}/{}]  {}{}",
         e.id,
-        e.layer,
+        crate::model::public_layer(&e.layer),
         e.memory_type,
         e.title,
         if e.tags.is_empty() {
@@ -129,7 +129,11 @@ fn print_entry_line(e: &MemoryEntry) {
 fn print_entry_detail(e: &MemoryEntry) {
     println!("{}", e.id);
     println!("title:   {}", e.title);
-    println!("layer:   {}/{}", e.layer, e.memory_type);
+    println!(
+        "layer:   {}/{}",
+        crate::model::public_layer(&e.layer),
+        e.memory_type
+    );
     println!(
         "tags:    {}",
         if e.tags.is_empty() {

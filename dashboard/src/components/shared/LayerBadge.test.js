@@ -13,8 +13,8 @@ describe('LayerBadge', () => {
     expect(wrapper.text()).toBe('personal')
   })
 
-  it('still defaults to workspace for any other value', () => {
-    const wrapper = mount(LayerBadge, { props: { layer: 'workspace' } })
-    expect(wrapper.text()).toBe('workspace')
+  it('still defaults to space for any other value', () => {
+    const wrapper = mount(LayerBadge, { props: { layer: 'space' } })
+    expect(wrapper.text()).toBe('space')
   })
 })

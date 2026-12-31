@@ -35,7 +35,7 @@ function open() {
   trees.openedIn = { id: props.node.id, tree: treeKey(props.project, props.layer) }
   memories.select(memory.value)
 }
-// As on the cards: anything else is workspace.
+// As on the cards: anything else is space, whose token is still --workspace.
 const color = computed(() => `var(--${['personal', 'org'].includes(memory.value?.layer) ? memory.value.layer : 'workspace'})`)
 </script>
 

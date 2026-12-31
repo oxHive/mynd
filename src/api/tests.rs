@@ -1769,7 +1769,7 @@ async fn import_applies_defaults_for_omitted_layer_type_and_edge_status() {
     assert_eq!(res["imported_edges"], 1);
 
     let (_, mem) = req(app.clone(), "GET", "/api/v1/memories/mem_a", None).await;
-    assert_eq!(mem["layer"], "workspace");
+    assert_eq!(mem["layer"], "space");
     assert_eq!(mem["memory_type"], "project");
 
     let (_, edges) = req(app, "GET", "/api/v1/edges", None).await;
@@ -4120,4 +4120,101 @@ async fn removing_a_spaced_tag_checks_the_root_first() {
     let body = json!({ "tags": ["project: demo"] });
     let (status, _) = req(app, "POST", &uri, Some(body)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn rest_create_accepts_both_layer_names_and_returns_space() {
+    let (app, _d) = test_router().await;
+    for layer in ["space", "workspace"] {
+        let body = json!({ "title": layer, "content": "c", "layer": layer });
+        let (st, b) = req(app.clone(), "POST", "/api/v1/memories", Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED);
+        let path = format!("/api/v1/memories/{}", b["id"].as_str().unwrap());
+        let (_, got) = req(app.clone(), "GET", &path, None).await;
+        assert_eq!(got["layer"], "space");
+    }
+}
+
+#[tokio::test]
+async fn import_accepts_workspace_layer() {
+    let (app, _d) = test_router().await;
+    let body = json!({ "memories": [
+        { "id": "mem_a", "title": "a", "content": "c", "layer": "workspace" },
+        { "id": "mem_b", "title": "b", "content": "c" },
+        { "id": "mem_c", "title": "c", "content": "c", "layer": "space" },
+    ] });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/import", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    for id in ["mem_a", "mem_b", "mem_c"] {
+        let (_, got) = req(app.clone(), "GET", &format!("/api/v1/memories/{id}"), None).await;
+        assert_eq!(got["layer"], "space");
+        assert_eq!(got["tags"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn an_audit_started_with_space_sees_workspace_proposals() {
+    let (store, dir) = test_store().await;
+    let entry = crate::proposals::NewProposal {
+        project: "mynd",
+        layer: "workspace",
+        kind: "duplicate",
+        summary: "a and b say the same",
+        reason: "same facts",
+        ops: &[],
+    };
+    store
+        .create_proposal(&entry, &Default::default())
+        .await
+        .unwrap();
+    // Keeps the prompt it was given.
+    let log = dir.path().join("args.log");
+    std::fs::write(dir.path().join("args.log"), "").unwrap();
+    let (events, _) = broadcast::channel(16);
+    let mgr = test_audit_manager(Arc::clone(&store), dir.path(), events.clone());
+    std::fs::write(
+        dir.path().join("stub-agent.sh"),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\necho '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"done\",\"is_error\":false}}'\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    let app = router(
+        store,
+        None,
+        SyncSettings::default(),
+        None,
+        "http://127.0.0.1:3457",
+        events,
+        mgr,
+        test_update_state(),
+        test_agent_settings(),
+        true,
+        false,
+        None,
+        Arc::new(crate::hive::pairing::PairingCodeStore::new()),
+        None,
+        crate::api::HiveSyncPort(0),
+    );
+    let body = json!({ "project": "mynd", "layer": "galactic" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/audit-sessions", Some(body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let body = json!({ "project": "mynd", "layer": "space" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/audit-sessions", Some(body)).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let mut prompt = String::new();
+    for _ in 0..100 {
+        prompt = std::fs::read_to_string(&log).unwrap();
+        if !prompt.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(prompt.contains("a and b say the same"), "{prompt}");
+    let (_, status) = req(app.clone(), "GET", "/api/v1/audit-sessions/current", None).await;
+    assert_eq!(status["layer"], "space");
+    let (_, list) = req(app, "GET", "/api/v1/audit-proposals", None).await;
+    assert_eq!(list["proposals"][0]["layer"], "space");
 }

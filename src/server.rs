@@ -23,7 +23,7 @@ pub struct MemoryStoreInput {
     /// Optional token count hint
     #[serde(default)]
     pub token_count: Option<i64>,
-    /// Memory layer: "personal" (follows the user) or "workspace" (project-scoped). Default: workspace.
+    /// Memory layer: "personal" (follows the user) or "space" (project-scoped; "workspace" is still accepted). Default: space.
     #[serde(default)]
     pub layer: Option<String>,
     /// Memory type: "preference" | "project" | "history". Default: project.
@@ -175,7 +175,7 @@ pub struct MemoryGetEdgesInput {
 pub struct MemoryTreeInput {
     /// Project name, i.e. the value of its project:* tag (e.g. "mynd")
     pub project: String,
-    /// Which store to walk: "workspace" (default; also holds personal
+    /// Which store to walk: "space" (default, "workspace" is still accepted; also holds personal
     /// memories) or "org"
     #[serde(default)]
     pub layer: Option<String>,
@@ -185,7 +185,7 @@ pub struct MemoryTreeInput {
 pub struct MemoryProposeInput {
     /// Project the fix belongs to (its project:* value)
     pub project: String,
-    /// "workspace" (default) or "org": the store the ops apply to
+    /// "space" (default, "workspace" is still accepted) or "org": the store the ops apply to
     #[serde(default)]
     pub layer: Option<String>,
     /// The audit check that found this: no-root, orphan, several-homes,
@@ -379,7 +379,7 @@ impl Mynd {
         let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
         let title = p.title.clone();
 
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed_layer = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
@@ -513,7 +513,7 @@ impl Mynd {
                 "tags": e.tags,
                 "created_at": e.created_at,
                 "updated_at": e.updated_at,
-                "layer": e.layer,
+                "layer": crate::model::public_layer(&e.layer),
                 "memory_type": e.memory_type,
             }))),
         }
@@ -608,7 +608,7 @@ impl Mynd {
                     "title": h.title,
                     "snippet": snippet,
                     "tags": h.tags,
-                    "layer": h.layer,
+                    "layer": crate::model::public_layer(&h.layer),
                 })
             })
             .collect();
@@ -972,7 +972,7 @@ impl Mynd {
                 "ops must be empty for kind duplicate and non-empty for every other kind".into(),
             ));
         }
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| invalid(e.to_string()))?;
@@ -990,7 +990,7 @@ impl Mynd {
         let project = p.project.trim().to_lowercase();
         let entry = crate::proposals::NewProposal {
             project: &project,
-            layer,
+            layer: &parsed.to_string(),
             kind: &p.kind,
             summary: &p.summary,
             reason: &p.reason,
@@ -1039,10 +1039,9 @@ impl Mynd {
         &self,
         p: MemoryAuditPromptInput,
     ) -> Result<Vec<PromptMessage>, ErrorData> {
-        let body =
-            crate::audit_prompt::build_audit_prompt(&self.store, p.project.trim(), "workspace")
-                .await
-                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let body = crate::audit_prompt::build_audit_prompt(&self.store, p.project.trim(), "space")
+            .await
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(vec![PromptMessage::new_text(Role::User, body)])
     }
 
@@ -1136,7 +1135,7 @@ impl Mynd {
         if project.is_empty() {
             return Err(ErrorData::invalid_params("project must not be empty", None));
         }
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
@@ -1147,7 +1146,7 @@ impl Mynd {
             .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(CallToolResult::structured(json!({
             "project": project.to_lowercase(),
-            "layer": layer,
+            "layer": crate::model::public_layer(layer),
             "root_id": tree.root_id,
             "nodes": tree.nodes,
         })))

@@ -137,7 +137,7 @@ export function sampleData(now) {
       created_at: ago(created + offset), updated_at: ago(updated + offset), token_count: tokensOf(title, text),
     }
   }
-  const memories = [...WORKSPACE.map(memory('workspace')), ...PERSONAL.map(memory('personal'))]
+  const memories = [...WORKSPACE.map(memory('space')), ...PERSONAL.map(memory('personal'))]
   const byKey = key => memories.find(m => m.id === idFor(key))
 
   // Connections written as links in the text are added by demoApi.js, as Mynd does. These are the others.
@@ -168,7 +168,7 @@ export function sampleData(now) {
 
   const ops = byKey('tea-ops')
   const proposals = [{
-    id: 'prop_sample_1', project: 'teapot', layer: 'workspace', kind: 'stale-pointer', status: 'pending', base: { [ops.id]: ops.content },
+    id: 'prop_sample_1', project: 'teapot', layer: 'space', kind: 'stale-pointer', status: 'pending', base: { [ops.id]: ops.content },
     summary: 'Say how long backups are kept in the pointer', created_at: ago(0.6),
     reason: 'The backups memory now says how long copies are kept, and the pointer to it does not.',
     ops: [{

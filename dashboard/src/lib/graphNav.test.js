@@ -45,7 +45,7 @@ describe('announceNode', () => {
       .toBe('Kafka consumer setup. personal memory, 3 connections, cluster kafka.')
   })
   it('uses the singular and drops a missing cluster', () => {
-    expect(announceNode({ title: 'Solo', layer: 'workspace', connections: 1, cluster: null }))
-      .toBe('Solo. workspace memory, 1 connection.')
+    expect(announceNode({ title: 'Solo', layer: 'space', connections: 1, cluster: null }))
+      .toBe('Solo. space memory, 1 connection.')
   })
 })

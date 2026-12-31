@@ -9,7 +9,7 @@ import { useMemoriesStore } from './memories.js'
 import { useTreesStore } from './trees.js'
 
 const tree = title => ({ root_id: 'r', nodes: [{ id: 'r', title, homes: [], pointers: [], reachable: true }] })
-const root = (project = 'a') => trees.get(project, 'workspace').outline?.root.title
+const root = (project = 'a') => trees.get(project, 'space').outline?.root.title
 let edits = 0
 const change = () => { memories.all = memories.all.map(m => ({ ...m, updated_at: ++edits })) }
 
@@ -24,17 +24,17 @@ beforeEach(() => {
 })
 
 it('loads once until the memories change, then again', async () => {
-  expect(trees.get('a', 'workspace')).toBeUndefined()
-  const loaded = trees.load('a', 'workspace')
-  expect(trees.get('a', 'workspace')).toMatchObject({ outline: null, error: '', loading: true })
+  expect(trees.get('a', 'space')).toBeUndefined()
+  const loaded = trees.load('a', 'space')
+  expect(trees.get('a', 'space')).toMatchObject({ outline: null, error: '', loading: true })
   answers[0].resolve(tree('one'))
   await loaded
-  expect(trees.get('a', 'workspace').loading).toBe(false)
-  await trees.load('a', 'workspace')
+  expect(trees.get('a', 'space').loading).toBe(false)
+  await trees.load('a', 'space')
   expect(api.getProjectTree).toHaveBeenCalledTimes(1)
 
   change()
-  const again = trees.load('a', 'workspace')
+  const again = trees.load('a', 'space')
   expect(api.getProjectTree).toHaveBeenCalledTimes(2)
   expect(root()).toBe('one') // stays until the new one arrives
   answers[1].resolve(tree('two'))
@@ -43,9 +43,9 @@ it('loads once until the memories change, then again', async () => {
 })
 
 it('an old answer never replaces a newer one', async () => {
-  const loaded = trees.load('a', 'workspace')
+  const loaded = trees.load('a', 'space')
   change()
-  trees.load('a', 'workspace')
+  trees.load('a', 'space')
   answers[0].resolve(tree('old'))
   await flushPromises()
   answers[1].resolve(tree('new'))
@@ -57,16 +57,16 @@ it('an old answer never replaces a newer one', async () => {
 
 it('a burst of changes makes one request at a time per project', async () => {
   for (let i = 0; i < 10; i++) {
-    trees.load('a', 'workspace')
-    trees.load('b', 'workspace')
+    trees.load('a', 'space')
+    trees.load('b', 'space')
     change()
   }
-  expect(api.getProjectTree.mock.calls).toEqual([['a', 'workspace'], ['b', 'workspace']])
-  trees.load('a', 'workspace')
+  expect(api.getProjectTree.mock.calls).toEqual([['a', 'space'], ['b', 'space']])
+  trees.load('a', 'space')
   answers[0].resolve(tree('one'))
   await flushPromises()
   expect(api.getProjectTree).toHaveBeenCalledTimes(3)
-  expect(trees.get('a', 'workspace').loading).toBe(true)
+  expect(trees.get('a', 'space').loading).toBe(true)
   answers[2].resolve(tree('two'))
   await flushPromises()
   expect(api.getProjectTree).toHaveBeenCalledTimes(3)
@@ -74,30 +74,30 @@ it('a burst of changes makes one request at a time per project', async () => {
 })
 
 it('keeps one project\'s error to itself', async () => {
-  trees.load('a', 'workspace')
-  trees.load('b', 'workspace')
+  trees.load('a', 'space')
+  trees.load('b', 'space')
   answers[0].reject(Object.assign(new Error('500 Oops'), { detail: 'database is locked' }))
   answers[1].resolve(tree('b root'))
   await flushPromises()
-  expect(trees.get('a', 'workspace')).toMatchObject({ outline: null, error: 'database is locked', loading: false })
-  expect(trees.get('b', 'workspace').error).toBe('')
+  expect(trees.get('a', 'space')).toMatchObject({ outline: null, error: 'database is locked', loading: false })
+  expect(trees.get('b', 'space').error).toBe('')
   expect(root('b')).toBe('b root')
 
   // While nothing changed, only a retry asks again.
-  await trees.load('a', 'workspace')
+  await trees.load('a', 'space')
   expect(api.getProjectTree).toHaveBeenCalledTimes(2)
-  trees.load('a', 'workspace', true)
+  trees.load('a', 'space', true)
   answers[2].resolve(tree('a root'))
   await flushPromises()
-  expect(trees.get('a', 'workspace').error).toBe('')
+  expect(trees.get('a', 'space').error).toBe('')
   expect(root()).toBe('a root')
 
   // A failed refresh keeps the tree that was there.
   change()
-  trees.load('a', 'workspace')
+  trees.load('a', 'space')
   answers[3].reject(new Error('gone'))
   await flushPromises()
-  expect(trees.get('a', 'workspace').error).toBe('gone')
+  expect(trees.get('a', 'space').error).toBe('gone')
   expect(root()).toBe('a root')
 })
 
@@ -106,7 +106,7 @@ it('keeps the org tree of a project apart', async () => {
   answers[0].resolve(tree('org root'))
   await flushPromises()
   expect(trees.get('a', 'org').outline.root.title).toBe('org root')
-  expect(trees.get('a', 'workspace')).toBeUndefined()
+  expect(trees.get('a', 'space')).toBeUndefined()
 })
 
 describe('a change reloads only the trees it can show in', () => {
@@ -122,7 +122,7 @@ describe('a change reloads only the trees it can show in', () => {
       { id: id(1), title: 't1', homes: [], pointers: [{ target_id: id(2), text: '' }], broken_pointers: [id(9)], reachable: true },
       { id: id(2), title: 't2', homes: [id(1)], pointers: [], reachable: true },
     ] })
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
   })
 
   it.each([
@@ -139,33 +139,33 @@ describe('a change reloads only the trees it can show in', () => {
     ['a memory outside now points into it', () => replace(4, mem(4, [], `[x](child:${id(2)})`)), 2],
   ])('%s', async (_, next, expected) => {
     memories.all = next()
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
     expect(calls()).toBe(expected)
   })
 
   it('a change is not forgotten after one that was skipped', async () => {
     memories.all = replace(3, mem(3, ['project:b'], 'x'))
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
     memories.all = replace(1, mem(1, ['project:a'], 'x'))
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
     expect(calls()).toBe(2)
   })
 
   it('always reloads when the list may leave memories out', async () => {
     memories.all = Array.from({ length: 1000 }, (_, i) => mem(i + 1, ['project:b']))
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
     memories.all = [...memories.all]
-    await trees.load('a', 'workspace')
+    await trees.load('a', 'space')
     expect(calls()).toBe(3)
   })
 
   it('reloads after an error, whatever changed', async () => {
     api.getProjectTree.mockRejectedValueOnce(new Error('down'))
     memories.all = replace(1, mem(1, ['project:a'], 'x'))
-    await trees.load('a', 'workspace')
-    expect(trees.get('a', 'workspace').error).toBe('down')
+    await trees.load('a', 'space')
+    expect(trees.get('a', 'space').error).toBe('down')
     memories.all = [...memories.all]
-    await trees.load('a', 'workspace')
-    expect(trees.get('a', 'workspace').error).toBe('')
+    await trees.load('a', 'space')
+    expect(trees.get('a', 'space').error).toBe('')
   })
 })

@@ -8,7 +8,7 @@ import { useMemoriesStore } from './memories.js'
 
 let memories
 
-const mem = (id, tags = [], more = {}) => ({ id, title: id, content: '', tags, layer: 'workspace', ...more })
+const mem = (id, tags = [], more = {}) => ({ id, title: id, content: '', tags, layer: 'space', ...more })
 const ids = () => memories.filtered.map(m => m.id)
 const open = id => memories.select(memories.all.find(m => m.id === id))
 // What a page load would read back.
@@ -64,7 +64,7 @@ describe('search and filters', () => {
       mem('layer', ['project:a', 'x', 'y'], { layer: 'personal' }), mem('no', ['project:a', 'x', 'y']),
     ]
     Object.assign(memories, {
-      searchQuery: '!tag:z', layerFilter: 'workspace', projectFilter: 'a', tagFilters: ['x', 'y'], tagMatch: 'all',
+      searchQuery: '!tag:z', layerFilter: 'space', projectFilter: 'a', tagFilters: ['x', 'y'], tagMatch: 'all',
     })
     expect(ids()).toEqual(['yes', 'no'])
     memories.projectFilter = ''

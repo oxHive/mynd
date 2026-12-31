@@ -65,7 +65,7 @@ impl SessionStartResult {
                 "title": l.entry.title,
                 "content": l.entry.content,
                 "tags": l.entry.tags,
-                "layer": l.entry.layer,
+                "layer": crate::model::public_layer(&l.entry.layer),
                 "root": l.is_root,
             })).collect::<Vec<_>>(),
             "budget": {
