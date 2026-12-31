@@ -73,14 +73,17 @@ pub(super) async fn move_project(
     if project.is_empty() {
         return Err(unprocessable("project must not be empty"));
     }
-    let path = global_config_path();
-    let text = read_global_config_text(&path)?;
-    let config = set_project_space(&text, &project, &space).map_err(refused)?;
-    let change = store.retag_project_space(&project, &space);
-    let moved = config_first(&path, &text, &config, change).await?;
-    mark_applied([(project, space)].into());
-    announce(&events, &hive, &store, &moved);
-    Ok(Json(json!({ "moved": moved.len() })))
+    to_the_end(async move {
+        let path = global_config_path();
+        let text = read_global_config_text(&path)?;
+        let config = set_project_space(&text, &project, &space).map_err(refused)?;
+        let change = store.retag_project_space(&project, &space);
+        let moved = config_first(&path, &text, &config, change).await?;
+        mark_applied(&store, [(project, space)].into(), None).await;
+        announce(&events, &hive, &store, &moved);
+        Ok(Json(json!({ "moved": moved.len() })))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -96,19 +99,30 @@ pub(super) async fn rename_space(
     Json(b): Json<RenameBody>,
 ) -> Result<Json<Value>, ApiError> {
     let (from, to) = (space_name(&b.from)?, space_name(&b.to)?);
-    let path = global_config_path();
-    let text = read_global_config_text(&path)?;
-    let config = rename_space_lines(&text, &from, &to).map_err(refused)?;
-    let mut lines = load_space_overrides(&path)?;
-    if lines.values().any(|s| *s == to) {
-        return Err(refused(SpaceExists.into()));
-    }
-    let renamed = config_first(&path, &text, &config, store.rename_space(&from, &to)).await?;
-    lines.retain(|_, space| *space == from);
-    lines.values_mut().for_each(|space| space.clone_from(&to));
-    mark_applied(lines);
-    announce(&events, &hive, &store, &renamed);
-    Ok(Json(json!({ "renamed": renamed.len() })))
+    to_the_end(async move {
+        let path = global_config_path();
+        let text = read_global_config_text(&path)?;
+        let config = rename_space_lines(&text, &from, &to).map_err(refused)?;
+        let mut lines = load_space_overrides(&path)?;
+        if lines.values().any(|s| *s == to) {
+            return Err(refused(SpaceExists.into()));
+        }
+        let renamed = config_first(&path, &text, &config, store.rename_space(&from, &to)).await?;
+        lines.retain(|_, space| *space == from);
+        lines.values_mut().for_each(|space| space.clone_from(&to));
+        mark_applied(&store, lines, Some(&from)).await;
+        announce(&events, &hive, &store, &renamed);
+        Ok(Json(json!({ "renamed": renamed.len() })))
+    })
+    .await
+}
+
+/// Runs `work` as its own task. A client that goes away drops its handler, and
+/// that must not happen between writing the config and changing the tags.
+async fn to_the_end<T: Send + 'static>(
+    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work).await.map_err(|e| refused(e.into()))?
 }
 
 /// Writes the config, then runs `change` on the database, so that a config that
@@ -135,8 +149,13 @@ async fn config_first<T>(
 }
 
 /// The change is made by now, so failing to note it is no error.
-fn mark_applied(lines: std::collections::BTreeMap<String, String>) {
-    if let Err(e) = crate::space::mark_applied(&crate::db::spaces_applied_path(), &lines) {
+async fn mark_applied(
+    store: &Store,
+    lines: std::collections::BTreeMap<String, String>,
+    renamed: Option<&str>,
+) {
+    let path = crate::db::spaces_applied_path();
+    if let Err(e) = crate::space::mark_applied(store, &path, lines, renamed).await {
         tracing::warn!("could not note the applied [spaces] lines: {e:#}");
     }
 }

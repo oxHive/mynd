@@ -72,9 +72,10 @@ pub fn resolve_db_path() -> String {
 }
 
 /// The `[spaces]` lines applied to this database, next to it. Not in it:
-/// it may sync, and each device has its own config.toml.
+/// it may sync, and each device has its own config.toml. Named after it: the
+/// folder may hold another database.
 pub fn spaces_applied_path() -> std::path::PathBuf {
-    std::path::Path::new(&resolve_db_path()).with_file_name("spaces-applied.json")
+    format!("{}.spaces-applied.json", resolve_db_path()).into()
 }
 
 pub fn resolve_org_db_path() -> String {

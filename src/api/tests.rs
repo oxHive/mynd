@@ -4240,7 +4240,7 @@ async fn tags_via_rest(app: &Router, id: &str) -> Value {
 fn config_in(dir: &TempDir, text: &str) -> (crate::test_env_lock::EnvGuard, std::path::PathBuf) {
     let mut env = crate::test_env_lock::lock_env();
     env.set("XDG_CONFIG_HOME", dir.path());
-    // `spaces-applied.json` goes next to it.
+    // The applied `[spaces]` lines go next to it.
     env.set("MYND_DB_PATH", dir.path().join("mynd.db"));
     let path = crate::config::global_config_path();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -4458,4 +4458,77 @@ async fn a_dashboard_move_counts_as_applied() {
         .unwrap();
     let space = store.project_space("moved", None).await.unwrap();
     assert_eq!(space.as_deref(), Some("c"));
+}
+
+// A line edited by hand since the start has moved nothing yet.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_rename_keeps_a_hand_edited_line_to_apply() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "in-a", Some("a")).await;
+    create_in(&app, "by-hand", None).await;
+    std::fs::write(&config, "[spaces]\nby-hand = \"a\"\n").unwrap();
+    let body = json!({ "from": "a", "to": "b" });
+    let (st, _) = req(app, "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("by-hand", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("b"));
+}
+
+// The renamed line is as old as before: the other device's move is still newer.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_rename_keeps_a_synced_move() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "in-a", Some("a")).await;
+    create_in(&app, "synced", None).await;
+    let body = json!({ "project": "synced", "space": "a" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/spaces/move", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    // The other device's move arrives through sync.
+    store.retag_project_space("synced", "work").await.unwrap();
+    let body = json!({ "from": "a", "to": "b" });
+    let (st, _) = req(app, "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("synced", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("work"));
+}
+
+// Else the config would name the new space and the tags the old one.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_space_change_finishes_when_the_client_goes_away() {
+    for (path, body) in [
+        ("move", json!({ "project": "left", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let (_env, _) = config_in(&dir, "[spaces]\nleft = \"old\"\n");
+        create_in(&app, "left", Some("old")).await;
+        let writing = store.write().await;
+        let uri = format!("/api/v1/spaces/{path}");
+        let change = tokio::spawn(async move { req(app, "POST", &uri, Some(body)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        change.abort();
+        assert!(change.await.unwrap_err().is_cancelled(), "{path}");
+        drop(writing);
+        // Written last; until then the change still reads the environment.
+        let applied = crate::db::spaces_applied_path();
+        for _ in 0..50 {
+            if applied.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let space = store.project_space("left", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("new"), "{path}");
+    }
 }

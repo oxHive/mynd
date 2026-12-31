@@ -763,16 +763,19 @@ fn env_non_empty(name: &str) -> Option<String> {
 
 /// Writes `contents` to `path` atomically with mode 0600 (owner-only), for
 /// files that may hold credentials: the global config carries the sync
-/// `api_key`. Same temp-file-then-rename pattern as `cli::write_atomic`.
+/// `api_key`. Same temp-file-then-rename pattern as `cli::write_atomic`, which
+/// writes through a symlink too.
 pub fn write_private_file(path: &Path, contents: &str) -> Result<()> {
     use std::io::Write as _;
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
-    let tmp = parent.join(format!(".{file_name}.mynd-tmp"));
+    // Several `mynd` processes that start together may write the same file.
+    let tmp = parent.join(format!(".{file_name}.{}.mynd-tmp", std::process::id()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -1251,8 +1254,22 @@ pub fn set_project_space(text: &str, project: &str, space: &str) -> Result<Strin
     for key in others {
         spaces.remove(&key);
     }
-    spaces.insert(&project, toml_edit::value(space));
+    match spaces.get_mut(&project) {
+        Some(line) => set_space_of_line(line, space),
+        None => {
+            spaces.insert(&project, toml_edit::value(space));
+        }
+    }
     Ok(doc.to_string())
+}
+
+/// `insert` and a plain assignment would drop the comments of the line.
+fn set_space_of_line(line: &mut toml_edit::Item, space: &str) {
+    let mut value = toml_edit::Value::from(space);
+    if let Some(old) = line.as_value() {
+        *value.decor_mut() = old.decor().clone();
+    }
+    *line = toml_edit::Item::Value(value);
 }
 
 /// The config text with every project in the space `from` moved to `to`.
@@ -1262,7 +1279,7 @@ pub fn rename_space_lines(text: &str, from: &str, to: &str) -> Result<String> {
         for (_, item) in spaces.iter_mut() {
             let space = item.as_str().map(crate::space::normalize);
             if matches!(space, Some(Ok(s)) if s == from) {
-                *item = toml_edit::value(to);
+                set_space_of_line(item, to);
             }
         }
     }
@@ -1333,7 +1350,20 @@ mod tests {
             0o600
         );
         assert!(!is_readable_by_others(&path));
-        assert!(!tmp.path().join(".config.toml.mynd-tmp").exists());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1, "no temp file");
+    }
+
+    // A start can rewrite config.toml: a link into a dotfiles folder must stay one.
+    #[cfg(unix)]
+    #[test]
+    fn write_private_file_keeps_a_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (link, target) = (tmp.path().join("config.toml"), tmp.path().join("dotfile"));
+        fs::write(&target, "old").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        write_private_file(&link, "new").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
     }
 
     #[test]
@@ -2627,6 +2657,15 @@ mod tests {
         assert!(renamed.contains("mynd = \"ox\""), "{renamed}");
         assert_eq!(rename_space_lines(&renamed, "other", "x").unwrap(), renamed);
         assert_eq!(rename_space_lines("", "other", "x").unwrap(), "");
+    }
+
+    #[test]
+    fn a_space_change_keeps_the_comments_of_its_line() {
+        let text = "[spaces]\n# above\nmynd = \"a\" # behind\n";
+        let moved = set_project_space(text, "mynd", "b").unwrap();
+        assert_eq!(moved, text.replace("\"a\"", "\"b\""));
+        let renamed = rename_space_lines(text, "a", "b").unwrap();
+        assert_eq!(renamed, moved);
     }
 
     #[test]

@@ -101,50 +101,89 @@ fn applied_lines(path: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-/// Notes that the tags match the line of each of `projects`, so that a later
-/// difference means another device moved the project.
-pub(crate) fn mark_applied(path: &Path, projects: &BTreeMap<String, String>) -> Result<()> {
+/// Notes the line of each of `projects` that the tags match, so that a later
+/// difference means another device moved the project. The others stay new,
+/// except a noted line that only follows the rename of its space `renamed`.
+pub(crate) async fn mark_applied(
+    store: &SqliteStore,
+    path: &Path,
+    projects: BTreeMap<String, String>,
+    renamed: Option<&str>,
+) -> Result<()> {
+    let mut matching = Vec::new();
+    for (project, space) in &projects {
+        if !store.is_outside_space(project, space).await?
+            && store.project_space(project, None).await?.is_some()
+        {
+            matching.push(project.clone());
+        }
+    }
     let mut lines = applied_lines(path);
-    lines.extend(projects.clone());
+    for (project, space) in projects {
+        let was_noted = renamed.is_some() && lines.get(&project).map(String::as_str) == renamed;
+        if was_noted || matching.contains(&project) {
+            lines.insert(project, space);
+        }
+    }
     write_private_file(path, &serde_json::to_string(&lines)?)
 }
 
 /// Brings the `[spaces]` table of `config` and the tags together, the newer of
 /// the two winning. A line that is new or edited since the last time (see
 /// `applied`) moves its project. Where an old line and the tags differ, another
-/// device moved the project, and the line follows. Returns (project, space,
-/// memories moved) for the lines that moved something.
+/// device moved the project, and the line follows. A line for a project without
+/// memories stays new until it has some. Returns (project, space, memories
+/// moved) for the lines that moved something.
 pub async fn reconcile(
     store: &SqliteStore,
     config: &Path,
     applied: &Path,
 ) -> Result<Vec<(String, String, usize)>> {
-    let mut lines = load_space_overrides(config)?;
+    let lines = load_space_overrides(config)?;
     let before = applied_lines(applied);
+    let mut noted = before.clone();
+    noted.retain(|project, _| lines.contains_key(project));
     let mut out = Vec::new();
-    for (project, space) in &mut lines {
-        // This runs at every start, and on a synced store a transaction costs several round trips.
-        if !store.is_outside_space(project, space).await? {
-            continue;
-        }
-        if before.get(project) != Some(space) {
-            let moved = store.retag_project_space(project, space).await?.len();
-            out.push((project.clone(), space.clone(), moved));
-        } else if let Some(now) = store.project_space(project, None).await?
-            && now != *space
-        {
-            let written = set_project_space(&read_global_config_text(config)?, project, &now)
-                .and_then(|text| write_private_file(config, &text));
-            match written {
-                Ok(()) => *space = now,
-                Err(e) => tracing::warn!("[spaces] {project} is now in {now}, line kept: {e:#}"),
+    let result: Result<()> = async {
+        for (project, space) in lines {
+            let is_new = before.get(&project) != Some(&space);
+            // This runs at every start, and on a synced store a transaction costs several round trips.
+            if !store.is_outside_space(&project, &space).await? {
+                if is_new && store.project_space(&project, None).await?.is_some() {
+                    noted.insert(project, space);
+                }
+                continue;
+            }
+            if is_new {
+                let moved = store.retag_project_space(&project, &space).await?.len();
+                out.push((project.clone(), space.clone(), moved));
+                noted.insert(project, space);
+            } else if let Some(now) = store.project_space(&project, None).await?
+                && now != space
+            {
+                let text = read_global_config_text(config)?;
+                // A synced or imported tag can hold what is no space name.
+                let written = normalize(&now)
+                    .and_then(|_| set_project_space(&text, &project, &now))
+                    .and_then(|text| write_private_file(config, &text));
+                match written {
+                    Ok(()) => {
+                        noted.insert(project, now);
+                    }
+                    Err(e) => {
+                        tracing::warn!("[spaces] {project} is now in {now}, line kept: {e:#}")
+                    }
+                }
             }
         }
+        Ok(())
     }
-    if lines != before {
-        write_private_file(applied, &serde_json::to_string(&lines)?)?;
+    .await;
+    // Also after a failure, or the lines done by then would look new next time.
+    if noted != before {
+        write_private_file(applied, &serde_json::to_string(&noted)?)?;
     }
-    Ok(out)
+    result.map(|()| out)
 }
 
 #[cfg(test)]
@@ -312,6 +351,66 @@ mod tests {
         }
         let space = s.project_space("mynd", None).await.unwrap();
         assert_eq!(space.as_deref(), Some("work"));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+    }
+
+    // It has moved nothing yet, so another device filing the first memory is no move.
+    #[tokio::test]
+    async fn a_line_for_a_project_without_memories_still_moves_the_first_one() {
+        let (s, dir) = make_store().await;
+        let (config, applied) = (dir.path().join("c.toml"), dir.path().join("a.json"));
+        let text = "[spaces]\nplanned = \"work\"\n";
+        std::fs::write(&config, text).unwrap();
+        assert!(reconcile(&s, &config, &applied).await.unwrap().is_empty());
+        put(&s, "mem_1", &["project:planned"]).await;
+        let moved = reconcile(&s, &config, &applied).await.unwrap();
+        assert_eq!(moved, [("planned".to_string(), "work".to_string(), 1)]);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+    }
+
+    #[tokio::test]
+    async fn a_line_that_fails_does_not_make_the_others_look_new() {
+        let (s, dir) = make_store().await;
+        let (config, applied) = (dir.path().join("c.toml"), dir.path().join("a.json"));
+        put(&s, "mem_1", &["project:done"]).await;
+        put(&s, "mem_2", &["project:stuck"]).await;
+        s.conn
+            .execute(
+                "CREATE TRIGGER stuck BEFORE DELETE ON memory_tags WHEN OLD.memory_id = 'mem_2'
+                 BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+                (),
+            )
+            .await
+            .unwrap();
+        std::fs::write(&config, "[spaces]\ndone = \"a\"\nstuck = \"a\"\n").unwrap();
+        assert!(reconcile(&s, &config, &applied).await.is_err());
+        // The other device's move arrives through sync.
+        s.retag_project_space("done", "b").await.unwrap();
+        assert!(reconcile(&s, &config, &applied).await.is_err());
+        let space = s.project_space("done", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("b"));
+    }
+
+    #[tokio::test]
+    async fn a_synced_tag_that_names_no_space_keeps_the_line() {
+        let (s, dir) = make_store().await;
+        let (config, applied) = (dir.path().join("c.toml"), dir.path().join("a.json"));
+        put(&s, "mem_1", &["project:mynd"]).await;
+        let text = "[spaces]\nmynd = \"oxhive\"\n";
+        std::fs::write(&config, text).unwrap();
+        reconcile(&s, &config, &applied).await.unwrap();
+        let tags = ["project:mynd".to_string(), "space:all".to_string()];
+        let synced = NewMemoryRow {
+            id: "mem_1",
+            title: "t",
+            content: "c",
+            tags: &tags,
+            token_count: None,
+            layer: "workspace",
+            memory_type: "project",
+        };
+        s.restore(&synced, None).await.unwrap();
+        reconcile(&s, &config, &applied).await.unwrap();
         assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
     }
 
