@@ -4218,3 +4218,122 @@ async fn an_audit_started_with_space_sees_workspace_proposals() {
     let (_, list) = req(app, "GET", "/api/v1/audit-proposals", None).await;
     assert_eq!(list["proposals"][0]["layer"], "space");
 }
+
+async fn create_in(app: &Router, project: &str, space: Option<&str>) -> String {
+    let mut body = json!({ "title": "t", "content": "c", "space": space });
+    if !project.is_empty() {
+        body["tags"] = json!([format!("project:{project}")]);
+    }
+    let (st, b) = req(app.clone(), "POST", "/api/v1/memories", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    b["id"].as_str().unwrap().to_string()
+}
+
+async fn tags_via_rest(app: &Router, id: &str) -> Value {
+    let (_, m) = req(app.clone(), "GET", &format!("/api/v1/memories/{id}"), None).await;
+    m["tags"].clone()
+}
+
+/// Points the global config at `dir` and writes `text` there.
+fn config_in(dir: &TempDir, text: &str) -> (crate::test_env_lock::EnvGuard, std::path::PathBuf) {
+    let mut env = crate::test_env_lock::lock_env();
+    env.set("XDG_CONFIG_HOME", dir.path());
+    let path = crate::config::global_config_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    (env, path)
+}
+
+// The project names below are used nowhere else: parallel tests share the environment.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn move_retags_and_writes_the_config_line() {
+    let (app, dir) = test_router().await;
+    let (_env, config) = config_in(&dir, "# mine\n[spaces]\nplanned = \"later\"\n");
+    let ids = [
+        create_in(&app, "mover", None).await,
+        create_in(&app, "mover", None).await,
+    ];
+    let (_, b) = req(app.clone(), "GET", "/api/v1/spaces", None).await;
+    let want = json!({ "spaces": [
+        { "name": "default", "projects": ["mover"], "memory_count": 2, "connected": false },
+        { "name": "later", "projects": ["planned"], "memory_count": 0, "connected": false },
+    ] });
+    assert_eq!(b, want);
+
+    let body = json!({ "project": "Mover", "space": "My Space" });
+    let (st, b) = req(app.clone(), "POST", "/api/v1/spaces/move", Some(body)).await;
+    assert_eq!((st, b), (StatusCode::OK, json!({ "moved": 2 })));
+    for id in &ids {
+        let tags = tags_via_rest(&app, id).await;
+        assert_eq!(tags, json!(["project:mover", "space:my-space"]));
+    }
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("mover = \"my-space\""), "{text}");
+    assert!(text.contains("# mine"), "{text}");
+
+    let body = json!({ "from": "my-space", "to": "ours" });
+    let (st, b) = req(app.clone(), "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!((st, b), (StatusCode::OK, json!({ "renamed": 2 })));
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("mover = \"ours\""), "{text}");
+
+    for (path, body) in [
+        ("move", json!({ "project": "mover", "space": "all" })),
+        ("move", json!({ "project": " ", "space": "x" })),
+        ("rename", json!({ "from": "ours", "to": "" })),
+    ] {
+        let path = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &path, Some(body)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn rename_onto_an_existing_space_is_409() {
+    let (app, dir) = test_router().await;
+    let text = "[spaces]\nplanned = \"later\"\n";
+    let (_env, config) = config_in(&dir, text);
+    let a = create_in(&app, "ren-a", Some("work")).await;
+    let b = create_in(&app, "ren-b", Some("ours")).await;
+    for to in ["work", "later"] {
+        let body = json!({ "from": "ours", "to": to });
+        let (st, _) = req(app.clone(), "POST", "/api/v1/spaces/rename", Some(body)).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{to}");
+    }
+    let tags = tags_via_rest(&app, &a).await;
+    assert_eq!(tags, json!(["project:ren-a", "space:work"]));
+    let tags = tags_via_rest(&app, &b).await;
+    assert_eq!(tags, json!(["project:ren-b", "space:ours"]));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+}
+
+#[tokio::test]
+async fn create_without_project_uses_the_space_hint() {
+    let (app, _d) = test_router().await;
+    let id = create_in(&app, "", Some("Work")).await;
+    assert_eq!(tags_via_rest(&app, &id).await, json!(["space:work"]));
+    let id = create_in(&app, "", None).await;
+    assert_eq!(tags_via_rest(&app, &id).await, json!([]));
+    let body = json!({ "title": "t", "content": "c", "space": "all" });
+    let (st, _) = req(app, "POST", "/api/v1/memories", Some(body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn locked_config_refuses_a_move_with_403() {
+    let (app, dir) = test_router().await;
+    let (_env, _) = config_in(&dir, "[dashboard]\nallow_config_edit = false\n");
+    let id = create_in(&app, "locked", None).await;
+    for (path, body) in [
+        ("move", json!({ "project": "locked", "space": "x" })),
+        ("rename", json!({ "from": "default", "to": "x" })),
+    ] {
+        let path = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &path, Some(body)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(tags_via_rest(&app, &id).await, json!(["project:locked"]));
+}

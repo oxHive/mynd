@@ -176,6 +176,9 @@ pub fn router(
         .route("/api/v1/memories", get(list_memories).post(create_memory))
         .route("/api/v1/memories/count-tokens", post(count_tokens))
         .route("/api/v1/projects/{name}/tree", get(project_tree))
+        .route("/api/v1/spaces", get(list_spaces))
+        .route("/api/v1/spaces/move", post(move_project))
+        .route("/api/v1/spaces/rename", post(rename_space))
         .route(
             "/api/v1/memories/all",
             axum::routing::delete(delete_all_memories),
@@ -466,6 +469,7 @@ mod hive;
 mod memories;
 mod org;
 mod settings;
+mod spaces;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -477,6 +481,7 @@ use feedback::*;
 use hive::*;
 use memories::*;
 use settings::*;
+use spaces::*;
 // Shared with the hive receive paths (`hive_push`, `sync_loop::pull_from_peer`)
 // so a peer-supplied tag-namespace registry is held to the same rules as a
 // dashboard save.

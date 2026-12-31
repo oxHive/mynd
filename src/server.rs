@@ -364,19 +364,34 @@ impl Mynd {
         .await
     }
 
-    /// The space a new memory with `tags` belongs in: its project's, else the session's.
-    async fn space_for(&self, tags: &[String]) -> anyhow::Result<Option<String>> {
-        let session = self.session_space().await?;
-        let Some(project) = tags.iter().find_map(|t| t.strip_prefix("project:")) else {
-            return Ok(session);
+    /// `tags` for a new space-layer memory, with the space it belongs in: its
+    /// project's, else `hint`, else the session's, else the one `tags` names.
+    pub(crate) async fn file_in_space(
+        &self,
+        tags: &[String],
+        hint: Option<&str>,
+    ) -> anyhow::Result<Vec<String>> {
+        let mut tags = crate::store::normalize_tags(tags);
+        let fallback = match hint {
+            Some(hint) => Some(hint.to_string()),
+            None => self.session_space().await?,
+        }
+        .or_else(|| crate::space::space_tag(&tags).map(str::to_string));
+        let space = match tags.iter().find_map(|t| t.strip_prefix("project:")) {
+            Some(project) => {
+                let scope = self.scope.read().unwrap().clone();
+                let dir = scope
+                    .filter(|s| s.project.to_lowercase() == project)
+                    .map(|s| s.project_dir);
+                Some(
+                    self.resolve_space(project, dir.as_deref(), fallback.as_deref())
+                        .await?,
+                )
+            }
+            None => fallback,
         };
-        let scope = self.scope.read().unwrap().clone();
-        let dir = scope
-            .filter(|s| s.project.to_lowercase() == project)
-            .map(|s| s.project_dir);
-        self.resolve_space(project, dir.as_deref(), session.as_deref())
-            .await
-            .map(Some)
+        crate::space::set_space_tag(&mut tags, space.as_deref());
+        Ok(tags)
     }
 
     fn notify_change(&self) {
@@ -519,14 +534,13 @@ impl Mynd {
             }
         };
 
-        let mut tags = crate::store::normalize_tags(&p.tags);
-        if parsed_layer == crate::model::Layer::Space {
-            let space = self
-                .space_for(&tags)
+        let tags = if parsed_layer == crate::model::Layer::Space {
+            self.file_in_space(&p.tags, None)
                 .await
-                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
-            crate::space::set_space_tag(&mut tags, space.as_deref());
-        }
+                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+        } else {
+            p.tags
+        };
         let row = crate::store::NewMemoryRow {
             id: &id,
             title: &p.title,

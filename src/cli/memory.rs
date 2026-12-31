@@ -164,7 +164,14 @@ pub fn cmd_memory(action: MemoryAction) -> Result<()> {
             tags,
             layer,
             memory_type,
-        } => cmd_add(title, content, tags, layer, memory_type),
+        } => cmd_add(
+            &std::env::current_dir()?,
+            title,
+            content,
+            tags,
+            layer,
+            memory_type,
+        ),
         MemoryAction::Edit {
             id,
             title,
@@ -276,7 +283,9 @@ fn cmd_search(query: String, limit: i64, json: bool) -> Result<()> {
     })
 }
 
-fn cmd_add(
+/// `dir` is where the command runs: a memory joins that project's space.
+pub(super) fn cmd_add(
+    dir: &std::path::Path,
     title: String,
     content: String,
     tags: Vec<String>,
@@ -286,7 +295,7 @@ fn cmd_add(
     block_on(async {
         let layer: crate::model::Layer = layer.parse()?;
         let memory_type: crate::model::MemoryType = memory_type.parse()?;
-        let store = open_store().await?;
+        let store = std::sync::Arc::new(open_store().await?);
         let org_store = open_org_store().await;
         let target = if matches!(layer, crate::model::Layer::Org) {
             org_store.as_ref().ok_or_else(|| {
@@ -294,6 +303,14 @@ fn cmd_add(
             })?
         } else {
             &store
+        };
+        let tags = if matches!(layer, crate::model::Layer::Space) {
+            crate::server::Mynd::with_store(store.clone())
+                .with_session_dir(dir)
+                .file_in_space(&tags, None)
+                .await?
+        } else {
+            tags
         };
         let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
         target

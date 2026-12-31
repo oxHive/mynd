@@ -2187,13 +2187,15 @@ fn with_isolated_cli_env_and_dashboard_api_url<T>(api_url: &str, f: impl FnOnce(
 }
 
 fn add_memory(title: &str, content: &str, tags: &[&str]) {
-    cmd_memory(MemoryAction::Add {
-        title: title.to_string(),
-        content: content.to_string(),
-        tags: tags.iter().map(|t| t.to_string()).collect(),
-        layer: "workspace".to_string(),
-        memory_type: "project".to_string(),
-    })
+    // Not a project folder, so the checkout's own folder names no space.
+    memory::cmd_add(
+        Path::new("/"),
+        title.to_string(),
+        content.to_string(),
+        tags.iter().map(|t| t.to_string()).collect(),
+        "workspace".to_string(),
+        "project".to_string(),
+    )
     .unwrap();
 }
 
@@ -3758,4 +3760,28 @@ fn session_start_fails_on_an_invalid_sync_config_without_creating_a_db() {
     let result = session_start_output(&proj, &home, false, true);
     assert!(result.is_err());
     assert!(!db.exists(), "no db file may be created");
+}
+
+#[test]
+fn memory_add_files_a_memory_in_the_folders_space() {
+    with_isolated_cli_env(|| {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("oxhive").join("demo");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join(".mynd.toml"), "").unwrap();
+        let add = |title: &str, layer: &str| {
+            let (title, layer) = (title.to_string(), layer.to_string());
+            memory::cmd_add(&project, title, "c".into(), vec![], layer, "project".into()).unwrap();
+        };
+        add("a", "space");
+        add("b", "personal");
+        let mut all = common::block_on(async {
+            let store = common::open_store().await?;
+            store.list_memories(10, 0).await
+        })
+        .unwrap();
+        all.sort_by(|a, b| a.title.cmp(&b.title));
+        assert_eq!(all[0].tags, ["space:oxhive"]);
+        assert!(all[1].tags.is_empty());
+    });
 }

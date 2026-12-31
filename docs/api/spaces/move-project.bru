@@ -1,0 +1,18 @@
+meta {
+  name: Move Project
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/api/v1/spaces/move
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "project": "mynd",
+    "space": "oxhive"
+  }
+}

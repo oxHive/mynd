@@ -7,7 +7,7 @@ import * as edges from '../api/edges.js'
 import * as audit from '../api/audit.js'
 import { getSessionLogs } from '../api/sessionLogs.js'
 import { listFeedback, listConflicts, resolveConflict } from '../api/feedback.js'
-import { openDemoEvents, resetDemoData } from './demoApi.js'
+import { demoRequest, openDemoEvents, resetDemoData } from './demoApi.js'
 import { sampleData } from './sampleData.js'
 import { buildOutline } from '../lib/tree.js'
 
@@ -255,4 +255,30 @@ it('files a memory with a spaced project tag in that project', async () => {
   const { id } = await memories.createMemory({ title: 'a', content: 'b', tags: ['project: demo'], layer: 'space' })
   const { nodes } = await memories.getProjectTree('demo')
   expect(nodes.map(n => n.id)).toEqual([id])
+})
+
+describe('spaces', () => {
+  const list = async () => (await demoRequest('GET', '/api/v1/spaces')).spaces
+  const add = async body => demoRequest('GET', `/api/v1/memories/${(await demoRequest('POST', '/api/v1/memories', { title: 't', content: 'c', ...body })).id}`)
+
+  it('moves a project, keeps it in one space, and renames the space', async () => {
+    const [all] = await list()
+    expect(all).toMatchObject({ name: 'default', connected: false })
+    expect(all.projects).toContain('teapot')
+
+    const { moved } = await demoRequest('POST', '/api/v1/spaces/move', { project: 'teapot', space: 'My Shop' })
+    expect(moved).toBeGreaterThan(1)
+    expect(await list()).toContainEqual({ name: 'my-shop', projects: ['teapot'], memory_count: moved, connected: false })
+    expect((await add({ tags: ['project:teapot', 'space:other'] })).tags).toEqual(['project:teapot', 'space:my-shop'])
+
+    await expect(demoRequest('POST', '/api/v1/spaces/rename', { from: 'my-shop', to: 'default' })).rejects.toMatchObject({ status: 409 })
+    await expect(demoRequest('POST', '/api/v1/spaces/move', { project: 'teapot', space: 'All' })).rejects.toMatchObject({ status: 422 })
+    expect(await demoRequest('POST', '/api/v1/spaces/rename', { from: 'my-shop', to: 'shop' })).toEqual({ renamed: moved + 1 })
+    expect((await list()).map(s => s.name)).toEqual(['default', 'shop'])
+  })
+
+  it('files a memory without a project in the space it was made in, and personal ones in none', async () => {
+    expect((await add({ space: 'work' })).tags).toEqual(['space:work'])
+    expect((await add({ space: 'work', layer: 'personal' })).tags).toEqual([])
+  })
 })
