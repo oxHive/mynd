@@ -27,7 +27,7 @@
     "d3-hierarchy": "^3",
     "d3-selection": "^3",
     "d3-zoom": "^3",
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "marked": "^18.4.4",
     "pinia": "^4.1.0",
     "vue": "^3.5.46"
