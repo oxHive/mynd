@@ -3580,3 +3580,157 @@ async fn every_row_write_stores_workspace_for_space() {
         assert_eq!(m.layer, "workspace", "{}", m.id);
     }
 }
+
+async fn put_tagged(s: &SqliteStore, id: &str, layer: &str, tags: &[&str]) {
+    let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+    let row = NewMemoryRow {
+        layer,
+        ..test_row(id, id, "c", &tags)
+    };
+    s.store(&row).await.unwrap();
+}
+
+async fn stored_tags(s: &SqliteStore, id: &str) -> Vec<String> {
+    s.recall_by_id(id).await.unwrap().unwrap().tags
+}
+
+#[tokio::test]
+async fn untagged_space_memories_count_as_default() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:legacy"]).await;
+    put_tagged(&s, "mem_2", "personal", &["project:mine"]).await;
+    let space = async |p| s.project_space(p, None).await.unwrap();
+    assert_eq!(space("legacy").await.as_deref(), Some("default"));
+    assert_eq!(space("nothing").await, None);
+    assert_eq!(space("mine").await, None, "personal memories have no space");
+    let others = s.project_space("legacy", Some("mem_1")).await.unwrap();
+    assert_eq!(others, None);
+}
+
+#[tokio::test]
+async fn a_split_project_is_in_the_space_with_most_memories() {
+    let (s, _dir) = make_store().await;
+    for (id, space) in [
+        ("mem_1", "a"),
+        ("mem_2", "b"),
+        ("mem_3", "b"),
+        ("mem_4", "a"),
+    ] {
+        let tags = ["project:p".to_string(), format!("space:{space}")];
+        s.restore(&test_row(id, id, "c", &tags), None)
+            .await
+            .unwrap();
+    }
+    let space = s.project_space("p", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("a"), "a tie goes to the first name");
+    let space = s.project_space("p", Some("mem_1")).await.unwrap();
+    assert_eq!(space.as_deref(), Some("b"));
+}
+
+#[tokio::test]
+async fn a_new_memory_joins_its_projects_existing_space() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:mynd", "space:oxhive"]).await;
+    put_tagged(&s, "mem_2", "space", &["project:mynd", "space:work"]).await;
+    assert_eq!(
+        stored_tags(&s, "mem_2").await,
+        ["project:mynd", "space:oxhive"]
+    );
+
+    let parent = "mem_00000000000000000000000000000001";
+    put_tagged(&s, parent, "space", &["project:mynd"]).await;
+    let tags = ["project:mynd".to_string()];
+    s.store_with_parent(&test_row("mem_3", "c", "c", &tags), parent, "a child")
+        .await
+        .unwrap();
+    assert_eq!(
+        stored_tags(&s, "mem_3").await,
+        ["project:mynd", "space:oxhive"]
+    );
+}
+
+#[tokio::test]
+async fn a_memory_joining_a_default_project_carries_no_other_space() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:legacy"]).await;
+    put_tagged(&s, "mem_2", "space", &["project:legacy", "space:work"]).await;
+    let space = s.project_space("legacy", Some("mem_1")).await.unwrap();
+    assert_eq!(space.as_deref(), Some("default"));
+}
+
+#[tokio::test]
+async fn update_without_space_tag_keeps_the_space() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:mynd", "space:oxhive"]).await;
+    let tags = ["project:mynd".to_string(), "topic:x".to_string()];
+    s.update("mem_1", "t", "c", &tags).await.unwrap();
+    let want = ["project:mynd", "space:oxhive", "topic:x"];
+    assert_eq!(stored_tags(&s, "mem_1").await, want);
+
+    s.remove_tags("mem_1", &["space:oxhive".into(), "topic:x".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        stored_tags(&s, "mem_1").await,
+        ["project:mynd", "space:oxhive"]
+    );
+}
+
+#[tokio::test]
+async fn changing_project_follows_the_new_projects_space() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_w", "space", &["project:wardn", "space:work"]).await;
+    put_tagged(&s, "mem_a", "space", &["project:mynd", "space:oxhive"]).await;
+    s.update("mem_a", "t", "c", &["project:wardn".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        stored_tags(&s, "mem_a").await,
+        ["project:wardn", "space:work"]
+    );
+}
+
+#[tokio::test]
+async fn personal_memories_never_carry_a_space() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "personal", &["space:oxhive", "x"]).await;
+    assert_eq!(stored_tags(&s, "mem_1").await, ["x"]);
+    s.add_tags("mem_1", &["space:oxhive".into()]).await.unwrap();
+    assert_eq!(stored_tags(&s, "mem_1").await, ["x"]);
+}
+
+#[tokio::test]
+async fn two_space_tags_are_rejected() {
+    let (s, _dir) = make_store().await;
+    let tags = ["space:a".to_string(), "space:b".to_string()];
+    let err = s.check_tags(&tags).await.unwrap_err();
+    assert!(err.to_string().contains("at most one space:*"), "{err}");
+}
+
+#[tokio::test]
+async fn trimming_tags_at_start_moves_nothing() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_a", "space", &["project:mynd", "space:oxhive"]).await;
+    let tags = [
+        "project:mynd".into(),
+        "space:work".into(),
+        "topic: x".into(),
+    ];
+    s.restore(&test_row("mem_b", "b", "c", &tags), None)
+        .await
+        .unwrap();
+    s.trim_stored_tags().await.unwrap();
+    let want = ["project:mynd", "space:work", "topic:x"];
+    assert_eq!(stored_tags(&s, "mem_b").await, want);
+}
+
+#[tokio::test]
+async fn hive_apply_keeps_an_incoming_space_tag() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_a", "space", &["project:mynd", "space:oxhive"]).await;
+    let tags = ["project:mynd".to_string(), "space:work".to_string()];
+    s.store_with_timestamp(&test_row("mem_b", "b", "c", &tags), 1_700_000_000)
+        .await
+        .unwrap();
+    assert_eq!(stored_tags(&s, "mem_b").await, tags);
+}

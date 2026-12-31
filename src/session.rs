@@ -407,6 +407,8 @@ mod tests {
             project_name: "test-proj".to_string(),
             description: None,
             config_file: None,
+            project_dir: None,
+            space_overrides: Default::default(),
             max_tokens: max,
             recalls: recalls
                 .into_iter()

@@ -806,7 +806,7 @@ async fn get_tag_settings_returns_seeded_defaults_when_unset() {
 
     let predefined = body["predefined"].as_array().unwrap();
     for name in [
-        "project", "topic", "status", "lang", "kind", "scope", "part", "role",
+        "project", "topic", "status", "lang", "kind", "scope", "part", "role", "space",
     ] {
         assert!(
             predefined.iter().any(|v| v == name),

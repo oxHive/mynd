@@ -123,6 +123,7 @@ const NAMESPACES = {
   kind: { color: '#1d9e75', values: ['pattern', 'doc-mirror', 'snippet', 'decision'], values_mode: 'fixed', description: 'Nature of cross-project knowledge content: pattern, doc-mirror, snippet or decision.' },
   scope: { color: '#ba7517', values: ['team', 'individual'], values_mode: 'fixed', description: 'Who this memory is meant for: team or individual.' },
   role: { color: '#d4a72c', values: ['root', 'index'], values_mode: 'fixed', single_value: true, description: "A memory's place in the project's index tree: root or index. Absent on other memories." },
+  space: { color: '#6b8f71', values: [], single_value: true, description: 'Which space this memory belongs to. Set by Mynd from the project; do not set it by hand.' },
 }
 
 /** @param {number} now unix seconds; every date is counted back from it */

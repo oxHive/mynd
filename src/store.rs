@@ -587,6 +587,10 @@ pub(crate) fn default_tag_namespaces() -> Value {
             "color": "#d4a72c", "values": ["root", "index"], "values_mode": "fixed", "single_value": true,
             "description": "A memory's place in the project's index tree: root (the project's top-level index, loaded at session start, at most one per project per store) or index (a memory whose content is mainly [pointer text](child:mem_xxx) links to the memories under it). Absent on leaf memories."
         },
+        "space": {
+            "color": "#6b8f71", "values": [], "single_value": true,
+            "description": "Which space this memory belongs to. Set by Mynd from the project; do not set it by hand."
+        },
     })
 }
 
@@ -760,7 +764,9 @@ impl SqliteStore {
         // peer's root or on a parent `store_with_parent` let grow past
         // max_content_tokens.
         self.check_content_size(m.title, m.content).await?;
-        let tags = &normalize_tags(m.tags);
+        let tags = &self
+            .place_in_space(m.id, m.layer, None, normalize_tags(m.tags))
+            .await?;
         self.check_root_unique(m.id, tags).await?;
         self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
             .await
@@ -838,8 +844,10 @@ impl SqliteStore {
         parent_id: &str,
         pointer: &str,
     ) -> Result<ParentAppend> {
-        let tags = &normalize_tags(m.tags);
         let layer = &stored_layer(m.layer)?;
+        let tags = &self
+            .place_in_space(m.id, layer, None, normalize_tags(m.tags))
+            .await?;
         let m = &NewMemoryRow { tags, layer, ..*m };
         let pointer = validate_pointer(pointer)?;
         if parent_id == m.id {
@@ -1091,7 +1099,10 @@ impl SqliteStore {
             return Ok(false);
         };
         validate_tag_format(tags)?;
-        let tags = &self.tags_to_store(id, &current.tags, tags).await;
+        let tags = self.tags_to_store(id, &current.tags, tags).await;
+        let tags = &self
+            .place_in_space(id, &current.layer, Some(&current.tags), tags)
+            .await?;
         validate_tags_against_registry(self, tags).await?;
         self.check_root_unique(id, tags).await?;
         self.check_content_size(title, content).await?;
@@ -1148,6 +1159,9 @@ impl SqliteStore {
         let wanted = self
             .tags_to_store(id, &current.tags, &edit(&current.tags)?)
             .await;
+        let wanted = self
+            .place_in_space(id, &current.layer, Some(&current.tags), wanted)
+            .await?;
         // A removal must work on a memory whose other tags break a newer rule.
         if wanted.iter().any(|t| !current.tags.contains(t)) {
             validate_tags_against_registry(self, &wanted).await?;
@@ -1171,6 +1185,73 @@ impl SqliteStore {
         journal_tx(&tx, id, &current.content, now).await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// The space of `project`, from its space-layer memories other than
+    /// `except_id`; those without a space tag are in the default space. `None`
+    /// when it has none. If sync left the project in two spaces, the one with
+    /// the most memories wins.
+    pub async fn project_space(
+        &self,
+        project: &str,
+        except_id: Option<&str>,
+    ) -> Result<Option<String>> {
+        let mut rows = self
+            .conn
+            .query(
+                "SELECT COALESCE((SELECT substr(s.tag, 7) FROM memory_tags s
+                                  WHERE s.memory_id = m.id AND s.tag LIKE 'space:%'
+                                  ORDER BY s.tag LIMIT 1), ?3) AS space
+                 FROM memories m JOIN memory_tags t ON t.memory_id = m.id AND t.tag = ?1
+                 WHERE m.layer = 'workspace' AND m.id != ?2
+                 GROUP BY space ORDER BY COUNT(*) DESC, space LIMIT 1",
+                params![
+                    normalize_tag(&format!("project:{project}")),
+                    except_id.unwrap_or_default(),
+                    crate::space::DEFAULT_SPACE
+                ],
+            )
+            .await?;
+        match rows.next().await? {
+            Some(row) => Ok(Some(row.get(0)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// `tags` with the `space:` tag the memory must have, so that a project is
+    /// never split: the space its project's other memories are in, else the
+    /// one `tags` names, else the one it has now (`stored`). Only space-layer
+    /// memories have a space. Local writes only: sync and import keep tags as sent.
+    pub(crate) async fn place_in_space(
+        &self,
+        id: &str,
+        layer: &str,
+        stored: Option<&[String]>,
+        mut tags: Vec<String>,
+    ) -> Result<Vec<String>> {
+        use crate::space::{count_space_tags, normalize, set_space_tag, space_tag};
+        if layer.parse::<crate::model::Layer>()? != crate::model::Layer::Space {
+            set_space_tag(&mut tags, None);
+            return Ok(tags);
+        }
+        let project = tags
+            .iter()
+            .find_map(|t| t.strip_prefix("project:").map(str::to_string));
+        let home = match project {
+            Some(p) => self.project_space(&p, Some(id)).await?,
+            None => None,
+        };
+        let now_in = stored.and_then(space_tag);
+        let space = match (home, space_tag(&tags)) {
+            (Some(home), _) => Some(home),
+            // Two at once: the tag rules reject them.
+            _ if count_space_tags(&tags) > 1 => return Ok(tags),
+            (None, Some(named)) if Some(named) != now_in => Some(normalize(named)?),
+            (None, _) => now_in.map(str::to_string),
+        };
+        set_space_tag(&mut tags, space.as_deref());
+        tags.sort_unstable();
+        Ok(tags)
     }
 
     /// `wanted` as an edit of a memory with the `stored` tags saves it: new

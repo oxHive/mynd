@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MAX_TOKENS: usize = 2000;
@@ -24,6 +25,10 @@ pub struct MyndConfig {
     pub description: Option<String>,
     /// The `.mynd.toml` / `.hivemind.toml` that was read, if any.
     pub config_file: Option<PathBuf>,
+    /// The project's folder; `None` when there is no project.
+    pub project_dir: Option<PathBuf>,
+    /// `[spaces]` in the global config: project name to space name.
+    pub space_overrides: BTreeMap<String, String>,
     pub max_tokens: usize,
     pub recalls: Vec<Recall>,
     pub file_open_rule_count: usize,
@@ -389,6 +394,8 @@ struct RawGlobal {
     tags: RawTags,
     #[serde(default)]
     hive: RawHive,
+    #[serde(default)]
+    spaces: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -678,11 +685,34 @@ pub fn load_config_with_global(
         project_name,
         description,
         config_file: project_file,
+        project_dir: project_root.map(Path::to_path_buf),
+        space_overrides: space_overrides(raw_global.spaces),
         max_tokens,
         recalls,
         file_open_rule_count: raw_project.hooks.on_file_open.rules.len(),
         mention_trigger_count: raw_project.hooks.on_mention.triggers.len(),
     })
+}
+
+/// `[spaces]` as project and space names are stored. A line whose space name
+/// can't be used is skipped, so it can't take the other projects down with it.
+fn space_overrides(raw: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    raw.into_iter()
+        .filter_map(|(project, space)| match crate::space::normalize(&space) {
+            Ok(space) => Some((project.trim().to_lowercase(), space)),
+            Err(e) => {
+                tracing::warn!("[spaces] {project} = {space:?} ignored: {e}");
+                None
+            }
+        })
+        .collect()
+}
+
+/// The `[spaces]` table of the global config; empty when there is no file.
+pub fn load_space_overrides(global_path: &Path) -> Result<BTreeMap<String, String>> {
+    let raw: RawGlobal = toml::from_str(&read_global_config_text(global_path)?)
+        .with_context(|| format!("parsing {}", global_path.display()))?;
+    Ok(space_overrides(raw.spaces))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2479,6 +2509,49 @@ mod tests {
         assert_eq!(
             resolve_project(&link_home.join("other"), &link_home),
             Some(real.join("other"))
+        );
+    }
+
+    #[test]
+    fn space_overrides_load_normalized() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        assert!(load_space_overrides(&path).unwrap().is_empty());
+        fs::write(
+            &path,
+            "[spaces]\nMynd = \"OxHive\"\n\"A b\" = \"My Work\"\n",
+        )
+        .unwrap();
+        let want = [("a b", "my-work"), ("mynd", "oxhive")];
+        let got = load_space_overrides(&path).unwrap();
+        assert!(got.iter().map(|(k, v)| (k.as_str(), v.as_str())).eq(want));
+        let config = load_config_with_global(Some(tmp.path()), &path).unwrap();
+        assert_eq!(config.space_overrides, got);
+        assert_eq!(config.project_dir.as_deref(), Some(tmp.path()));
+    }
+
+    // One bad line must not take the other projects' spaces, or session start, down with it.
+    #[test]
+    fn a_reserved_space_name_in_the_config_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, "[spaces]\nmynd = \"all\"\nwardn = \"oxhive\"\n").unwrap();
+        let got = load_space_overrides(&path).unwrap();
+        assert_eq!(got.into_keys().collect::<Vec<_>>(), ["wardn"]);
+    }
+
+    #[test]
+    fn a_worktree_resolves_to_its_main_checkouts_parent_space() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("oxhive").join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = home.join("trees").join("feat");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        let project = resolve_project(&wt, &home).unwrap();
+        assert_eq!(
+            crate::space::parent_folder_space(&project, &home).as_deref(),
+            Some("oxhive")
         );
     }
 }
