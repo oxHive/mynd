@@ -108,12 +108,16 @@ pub fn cmd_init() -> Result<()> {
         for client in &installed {
             println!();
             if super::common::confirm(&format!("Register Mynd with {client}?"), false)? {
-                if *client == "claude" {
-                    super::install_claude_plugin()?;
+                let result = if *client == "claude" {
+                    super::install_claude_plugin()
                 } else {
-                    super::cmd_mcp_install(client)?;
+                    super::cmd_mcp_install(client)
+                };
+                // One client's broken config must not stop the others.
+                match result {
+                    Ok(()) => registered = true,
+                    Err(e) => eprintln!("Could not register Mynd with {client}: {e:#}"),
                 }
-                registered = true;
             }
         }
     }
@@ -209,9 +213,7 @@ pub(crate) fn detect_registered_clients(home: &Path) -> Vec<&'static str> {
     }
 
     // OpenCode global config
-    let xdg_config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+    let xdg_config = crate::config::xdg_config_home().unwrap_or_else(|| home.join(".config"));
     let opencode_cfg = xdg_config.join("opencode").join("opencode.json");
     if opencode_cfg.exists()
         && let Ok(contents) = std::fs::read_to_string(&opencode_cfg)
@@ -350,11 +352,38 @@ pub(crate) fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     // Per-process name: the MCP server and the session hook can start together
     // and both write the same file.
     let tmp = parent.join(format!(".{file_name}.{}.mynd-tmp", std::process::id()));
-    std::fs::write(&tmp, contents)?;
-    if let Ok(meta) = std::fs::metadata(path) {
-        std::fs::set_permissions(&tmp, meta.permissions())?;
+    let old = std::fs::metadata(path).ok();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Some(old) = &old {
+        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+        // The file may hold tokens: the copy is never readable by more people.
+        opts.mode(old.mode() & 0o777);
     }
-    std::fs::rename(&tmp, path)?;
+    let replace = || -> std::io::Result<()> {
+        let mut f = opts.open(&tmp)?;
+        if let Some(old) = &old {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt as _;
+                // Under sudo the file must stay the user's. Best effort.
+                let _ = std::os::unix::fs::fchown(&f, Some(old.uid()), Some(old.gid()));
+            }
+            f.set_permissions(old.permissions())?;
+        }
+        f.write_all(contents.as_bytes())?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    };
+    if let Err(e) = replace() {
+        let _ = std::fs::remove_file(&tmp);
+        // A file that is its own mount (dev containers) can't be replaced, only rewritten.
+        if e.kind() != std::io::ErrorKind::ResourceBusy {
+            return Err(e.into());
+        }
+        std::fs::write(path, contents)?;
+    }
     Ok(())
 }
 

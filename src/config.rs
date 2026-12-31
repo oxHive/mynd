@@ -564,9 +564,16 @@ pub fn project_name_for(dir: &Path) -> String {
         .join("-")
 }
 
+/// `XDG_CONFIG_HOME`, if set. The XDG spec treats an empty value as unset.
+pub(crate) fn xdg_config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+}
+
 fn config_base() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg);
+    if let Some(xdg) = xdg_config_home() {
+        return xdg;
     }
     std::env::var_os("HOME")
         .map(PathBuf::from)

@@ -142,6 +142,19 @@ async fn tag_namespace_registry_backfills_namespace_added_to_code_after_last_sav
     assert_eq!(registry["project"]["color"], "#4a9eff");
 }
 
+// Hive publishes a hash of this JSON, so its key order must not vary between versions.
+#[tokio::test]
+async fn tag_namespace_registry_has_sorted_keys() {
+    let (s, _dir) = make_store().await;
+    s.set_meta("tag_namespaces", r#"{"zz":{"b":1,"a":2},"aa":{}}"#)
+        .await
+        .unwrap();
+    let registry = s.tag_namespace_registry().await;
+    let mut sorted = registry.clone();
+    sorted.sort_all_objects();
+    assert_eq!(registry.to_string(), sorted.to_string());
+}
+
 #[tokio::test]
 async fn tag_namespace_registry_lets_stored_customization_win_over_default() {
     let (s, _dir) = make_store().await;

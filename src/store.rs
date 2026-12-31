@@ -2108,13 +2108,15 @@ impl SqliteStore {
     /// left untouched) still win over the code default.
     pub async fn tag_namespace_registry(&self) -> Value {
         let defaults = default_tag_namespaces();
-        match self.get_meta("tag_namespaces").await {
+        let mut registry = match self.get_meta("tag_namespaces").await {
             Ok(Some(s)) => match serde_json::from_str::<Value>(&s) {
                 Ok(stored) => merge_tag_namespaces(defaults, stored),
                 Err(_) => defaults,
             },
             _ => defaults,
-        }
+        };
+        registry.sort_all_objects(); // the Hive manifest hashes this JSON
+        registry
     }
 
     /// The max-content-tokens guardrail (see `DEFAULT_MAX_CONTENT_TOKENS`),

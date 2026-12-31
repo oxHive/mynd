@@ -306,8 +306,7 @@ fn check_started(
 
 #[cfg(target_os = "linux")]
 fn systemd_unit_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
+    crate::config::xdg_config_home()
         .unwrap_or_else(|| home_dir().join(".config"))
         .join("systemd")
         .join("user")
