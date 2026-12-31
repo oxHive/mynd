@@ -75,8 +75,10 @@ pub async fn resolve(
     if let Some(space) = store.project_space(&project, None).await? {
         return Ok(space);
     }
+    // Project folders are canonical; HOME may be a symlink.
+    let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     Ok(project_dir
-        .and_then(|dir| parent_folder_space(dir, home))
+        .and_then(|dir| parent_folder_space(dir, &home))
         .or_else(|| fallback.map(str::to_string))
         .unwrap_or_else(|| DEFAULT_SPACE.to_string()))
 }
@@ -219,5 +221,22 @@ mod tests {
         let moved = reconcile(&s, &over).await.unwrap();
         assert_eq!(moved, [("mynd".to_string(), "oxhive".to_string(), 1)]);
         assert!(reconcile(&s, &over).await.unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_symlinked_home_is_not_a_space() {
+        let (s, dir) = make_store().await;
+        let real = dir.path().canonicalize().unwrap().join("real");
+        std::fs::create_dir_all(real.join("mynd")).unwrap();
+        let home = dir.path().join("home");
+        std::os::unix::fs::symlink(&real, &home).unwrap();
+        // Project folders are canonical, HOME need not be.
+        let project = real.join("mynd");
+        let none = BTreeMap::new();
+        let got = resolve(&s, "mynd", &none, Some(&project), &home, None)
+            .await
+            .unwrap();
+        assert_eq!(got, "default");
     }
 }

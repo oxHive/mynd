@@ -7,6 +7,7 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(crate) const SERVER_INSTRUCTIONS: &str = "Mynd is the user's persistent memory for their projects. At the start of a session, unless a <mynd-context> block is already in context, call mynd_session_start with the absolute path of the current project when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd; otherwise do not call it. If the Mynd tools fail to start, say so once and continue without memory. Never store a memory without the user's confirmation.";
@@ -218,6 +219,24 @@ pub struct Mynd {
     org_sync_trigger: Option<Arc<tokio::sync::Notify>>,
     events: Option<tokio::sync::broadcast::Sender<serde_json::Value>>,
     hive_identity: Option<crate::hive::identity::DeviceIdentity>,
+    scope: Arc<std::sync::RwLock<Option<SessionScope>>>,
+    global_config: PathBuf,
+}
+
+/// The project an MCP session works in.
+#[derive(Debug, Clone)]
+pub struct SessionScope {
+    pub project: String,
+    pub project_dir: PathBuf,
+}
+
+impl SessionScope {
+    fn from_config(config: &crate::config::MyndConfig) -> Option<Self> {
+        Some(Self {
+            project: config.project_name.clone(),
+            project_dir: config.project_dir.clone()?,
+        })
+    }
 }
 
 impl Mynd {
@@ -230,6 +249,9 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            // Never the config of whoever runs the tests.
+            global_config: PathBuf::from("/nonexistent/config.toml"),
         }
     }
 
@@ -241,6 +263,8 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            global_config: crate::config::global_config_path(),
         }
     }
 
@@ -252,6 +276,8 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            global_config: crate::config::global_config_path(),
         }
     }
 
@@ -284,6 +310,73 @@ impl Mynd {
     pub fn with_hive(mut self, identity: crate::hive::identity::DeviceIdentity) -> Self {
         self.hive_identity = Some(identity);
         self
+    }
+
+    /// Puts the session in the project `dir` belongs to, if any. For stdio
+    /// servers, which agents start in the project folder.
+    pub fn with_session_dir(self, dir: &Path) -> Self {
+        match crate::config::load_config(dir) {
+            Ok(config) => self.set_scope(&config),
+            Err(e) => tracing::warn!("no session project for {}: {e:#}", dir.display()),
+        }
+        self
+    }
+
+    pub fn with_global_config(mut self, path: PathBuf) -> Self {
+        self.global_config = path;
+        self
+    }
+
+    fn set_scope(&self, config: &crate::config::MyndConfig) {
+        *self.scope.write().unwrap() = SessionScope::from_config(config);
+    }
+
+    /// The space of the session's project; `None` outside a project.
+    pub(crate) async fn session_space(&self) -> anyhow::Result<Option<String>> {
+        let Some(scope) = self.scope.read().unwrap().clone() else {
+            return Ok(None);
+        };
+        let dir = Some(scope.project_dir.as_path());
+        let space = self.resolve_space(&scope.project, dir, None).await?;
+        Ok(Some(space))
+    }
+
+    async fn resolve_space(
+        &self,
+        project: &str,
+        project_dir: Option<&Path>,
+        fallback: Option<&str>,
+    ) -> anyhow::Result<String> {
+        let overrides =
+            crate::config::load_space_overrides(&self.global_config).unwrap_or_else(|e| {
+                tracing::warn!("ignoring [spaces]: {e:#}");
+                Default::default()
+            });
+        let home = crate::config::home_dir();
+        crate::space::resolve(
+            &self.store,
+            project,
+            &overrides,
+            project_dir,
+            &home,
+            fallback,
+        )
+        .await
+    }
+
+    /// The space a new memory with `tags` belongs in: its project's, else the session's.
+    async fn space_for(&self, tags: &[String]) -> anyhow::Result<Option<String>> {
+        let session = self.session_space().await?;
+        let Some(project) = tags.iter().find_map(|t| t.strip_prefix("project:")) else {
+            return Ok(session);
+        };
+        let scope = self.scope.read().unwrap().clone();
+        let dir = scope
+            .filter(|s| s.project.to_lowercase() == project)
+            .map(|s| s.project_dir);
+        self.resolve_space(project, dir.as_deref(), session.as_deref())
+            .await
+            .map(Some)
     }
 
     fn notify_change(&self) {
@@ -426,11 +519,19 @@ impl Mynd {
             }
         };
 
+        let mut tags = crate::store::normalize_tags(&p.tags);
+        if parsed_layer == crate::model::Layer::Space {
+            let space = self
+                .space_for(&tags)
+                .await
+                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+            crate::space::set_space_tag(&mut tags, space.as_deref());
+        }
         let row = crate::store::NewMemoryRow {
             id: &id,
             title: &p.title,
             content: &p.content,
-            tags: &p.tags,
+            tags: &tags,
             token_count: p.token_count,
             layer,
             memory_type,
@@ -1112,6 +1213,7 @@ impl Mynd {
 
         let config = crate::config::load_config(&canon)
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        self.set_scope(&config);
 
         let result =
             crate::session::execute_session_start(&config, &self.store, self.org_store.as_deref())

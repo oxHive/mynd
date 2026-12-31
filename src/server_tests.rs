@@ -2756,3 +2756,57 @@ async fn memory_store_accepts_space_and_reports_space() {
         assert_eq!(recalled["layer"], "space");
     }
 }
+
+async fn stored_tags(hm: &Mynd, tags: &[&str]) -> Vec<String> {
+    let out = store_mem(hm, "t", "c", tags, None).await;
+    let id = out["id"].as_str().unwrap();
+    hm.store.recall_by_id(id).await.unwrap().unwrap().tags
+}
+
+/// `<dir>/oxhive/mynd`, a project folder in the space folder `oxhive`.
+fn project_dir(dir: &TempDir) -> std::path::PathBuf {
+    let project = dir.path().join("oxhive").join("mynd");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(".mynd.toml"), "").unwrap();
+    project
+}
+
+#[tokio::test]
+async fn store_without_project_uses_the_session_space() {
+    let (hm, d) = test_mynd().await;
+    let hm = hm.with_session_dir(&project_dir(&d));
+    assert_eq!(stored_tags(&hm, &[]).await, ["space:oxhive"]);
+    // A project new to Mynd starts in the session's space too.
+    let tags = stored_tags(&hm, &["project:other"]).await;
+    assert_eq!(tags, ["project:other", "space:oxhive"]);
+}
+
+#[tokio::test]
+async fn store_follows_the_config_override_for_a_new_project() {
+    let (hm, d) = test_mynd().await;
+    let config = d.path().join("config.toml");
+    std::fs::write(&config, "[spaces]\nwardn = \"work\"\n").unwrap();
+    let hm = hm
+        .with_session_dir(&project_dir(&d))
+        .with_global_config(config);
+    let tags = stored_tags(&hm, &["Project: Wardn"]).await;
+    assert_eq!(tags, ["project:wardn", "space:work"]);
+}
+
+#[tokio::test]
+async fn a_session_without_scope_stores_in_the_default_space() {
+    let (hm, _d) = test_mynd().await;
+    assert_eq!(stored_tags(&hm, &["project:x"]).await, ["project:x"]);
+    assert!(stored_tags(&hm, &[]).await.is_empty());
+}
+
+#[tokio::test]
+async fn session_start_sets_the_scope() {
+    let (hm, d) = test_mynd().await;
+    hm.do_session_start(SessionStartInput {
+        project_path: project_dir(&d).to_string_lossy().into_owned(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(stored_tags(&hm, &[]).await, ["space:oxhive"]);
+}

@@ -202,6 +202,11 @@ async fn run_server() -> Result<()> {
         }
     }
 
+    // Agents start a stdio server in the folder they work in.
+    if let Ok(dir) = std::env::current_dir() {
+        service = service.with_session_dir(&dir);
+    }
+
     tracing::info!("Mynd MCP server starting on stdio");
     let server = service
         .serve((tokio::io::stdin(), tokio::io::stdout()))
