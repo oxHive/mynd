@@ -81,6 +81,22 @@ pub async fn resolve(
         .unwrap_or_else(|| DEFAULT_SPACE.to_string()))
 }
 
+/// Moves each project named in `[spaces]` to the space its line says. Returns
+/// (project, space, memories moved) for the lines that moved something.
+pub async fn reconcile(
+    store: &SqliteStore,
+    overrides: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String, usize)>> {
+    let mut out = Vec::new();
+    for (project, space) in overrides {
+        let moved = store.retag_project_space(project, space).await?.len();
+        if moved > 0 {
+            out.push((project.clone(), space.clone(), moved));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +194,30 @@ mod tests {
                 .unwrap();
             assert_eq!(got, want, "{project} {dir:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn reconcile_moves_a_stray_memory_and_is_idempotent() {
+        let (s, _dir) = make_store().await;
+        put(&s, "mem_1", &["project:mynd", "space:oxhive"]).await;
+        put(&s, "mem_2", &["project:mynd"]).await;
+        let tags = ["project:mynd".to_string()];
+        let stray = NewMemoryRow {
+            id: "mem_3",
+            title: "stray",
+            content: "c",
+            tags: &tags,
+            token_count: None,
+            layer: "workspace",
+            memory_type: "project",
+        };
+        s.restore(&stray, None).await.unwrap();
+        let over = BTreeMap::from([
+            ("mynd".to_string(), "oxhive".to_string()),
+            ("absent".to_string(), "work".to_string()),
+        ]);
+        let moved = reconcile(&s, &over).await.unwrap();
+        assert_eq!(moved, [("mynd".to_string(), "oxhive".to_string(), 1)]);
+        assert!(reconcile(&s, &over).await.unwrap().is_empty());
     }
 }

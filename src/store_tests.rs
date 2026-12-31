@@ -3734,3 +3734,84 @@ async fn hive_apply_keeps_an_incoming_space_tag() {
         .unwrap();
     assert_eq!(stored_tags(&s, "mem_b").await, tags);
 }
+
+#[tokio::test]
+async fn retag_moves_every_memory_of_the_project_at_once() {
+    let (s, _dir) = make_store().await;
+    for id in ["mem_1", "mem_2", "mem_3"] {
+        put_tagged(&s, id, "space", &["project:mynd"]).await;
+    }
+    put_tagged(&s, "mem_w", "space", &["project:wardn"]).await;
+    put_tagged(&s, "mem_p", "personal", &["project:mynd"]).await;
+    let before = s.recall_by_id("mem_1").await.unwrap().unwrap();
+
+    let moved = s.retag_project_space("mynd", "oxhive").await.unwrap();
+    assert_eq!(moved, ["mem_1", "mem_2", "mem_3"]);
+    for id in &moved {
+        assert_eq!(stored_tags(&s, id).await, ["project:mynd", "space:oxhive"]);
+    }
+    assert_eq!(stored_tags(&s, "mem_w").await, ["project:wardn"]);
+    assert_eq!(stored_tags(&s, "mem_p").await, ["project:mynd"]);
+    let after = s.recall_by_id("mem_1").await.unwrap().unwrap();
+    assert!(after.updated_at > before.updated_at, "peers must take it");
+    let hash = compute_hive_content_hash("mem_1", "c", &after.tags, "workspace", "project");
+    let mut rows = s
+        .conn
+        .query(
+            "SELECT hive_content_hash FROM memories WHERE id = 'mem_1'",
+            (),
+        )
+        .await
+        .unwrap();
+    let stored: String = rows.next().await.unwrap().unwrap().get(0).unwrap();
+    assert_eq!(stored, hash);
+
+    let again = s.retag_project_space("mynd", "oxhive").await.unwrap();
+    assert!(again.is_empty());
+    let back = s.retag_project_space("mynd", "default").await.unwrap();
+    assert_eq!(back.len(), 3);
+    assert_eq!(stored_tags(&s, "mem_1").await, ["project:mynd"]);
+}
+
+#[tokio::test]
+async fn rename_onto_an_existing_space_is_refused() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:a", "space:work"]).await;
+    put_tagged(&s, "mem_2", "space", &["project:b", "space:oxhive"]).await;
+    let err = s.rename_space("oxhive", "work").await.unwrap_err();
+    assert!(err.is::<SpaceExists>());
+    assert_eq!(
+        stored_tags(&s, "mem_2").await,
+        ["project:b", "space:oxhive"]
+    );
+    assert_eq!(s.rename_space("oxhive", "ox").await.unwrap(), ["mem_2"]);
+    assert_eq!(stored_tags(&s, "mem_2").await, ["project:b", "space:ox"]);
+}
+
+#[tokio::test]
+async fn renaming_default_moves_untagged_memories() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:legacy"]).await;
+    put_tagged(&s, "mem_p", "personal", &[]).await;
+    assert_eq!(s.rename_space("default", "home").await.unwrap(), ["mem_1"]);
+    let space = s.project_space("legacy", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("home"));
+    assert!(stored_tags(&s, "mem_p").await.is_empty());
+}
+
+#[tokio::test]
+async fn list_spaces_groups_projects() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:mynd", "space:oxhive"]).await;
+    put_tagged(&s, "mem_2", "space", &["project:mynd"]).await;
+    put_tagged(&s, "mem_3", "space", &["project:legacy"]).await;
+    put_tagged(&s, "mem_4", "space", &["space:oxhive"]).await;
+    put_tagged(&s, "mem_p", "personal", &["project:mine"]).await;
+    let space = |name: &str, project: &str, memory_count| SpaceSummary {
+        name: name.into(),
+        projects: vec![project.into()],
+        memory_count,
+    };
+    let want = [space("default", "legacy", 1), space("oxhive", "mynd", 3)];
+    assert_eq!(s.list_spaces().await.unwrap(), want);
+}
