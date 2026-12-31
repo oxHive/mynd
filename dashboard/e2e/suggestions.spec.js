@@ -94,7 +94,7 @@ test('Reject all by keyboard clears the bar and keeps a place for the focus', as
 
 test('with audit fixes waiting, Review opens the audit panel', async ({ page, api }) => {
   await page.route('**/api/v1/audit-proposals*', route => route.fulfill({ json: { proposals: [{
-    id: 'p1', project: 'e2e', layer: 'workspace', kind: 'stale-pointer', status: 'pending', summary: 'Fix it', reason: 'why', ops: [], base: {}, created_at: 1,
+    id: 'p1', project: 'e2e', layer: 'space', kind: 'stale-pointer', status: 'pending', summary: 'Fix it', reason: 'why', ops: [], base: {}, created_at: 1,
   }] } }))
   await seed(page, api)
   await expect(page.getByText('1 audit fix and 3 connection suggestions pending review')).toBeVisible()

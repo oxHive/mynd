@@ -29,7 +29,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleDocClick, true
 const LAYERS = [
   { label: 'All', value: 'all' },
   { label: 'Personal', value: 'personal' },
-  { label: 'Workspace', value: 'workspace' },
+  { label: 'Space', value: 'space' },
   { label: 'Org', value: 'org' },
 ]
 // Without [org_sync] on the server, no memory can be in the org layer.

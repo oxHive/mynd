@@ -123,6 +123,7 @@ const NAMESPACES = {
   kind: { color: '#1d9e75', values: ['pattern', 'doc-mirror', 'snippet', 'decision'], values_mode: 'fixed', description: 'Nature of cross-project knowledge content: pattern, doc-mirror, snippet or decision.' },
   scope: { color: '#ba7517', values: ['team', 'individual'], values_mode: 'fixed', description: 'Who this memory is meant for: team or individual.' },
   role: { color: '#d4a72c', values: ['root', 'index'], values_mode: 'fixed', single_value: true, description: "A memory's place in the project's index tree: root or index. Absent on other memories." },
+  space: { color: '#6b8f71', values: [], single_value: true, description: 'Which space this memory belongs to. Set by Mynd from the project; do not set it by hand.' },
 }
 
 /** @param {number} now unix seconds; every date is counted back from it */
@@ -137,7 +138,7 @@ export function sampleData(now) {
       created_at: ago(created + offset), updated_at: ago(updated + offset), token_count: tokensOf(title, text),
     }
   }
-  const memories = [...WORKSPACE.map(memory('workspace')), ...PERSONAL.map(memory('personal'))]
+  const memories = [...WORKSPACE.map(memory('space')), ...PERSONAL.map(memory('personal'))]
   const byKey = key => memories.find(m => m.id === idFor(key))
 
   // Connections written as links in the text are added by demoApi.js, as Mynd does. These are the others.
@@ -168,7 +169,7 @@ export function sampleData(now) {
 
   const ops = byKey('tea-ops')
   const proposals = [{
-    id: 'prop_sample_1', project: 'teapot', layer: 'workspace', kind: 'stale-pointer', status: 'pending', base: { [ops.id]: ops.content },
+    id: 'prop_sample_1', project: 'teapot', layer: 'space', kind: 'stale-pointer', status: 'pending', base: { [ops.id]: ops.content },
     summary: 'Say how long backups are kept in the pointer', created_at: ago(0.6),
     reason: 'The backups memory now says how long copies are kept, and the pointer to it does not.',
     ops: [{

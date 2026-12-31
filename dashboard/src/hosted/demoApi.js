@@ -54,8 +54,35 @@ function syncEdges(m) {
 const projectOf = tags => tags.find(t => t.startsWith('project:'))?.slice(8)
 const cleanTags = tags => [...new Set(tags.map(cleanTag))].sort()
 
+// Each project is in one space: see place_in_space in src/store.rs. No space: tag is the default space.
+const spaceOf = m => m.tags.find(t => t.startsWith('space:'))?.slice(6) ?? 'default'
+const inSpace = (tags, space) => cleanTags([...tags.filter(t => !t.startsWith('space:')), ...(space && space !== 'default' ? ['space:' + space] : [])])
+
+function placed(m, tags) {
+  if (m.layer !== 'space') return inSpace(tags)
+  const project = projectOf(tags)
+  const home = project && db.memories.find(x => x.id !== m.id && x.layer === 'space' && projectOf(x.tags) === project)
+  return inSpace(tags, spaceOf(home || { tags: tags.some(t => t.startsWith('space:')) ? tags : m.tags }))
+}
+
+function spaceName(raw) {
+  const name = raw.toLowerCase().split(/\s+/).filter(Boolean).join('-')
+  if (!name) fail(422, 'a space needs a name')
+  if (name === 'all') fail(422, '"all" is reserved and can\'t name a space')
+  if (new TextEncoder().encode(name).length > 122) fail(422, 'a space name is too long: max 122 chars')
+  return name
+}
+
+const spaceMemories = keep => db.memories.filter(m => m.layer === 'space' && keep(m))
+
+function retag(memories, space) {
+  for (const m of memories) Object.assign(m, { tags: inSpace(m.tags, space), updated_at: Math.max(now(), m.updated_at + 1) })
+  changed()
+  return memories.length
+}
+
 function write(m, fields) {
-  const next = { ...m, ...fields, tags: cleanTags(fields.tags ?? m.tags) }
+  const next = { ...m, ...fields, tags: placed(m, cleanTags(fields.tags ?? m.tags)) }
   const ownText = next.content.split('\n').filter(l => !/^- \[[^\]]+\]\(child:mem_[0-9a-f]{32}\)\s*$/.test(l)).join('\n')
   const tokens = tokensOf(next.title, ownText)
   if (tokens > db.maxContentTokens) fail(422, `content is ${tokens} tokens, exceeds max_content_tokens (${db.maxContentTokens}). Split it into smaller memories.`)
@@ -114,8 +141,9 @@ function tree(project, layer) {
 const ROUTES = [
   ['GET', /^memories$/, () => ({ count: db.memories.length, memories: newestFirst(db.memories, 'updated_at') })],
   ['POST', /^memories$/, ({ body }) => {
-    const m = { id: newId('mem_'), created_at: now(), layer: body.layer ?? 'workspace', memory_type: body.memory_type ?? 'project', tags: [] }
-    return { id: write(m, { title: body.title, content: body.content, tags: body.tags ?? [] }).id }
+    const m = { id: newId('mem_'), created_at: now(), layer: body.layer ?? 'space', memory_type: body.memory_type ?? 'project', tags: [] }
+    const tags = body.tags ?? []
+    return { id: write(m, { title: body.title, content: body.content, tags: body.space ? inSpace(tags, spaceName(body.space)) : tags }).id }
   }],
   ['POST', /^memories\/count-tokens$/, ({ body }) => ({ tokens: tokensOf(body.title ?? '', body.content ?? ''), max_content_tokens: db.maxContentTokens })],
   ['DELETE', /^memories\/all$/, () => {
@@ -130,7 +158,26 @@ const ROUTES = [
   ['DELETE', /^memories\/([^/]+)$/, ({ id }) => { memory(id); remove(x => x === id); return { deleted: true, id } }],
   ['POST', /^memories\/([^/]+)\/tags\/add$/, ({ id, body }) => write(memory(id), { tags: [...memory(id).tags, ...body.tags] })],
   ['POST', /^memories\/([^/]+)\/tags\/remove$/, ({ id, body }) => write(memory(id), { tags: memory(id).tags.filter(t => !cleanTags(body.tags).includes(t)) })],
-  ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'workspace')],
+  ['GET', /^projects\/([^/]+)\/tree$/, ({ id, query }) => tree(id.trim().toLowerCase(), query.get('layer') ?? 'space')],
+
+  ['GET', /^spaces$/, () => {
+    const names = [...new Set(spaceMemories(() => true).map(spaceOf))].sort()
+    return { spaces: names.map(name => {
+      const own = spaceMemories(m => spaceOf(m) === name)
+      return { name, projects: [...new Set(own.map(m => projectOf(m.tags)).filter(Boolean))].sort(), memory_count: own.length, connected: false }
+    }) }
+  }],
+  ['POST', /^spaces\/move$/, ({ body }) => {
+    const space = spaceName(body.space)
+    const project = body.project.trim().toLowerCase()
+    if (!project) fail(422, 'project must not be empty')
+    return { moved: retag(spaceMemories(m => projectOf(m.tags) === project && spaceOf(m) !== space), space) }
+  }],
+  ['POST', /^spaces\/rename$/, ({ body }) => {
+    const [from, to] = [spaceName(body.from), spaceName(body.to)]
+    if (spaceMemories(m => spaceOf(m) === to).length) fail(409, 'a space with that name already exists')
+    return { renamed: retag(spaceMemories(m => spaceOf(m) === from), to) }
+  }],
 
   ['GET', /^edges$/, () => ({ count: db.edges.length, edges: newestFirst(db.edges, 'created_at') })],
   ['PATCH', /^edges\/([^/]+)$/, ({ id, body }) => { find(db.edges, id, 'edge').status = body.status; changed(); return { id, status: body.status } }],
@@ -166,7 +213,7 @@ const ROUTES = [
     return { applied: true, id, touched: p.ops.map(o => o.id) }
   }],
   ['POST', /^audit-proposals\/([^/]+)\/reject$/, ({ id }) => { find(db.proposals, id, 'proposal').status = 'rejected'; changed('audit_proposals'); return { rejected: true, id } }],
-  ['GET', /^audit-sessions\/current$/, () => ({ active: false, phase: 'idle', project: null, layer: 'workspace', queued_proposal_ids: [], revising_proposal_id: null })],
+  ['GET', /^audit-sessions\/current$/, () => ({ active: false, phase: 'idle', project: null, layer: 'space', queued_proposal_ids: [], revising_proposal_id: null })],
   ['DELETE', /^audit-sessions\/current$/, () => ({ ended: true })],
 
   ['GET', /^session-logs$/, ({ query }) => { const logs = db.sessionLogs.slice(0, +(query.get('limit') ?? 50)); return { count: logs.length, logs } }],

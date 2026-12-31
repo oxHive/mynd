@@ -49,7 +49,7 @@ describe('MemoryDetail org layer picker gating', () => {
   })
 
   it('every button in the bar has a name, the width button first and Close last (MYND-006)', () => {
-    useMemoriesStore().select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'workspace' })
+    useMemoriesStore().select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'space' })
     const names = mountDetail().findAll('[data-testid="details-bar"] button').map(b => b.attributes('aria-label'))
     expect(names).toEqual(['Make details narrower', 'Download as Markdown', 'Flag for review', 'Delete memory', 'Close details'])
   })
@@ -70,7 +70,7 @@ describe('MemoryDetail org layer picker gating', () => {
   it('a failed save says so and keeps the edit', async () => {
     const memories = useMemoriesStore()
     const ui = useUiStore()
-    memories.select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'workspace' })
+    memories.select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'space' })
     const wrapper = mountDetail()
     await wrapper.find('#mem-title').setValue('Edited')
     vi.spyOn(memories, 'save').mockRejectedValue(new Error('500'))
@@ -92,7 +92,7 @@ describe('MemoryDetail org layer picker gating', () => {
     const memories = useMemoriesStore()
     const ui = useUiStore()
     const audit = useAuditStore()
-    memories.select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'workspace' })
+    memories.select({ id: 'm1', title: 't', content: 'c', tags: [], layer: 'space' })
     const wrapper = mountDetail()
     await wrapper.find('#mem-title').setValue('Edited')
     const save = vi.spyOn(memories, 'save').mockResolvedValue(true)
@@ -125,7 +125,7 @@ describe('MemoryDetail path, Back and connections', () => {
     graph = useGraphStore()
     memories.all = [
       { id: 'm1', title: 'One', content: 'c', tags: ['project:wardn'], layer: 'personal' },
-      { id: 'm2', title: 'Two', content: 'c', tags: [], layer: 'workspace' },
+      { id: 'm2', title: 'Two', content: 'c', tags: [], layer: 'space' },
     ]
     memories.select(memories.all[0])
   })
@@ -140,7 +140,7 @@ describe('MemoryDetail path, Back and connections', () => {
   it('shows the path as project > indexes, and opens the tree there', async () => {
     memories.searchQuery = 'nothing has this'
     await start()
-    expect(getProjectTree.mock.calls).toEqual([['wardn', 'workspace']])
+    expect(getProjectTree.mock.calls).toEqual([['wardn', 'space']])
     expect(path().attributes('aria-label')).toBe('Show in the tree: wardn, Access keys')
     await path().trigger('click')
     expect(ui.memoriesView).toBe('tree')

@@ -37,7 +37,7 @@ const PANES = {
   agent: ['Agent', 'The headless agent CLI used by suggestions and chat bots.', AgentSection],
   tags: ['Tags', 'Namespaces give tags a namespace:value shape. Descriptions and rules are shown to AI agents.', TagsSection],
   limits: ['Limits', 'Caps on memory length.', LimitsSection],
-  data: ['Import & export', 'Back up or restore personal and workspace memories as JSON.', DataSection],
+  data: ['Import & export', 'Back up or restore personal and space memories as JSON.', DataSection],
   danger: ['Danger zone', 'Irreversible actions.', DangerSection],
 }
 

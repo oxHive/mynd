@@ -1,4 +1,5 @@
 use crate::config::AgentSettings;
+use crate::model::public_layer;
 use crate::prompt_data::single_line;
 use crate::store::SqliteStore;
 use serde_json::{Value, json};
@@ -144,7 +145,10 @@ impl AuditSessionManager {
         let mgr = Arc::clone(self);
         inner.worker = Some(tokio::spawn(async move { mgr.worker_loop(rx).await }));
         drop(inner);
-        self.emit("started", json!({ "project": project, "layer": layer }));
+        self.emit(
+            "started",
+            json!({ "project": project, "layer": public_layer(&layer) }),
+        );
         Ok(())
     }
 
@@ -189,7 +193,7 @@ impl AuditSessionManager {
             "active": inner.active,
             "phase": inner.phase,
             "project": inner.project,
-            "layer": inner.layer,
+            "layer": public_layer(&inner.layer),
             "revising_proposal_id": inner.revising_proposal_id,
             "queued_proposal_ids": inner.queued_proposal_ids.iter().collect::<Vec<_>>(),
         })
@@ -284,7 +288,7 @@ impl AuditSessionManager {
             p.kind,
             single_line(&p.summary),
             p.project,
-            p.layer,
+            public_layer(&p.layer),
         ))
     }
 

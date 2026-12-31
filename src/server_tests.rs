@@ -2532,7 +2532,7 @@ async fn memory_store_rejects_a_parent_in_the_other_store() {
         .await
         .unwrap_err();
     assert!(
-        err.to_string().contains("not found in the workspace store"),
+        err.to_string().contains("not found in the space store"),
         "{err}"
     );
     assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
@@ -2720,4 +2720,93 @@ fn session_start_tool_description_follows_the_trigger_rule() {
     let text = tool.description.unwrap();
     assert!(text.contains("CLAUDE.md or AGENTS.md"), "{text}");
     assert!(!text.contains("every session"), "{text}");
+}
+
+#[tokio::test]
+async fn memory_store_accepts_space_and_reports_space() {
+    let (hm, _dir) = test_mynd().await;
+    for layer in ["space", "workspace"] {
+        let stored = hm
+            .do_memory_store(MemoryStoreInput {
+                title: format!("in {layer}"),
+                content: "c".into(),
+                tags: vec![],
+                token_count: None,
+                layer: Some(layer.into()),
+                memory_type: None,
+                parent_id: None,
+                pointer: None,
+            })
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let id = stored["id"].as_str().unwrap().to_string();
+        let row = hm.store.recall_by_id(&id).await.unwrap().unwrap();
+        assert_eq!(row.layer, "workspace", "the stored value stays");
+        let recalled = hm
+            .do_memory_recall(MemoryRecallInput {
+                id: Some(id),
+                title: None,
+            })
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(recalled["layer"], "space");
+    }
+}
+
+async fn stored_tags(hm: &Mynd, tags: &[&str]) -> Vec<String> {
+    let out = store_mem(hm, "t", "c", tags, None).await;
+    let id = out["id"].as_str().unwrap();
+    hm.store.recall_by_id(id).await.unwrap().unwrap().tags
+}
+
+/// `<dir>/oxhive/mynd`, a project folder in the space folder `oxhive`.
+fn project_dir(dir: &TempDir) -> std::path::PathBuf {
+    let project = dir.path().join("oxhive").join("mynd");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join(".mynd.toml"), "").unwrap();
+    project
+}
+
+#[tokio::test]
+async fn store_without_project_uses_the_session_space() {
+    let (hm, d) = test_mynd().await;
+    let hm = hm.with_session_dir(&project_dir(&d));
+    assert_eq!(stored_tags(&hm, &[]).await, ["space:oxhive"]);
+    // A project new to Mynd starts in the session's space too.
+    let tags = stored_tags(&hm, &["project:other"]).await;
+    assert_eq!(tags, ["project:other", "space:oxhive"]);
+}
+
+#[tokio::test]
+async fn store_follows_the_config_override_for_a_new_project() {
+    let (hm, d) = test_mynd().await;
+    let config = d.path().join("config.toml");
+    std::fs::write(&config, "[spaces]\nwardn = \"work\"\n").unwrap();
+    let hm = hm
+        .with_session_dir(&project_dir(&d))
+        .with_global_config(config);
+    let tags = stored_tags(&hm, &["Project: Wardn"]).await;
+    assert_eq!(tags, ["project:wardn", "space:work"]);
+}
+
+#[tokio::test]
+async fn a_session_without_scope_stores_in_the_default_space() {
+    let (hm, _d) = test_mynd().await;
+    assert_eq!(stored_tags(&hm, &["project:x"]).await, ["project:x"]);
+    assert!(stored_tags(&hm, &[]).await.is_empty());
+}
+
+#[tokio::test]
+async fn session_start_sets_the_scope() {
+    let (hm, d) = test_mynd().await;
+    hm.do_session_start(SessionStartInput {
+        project_path: project_dir(&d).to_string_lossy().into_owned(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(stored_tags(&hm, &[]).await, ["space:oxhive"]);
 }

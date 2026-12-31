@@ -21,11 +21,11 @@ it('shows a loaded tree under its label: the root first, then what it points to'
   const memories = useMemoriesStore()
   memories.all = [
     { id: 'l', title: 'leaf', content: 'c', tags: ['project:mynd'], layer: 'personal' },
-    { id: 'r', title: 'mynd root', content: 'c', tags: ['project:mynd'], layer: 'workspace' },
+    { id: 'r', title: 'mynd root', content: 'c', tags: ['project:mynd'], layer: 'space' },
   ]
-  const wrapper = mount(MemoryTree, { props: { project: 'mynd', layer: 'workspace', label: 'Mynd label' } })
+  const wrapper = mount(MemoryTree, { props: { project: 'mynd', layer: 'space', label: 'Mynd label' } })
   expect(wrapper.text()).toContain('Loading')
-  await useTreesStore().load('mynd', 'workspace')
+  await useTreesStore().load('mynd', 'space')
 
   expect(wrapper.find('h2').text()).toContain('Mynd label')
   const rows = wrapper.findAll('button[data-memory-id]')

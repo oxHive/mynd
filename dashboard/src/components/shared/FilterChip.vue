@@ -7,7 +7,7 @@ defineEmits(['select'])
 // names, so Tailwind's scanner sees them.
 const LAYER_CLASS = {
   personal: 'border-personal bg-personal text-on-fill',
-  workspace: 'border-workspace bg-workspace text-on-fill',
+  space: 'border-workspace bg-workspace text-on-fill',
   org: 'border-org bg-org text-on-fill',
 }
 // Forced colors paint every chip alike; system colors keep the active one apart.

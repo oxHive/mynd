@@ -65,7 +65,7 @@ impl SessionStartResult {
                 "title": l.entry.title,
                 "content": l.entry.content,
                 "tags": l.entry.tags,
-                "layer": l.entry.layer,
+                "layer": crate::model::public_layer(&l.entry.layer),
                 "root": l.is_root,
             })).collect::<Vec<_>>(),
             "budget": {
@@ -407,6 +407,8 @@ mod tests {
             project_name: "test-proj".to_string(),
             description: None,
             config_file: None,
+            project_dir: None,
+            space_overrides: Default::default(),
             max_tokens: max,
             recalls: recalls
                 .into_iter()

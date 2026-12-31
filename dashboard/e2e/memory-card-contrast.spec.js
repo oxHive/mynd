@@ -2,7 +2,7 @@ import { test, expect, createMemory, ratio, showAs } from './fixtures.js'
 
 test.describe('selected memory card (#154)', () => {
   // Org needs a configured org store, so it is covered by the unit tests only.
-  for (const layer of ['personal', 'workspace']) {
+  for (const layer of ['personal', 'space']) {
     test(`a selected ${layer} card's date is at least 4.5:1 in light and dark`, async ({ page, api }) => {
       await createMemory(api, { title: `Contrast ${layer}`, layer })
       await page.goto('/#/memories')

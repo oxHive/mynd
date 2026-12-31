@@ -11,7 +11,11 @@ pub(super) async fn export(State(store): State<Store>) -> Result<Json<Value>, Ap
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs(),
-        "memories": memories.iter().map(entry_json).collect::<Vec<_>>(),
+        "memories": memories.iter().map(|e| {
+            let mut m = entry_json(e);
+            m["layer"] = json!(e.layer); // as stored: an older Mynd can't import "space"
+            m
+        }).collect::<Vec<_>>(),
         "edges": edges,
     })))
 }

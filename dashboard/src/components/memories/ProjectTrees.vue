@@ -18,9 +18,9 @@ const root = ref(null)
 const entry = (project, layer, label) => ({ project, layer, label, key: treeKey(project, layer) })
 const groups = computed(() => groupMemories(memories.filtered, 'project', 0))
 const outside = computed(() => groups.value.find(g => g.key === '')?.items.length ?? 0)
-// The server has two trees per project: the org one, and one for personal and workspace memories together.
+// The server has two trees per project: the org one, and one for personal and space memories together.
 const shown = computed(() => groups.value.filter(g => g.key).flatMap(({ key, items }) => [
-  ...(items.some(m => m.layer !== 'org') ? [entry(key, 'workspace', key)] : []),
+  ...(items.some(m => m.layer !== 'org') ? [entry(key, 'space', key)] : []),
   ...(ui.orgInfo?.configured && items.some(m => m.layer === 'org') ? [entry(key, 'org', `${key} (org)`)] : []),
 ]))
 const treeOf = e => trees.get(e.project, e.layer)

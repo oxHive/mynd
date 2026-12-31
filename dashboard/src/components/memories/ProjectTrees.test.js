@@ -10,7 +10,7 @@ import { useMemoriesStore } from '../../stores/memories.js'
 import { useUiStore } from '../../stores/ui.js'
 
 const mem = (id, title, project, extra = {}) =>
-  ({ id, title, content: '', tags: project ? [`project:${project}`] : [], layer: 'workspace', updated_at: 1, ...extra })
+  ({ id, title, content: '', tags: project ? [`project:${project}`] : [], layer: 'space', updated_at: 1, ...extra })
 const node = (id, title, points = [], extra = {}) =>
   ({ id, title, role: null, homes: [], reachable: true, pointers: points.map(target_id => ({ target_id, text: '' })), ...extra })
 
@@ -22,12 +22,12 @@ const MEMORIES = () => [
   mem('p', 'Likes tea', null),
 ]
 const TREES = () => ({
-  'wardn workspace': { root_id: 'r', nodes: [
+  'wardn space': { root_id: 'r', nodes: [
     node('r', 'wardn root', ['k', 's']), node('k', 'Access keys', ['l']), node('s', 'Storage', ['d']),
     node('l', 'Leaked keys', ['d']), node('d', 'What to do', [], { homes: ['l', 's'] }),
     node('u', 'Loose end', [], { reachable: false }),
   ] },
-  'notes workspace': { root_id: null, nodes: [node('n1', 'First note', [], { reachable: false }), node('n2', 'Second note', [], { reachable: false })] },
+  'notes space': { root_id: null, nodes: [node('n1', 'First note', [], { reachable: false }), node('n2', 'Second note', [], { reachable: false })] },
   'wardn org': { root_id: null, nodes: [node('o', 'Team rule', [], { reachable: false })] },
 })
 
@@ -57,7 +57,7 @@ const arrow = name => w.find(`button[aria-label="${name}"]`)
 const row = id => w.find(`[data-memory-id="${id}"]`)
 const refresh = async () => { memories.all = memories.all.map(m => ({ ...m, updated_at: (m.updated_at ?? 0) + 1 })); await flushPromises() }
 // d filed under l only, three indexes deep.
-const deep = () => { answers['wardn workspace'].nodes.find(n => n.id === 's').pointers = [] }
+const deep = () => { answers['wardn space'].nodes.find(n => n.id === 's').pointers = [] }
 
 it('shows every project, and wardn (org) when org sync is configured and it has org memories', async () => {
   memories.all.push(mem('o', 'Team rule', 'wardn', { layer: 'org' }))
@@ -65,16 +65,16 @@ it('shows every project, and wardn (org) when org sync is configured and it has 
   await start()
   expect(headings()).toEqual([['notes', '2'], ['wardn', '6'], ['wardn (org)', '1']])
   expect(ids(section('wardn (org)'))).toEqual(['o'])
-  expect(api.getProjectTree.mock.calls).toEqual([['notes', 'workspace'], ['wardn', 'workspace'], ['wardn', 'org']])
+  expect(api.getProjectTree.mock.calls).toEqual([['notes', 'space'], ['wardn', 'space'], ['wardn', 'org']])
 
   const names = () => headings().map(h => h[0])
   memories.layerFilter = 'org'
   await flushPromises()
   expect(names()).toEqual(['wardn (org)'])
-  memories.layerFilter = 'workspace'
+  memories.layerFilter = 'space'
   await flushPromises()
   expect(names()).toEqual(['notes', 'wardn'])
-  // Personal memories are filed in the workspace tree.
+  // Personal memories are filed in the space tree.
   memories.layerFilter = 'personal'
   await flushPromises()
   expect(headings()).toEqual([['wardn', '1']])
@@ -122,7 +122,7 @@ it('folds a project, and keeps folds through a refresh and a change of view', as
 })
 
 it('a fold in one tree leaves the same index in another tree alone', async () => {
-  answers['notes workspace'] = { root_id: 'n1', nodes: [node('n1', 'First note', ['k']), node('k', 'Access keys', ['l']), node('l', 'Leaked keys')] }
+  answers['notes space'] = { root_id: 'n1', nodes: [node('n1', 'First note', ['k']), node('k', 'Access keys', ['l']), node('l', 'Leaked keys')] }
   await start()
   await section('wardn').find('[aria-label="Fold Access keys"]').trigger('click')
   expect(section('notes').find('[aria-label="Fold Access keys"]').exists()).toBe(true)
@@ -228,7 +228,7 @@ it('a target waits for its own project, not for the others', async () => {
   ui.treeTarget = 'd'
   await start()
   expect(ui.treeTarget).toBe('d')
-  answer(answers['wardn workspace'])
+  answer(answers['wardn space'])
   await flushPromises()
   expect(document.activeElement).toBe(row('d').element)
   expect(ui.treeTarget).toBeNull()
@@ -262,7 +262,7 @@ it('drops a target that no tree shows', async () => {
 it('shows the open memory without taking focus, and a refresh leaves folds and scrolling alone', async () => {
   deep()
   memories.select(memories.all.find(m => m.id === 'd'))
-  ui.treeFolded.add('workspace k wardn')
+  ui.treeFolded.add('space k wardn')
   await start()
   expect(row('d').exists()).toBe(true)
   expect(document.activeElement).toBe(document.body)
@@ -274,7 +274,7 @@ it('shows the open memory without taking focus, and a refresh leaves folds and s
 })
 
 it('a memory in the trees of two projects stays where it was opened', async () => {
-  answers['notes workspace'] = { root_id: 'n1', nodes: [node('n1', 'First note', ['s']), node('s', 'Storage')] }
+  answers['notes space'] = { root_id: 'n1', nodes: [node('n1', 'First note', ['s']), node('s', 'Storage')] }
   await start()
   const inNotes = () => section('notes').find('[data-memory-id="s"]')
   await inNotes().trigger('click')
@@ -297,7 +297,7 @@ it('a refresh keeps focus on the row, also when it moves to another index', asyn
   expect(document.activeElement).toBe(el)
 
   answers = TREES()
-  answers['wardn workspace'].nodes.find(n => n.id === 'l').pointers = []
+  answers['wardn space'].nodes.find(n => n.id === 'l').pointers = []
   await refresh()
   expect(row('d').element).not.toBe(el)
   expect(document.activeElement).toBe(row('d').element)
@@ -332,7 +332,7 @@ it('shows one project\'s error with Retry, and the other projects', async () => 
   await retry.trigger('click')
   expect(section('wardn').find('[role="status"]').text()).toBe('Loading…')
   expect(document.activeElement).toBe(retry.element)
-  answer(answers['wardn workspace'])
+  answer(answers['wardn space'])
   await flushPromises()
   expect(section('wardn').text()).not.toContain('database is locked')
   expect(ids(section('wardn'))).toContain('r')
@@ -347,8 +347,8 @@ it('loads only the visible projects, and none while another page shows', async (
   expect(api.getProjectTree).not.toHaveBeenCalled()
   ui.activeView = 'memories'
   await flushPromises()
-  expect(api.getProjectTree.mock.calls).toEqual([['notes', 'workspace']])
+  expect(api.getProjectTree.mock.calls).toEqual([['notes', 'space']])
   memories.projectFilter = null
   await flushPromises()
-  expect(api.getProjectTree.mock.calls.slice(1)).toEqual([['wardn', 'workspace']])
+  expect(api.getProjectTree.mock.calls.slice(1)).toEqual([['wardn', 'space']])
 })

@@ -18,6 +18,37 @@ pub struct MemoryEntry {
     pub memory_type: String,
 }
 
+/// SQL for the space of the memory `m`: its `space:` tag, else the default space.
+const SPACE_OF_M: &str = "COALESCE((SELECT substr(s.tag, 7) FROM memory_tags s
+    WHERE s.memory_id = m.id AND s.tag LIKE 'space:%' ORDER BY s.tag LIMIT 1), 'default')";
+
+/// The ids of the memories with the tag ?1 that are in another space than ?2.
+fn outside_space_sql() -> String {
+    format!(
+        "SELECT m.id FROM memories m JOIN memory_tags t ON t.memory_id = m.id AND t.tag = ?1
+         WHERE m.layer = 'workspace' AND {SPACE_OF_M} != ?2 ORDER BY m.id"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SpaceSummary {
+    pub name: String,
+    pub projects: Vec<String>,
+    pub memory_count: i64,
+}
+
+/// Returned by [`SqliteStore::rename_space`] when the new name is in use.
+#[derive(Debug)]
+pub struct SpaceExists;
+
+impl std::fmt::Display for SpaceExists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a space with that name already exists")
+    }
+}
+
+impl std::error::Error for SpaceExists {}
+
 pub struct NewMemoryRow<'a> {
     pub id: &'a str,
     pub title: &'a str,
@@ -414,6 +445,66 @@ async fn set_tags_tx(tx: &libsql::Transaction, id: &str, tags: &[String]) -> Res
     Ok(())
 }
 
+/// A memory's new tags, with its new `updated_at` and hive content hash.
+struct TagWrite {
+    id: String,
+    tags: Vec<String>,
+    now: i64,
+    hive_hash: String,
+}
+
+/// Tags-only writes on `tx`, stamped and journaled for sync. Four statements
+/// however many writes: on a synced store each one is a network round trip.
+async fn write_tags_tx(tx: &libsql::Transaction, writes: &[TagWrite]) -> Result<()> {
+    let ids = json!(writes.iter().map(|w| &w.id).collect::<Vec<_>>()).to_string();
+    let tags: Vec<Value> = writes
+        .iter()
+        .flat_map(|w| w.tags.iter().map(|t| json!([w.id, t.to_lowercase()])))
+        .collect();
+    let stamps: Vec<Value> = writes
+        .iter()
+        .map(|w| json!([w.id, w.now, w.hive_hash]))
+        .collect();
+    tx.execute(
+        "DELETE FROM memory_tags WHERE memory_id IN (SELECT value FROM json_each(?1))",
+        params![ids.as_str()],
+    )
+    .await?;
+    tx.execute(
+        "INSERT OR IGNORE INTO memory_tags (memory_id, tag)
+         SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1)",
+        params![json!(tags).to_string()],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE memories SET updated_at = json_extract(w.value, '$[1]'),
+                             hive_content_hash = json_extract(w.value, '$[2]')
+         FROM json_each(?1) w WHERE memories.id = json_extract(w.value, '$[0]')",
+        params![json!(stamps).to_string()],
+    )
+    .await?;
+    tx.execute(
+        "INSERT INTO sync_journal (memory_id, content, updated_at, recorded_at)
+         SELECT id, content, updated_at, updated_at FROM memories
+         WHERE id IN (SELECT value FROM json_each(?1))
+         ON CONFLICT(memory_id) DO UPDATE SET
+           content = excluded.content, updated_at = excluded.updated_at, recorded_at = excluded.recorded_at",
+        params![ids],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Commits `tx` when `out` is `Ok`. The rollback is explicit because a
+/// remote-replica transaction does not roll back on drop.
+async fn finish_tx<T>(tx: libsql::Transaction, out: Result<T>) -> Result<T> {
+    match out {
+        Ok(_) => tx.commit().await?,
+        Err(_) => tx.rollback().await?,
+    }
+    out
+}
+
 /// Records a write of `id` in the sync journal on `tx`.
 async fn journal_tx(tx: &libsql::Transaction, id: &str, content: &str, now: i64) -> Result<()> {
     tx.execute(
@@ -456,8 +547,13 @@ pub(crate) fn normalize_tags(tags: &[String]) -> Vec<String> {
     out
 }
 
+/// The value the database keeps for a layer name: "space" is stored as "workspace".
+fn stored_layer(layer: &str) -> Result<String> {
+    Ok(layer.parse::<crate::model::Layer>()?.to_string())
+}
+
 /// Rejects tags that are empty/whitespace-only or unreasonably long.
-const MAX_TAG_LEN: usize = 128;
+pub(crate) const MAX_TAG_LEN: usize = 128;
 
 pub(crate) fn validate_tag_format(tags: &[String]) -> Result<()> {
     for t in tags {
@@ -581,6 +677,10 @@ pub(crate) fn default_tag_namespaces() -> Value {
         "role": {
             "color": "#d4a72c", "values": ["root", "index"], "values_mode": "fixed", "single_value": true,
             "description": "A memory's place in the project's index tree: root (the project's top-level index, loaded at session start, at most one per project per store) or index (a memory whose content is mainly [pointer text](child:mem_xxx) links to the memories under it). Absent on leaf memories."
+        },
+        "space": {
+            "color": "#6b8f71", "values": [], "single_value": true,
+            "description": "Which space this memory belongs to. Set by Mynd from the project; do not set it by hand."
         },
     })
 }
@@ -755,10 +855,21 @@ impl SqliteStore {
         // peer's root or on a parent `store_with_parent` let grow past
         // max_content_tokens.
         self.check_content_size(m.title, m.content).await?;
-        let tags = &normalize_tags(m.tags);
-        self.check_root_unique(m.id, tags).await?;
-        self.store_with_timestamp(&NewMemoryRow { tags, ..*m }, chrono_now())
-            .await
+        let _w = self.write().await;
+        // Placed inside the transaction, so that a project can't move to
+        // another space between choosing the space and writing the row.
+        let tx = self.begin().await?;
+        let out = async {
+            let tags = &self
+                .place_in_space(m.id, m.layer, None, normalize_tags(m.tags))
+                .await?;
+            self.check_root_unique(m.id, tags).await?;
+            let now = chrono_now();
+            self.insert_on(&tx, &NewMemoryRow { tags, ..*m }, now, now)
+                .await
+        }
+        .await;
+        finish_tx(tx, out).await
     }
 
     /// Import's write: like `store`, but keeps tags as sent (call
@@ -792,11 +903,24 @@ impl SqliteStore {
     }
 
     async fn store_at(&self, m: &NewMemoryRow<'_>, created_at: i64, updated_at: i64) -> Result<()> {
-        let (token_count, hive_hash) = self.prepare_row(m).await?;
         let _w = self.write().await;
         let tx = self.begin().await?;
-        insert_memory_tx(&tx, m, created_at, updated_at, token_count, &hive_hash).await?;
-        tx.commit().await?;
+        let out = self.insert_on(&tx, m, created_at, updated_at).await;
+        finish_tx(tx, out).await
+    }
+
+    /// Validates `m` and inserts it on `tx`.
+    async fn insert_on(
+        &self,
+        tx: &libsql::Transaction,
+        m: &NewMemoryRow<'_>,
+        created_at: i64,
+        updated_at: i64,
+    ) -> Result<()> {
+        let layer = &stored_layer(m.layer)?;
+        let m = &NewMemoryRow { layer, ..*m };
+        let (token_count, hive_hash) = self.prepare_row(m).await?;
+        insert_memory_tx(tx, m, created_at, updated_at, token_count, &hive_hash).await?;
         Ok(())
     }
 
@@ -831,63 +955,67 @@ impl SqliteStore {
         parent_id: &str,
         pointer: &str,
     ) -> Result<ParentAppend> {
-        let tags = &normalize_tags(m.tags);
-        let m = &NewMemoryRow { tags, ..*m };
+        let layer = &stored_layer(m.layer)?;
         let pointer = validate_pointer(pointer)?;
         if parent_id == m.id {
             return Err(anyhow!("a memory cannot be its own parent"));
         }
-        let (token_count, hive_hash) = self.prepare_row(m).await?;
         self.check_content_size(m.title, m.content).await?;
-        self.check_root_unique(m.id, m.tags).await?;
         let limit = self.max_content_tokens().await;
         let now = chrono_now();
 
         let _w = self.write().await;
-        // Read the parent inside the IMMEDIATE transaction so no other writer,
-        // in this process or another, can change it before the append commits.
+        // Read the project's space and the parent inside the IMMEDIATE
+        // transaction so no other writer, in this process or another, can
+        // change them before the write commits.
         let tx = self.begin().await?;
-        let Some(parent) = self.recall_by_id(parent_id).await? else {
-            tx.rollback().await?;
-            return Err(anyhow!(
-                "parent {parent_id} not found in this store: a memory's home must live in the same store as the memory"
-            ));
-        };
-        let parent_content = append_pointer(&parent.content, pointer, m.id);
-        let parent_tokens =
-            crate::budget::count_entry_tokens(&parent.title, &parent_content) as i64;
-        let parent_hash = compute_hive_content_hash(
-            &parent.title,
-            &parent_content,
-            &parent.tags,
-            &parent.layer,
-            &parent.memory_type,
-        );
-        insert_memory_tx(&tx, m, now, now, token_count, &hive_hash).await?;
-        // Strictly newer than the version it replaces: hive last-write-wins
-        // treats equal timestamps with different content as a conflict, and
-        // several appends can land on one parent within a second.
-        let parent_now = now.max(parent.updated_at + 1);
-        if !rewrite_memory_tx(
-            &tx,
-            parent_id,
-            &parent.title,
-            &parent_content,
-            &parent.tags,
-            parent_now,
-            parent_tokens,
-            &parent_hash,
-        )
-        .await?
-        {
-            // Explicit: a remote-replica transaction does not roll back on drop.
-            tx.rollback().await?;
-            return Err(anyhow!("parent {parent_id} was deleted during the write"));
+        let out = async {
+            let tags = &self
+                .place_in_space(m.id, layer, None, normalize_tags(m.tags))
+                .await?;
+            let m = &NewMemoryRow { tags, layer, ..*m };
+            let (token_count, hive_hash) = self.prepare_row(m).await?;
+            self.check_root_unique(m.id, m.tags).await?;
+            let Some(parent) = self.recall_by_id(parent_id).await? else {
+                return Err(anyhow!(
+                    "parent {parent_id} not found in this store: a memory's home must live in the same store as the memory"
+                ));
+            };
+            let parent_content = append_pointer(&parent.content, pointer, m.id);
+            let parent_tokens =
+                crate::budget::count_entry_tokens(&parent.title, &parent_content) as i64;
+            let parent_hash = compute_hive_content_hash(
+                &parent.title,
+                &parent_content,
+                &parent.tags,
+                &parent.layer,
+                &parent.memory_type,
+            );
+            insert_memory_tx(&tx, m, now, now, token_count, &hive_hash).await?;
+            // Strictly newer than the version it replaces: hive last-write-wins
+            // treats equal timestamps with different content as a conflict, and
+            // several appends can land on one parent within a second.
+            let parent_now = now.max(parent.updated_at + 1);
+            if !rewrite_memory_tx(
+                &tx,
+                parent_id,
+                &parent.title,
+                &parent_content,
+                &parent.tags,
+                parent_now,
+                parent_tokens,
+                &parent_hash,
+            )
+            .await?
+            {
+                return Err(anyhow!("parent {parent_id} was deleted during the write"));
+            }
+            Ok(ParentAppend {
+                parent_oversized: parent_tokens > limit,
+            })
         }
-        tx.commit().await?;
-        Ok(ParentAppend {
-            parent_oversized: parent_tokens > limit,
-        })
+        .await;
+        finish_tx(tx, out).await
     }
 
     pub async fn recall_by_id(&self, id: &str) -> Result<Option<MemoryEntry>> {
@@ -980,8 +1108,6 @@ impl SqliteStore {
     /// memory already holds always passes, so either copy of a
     /// sync-duplicated root stays editable. Called from local writes only:
     /// the hive apply path must never be refused.
-    // ponytail: check runs outside the write lock, so two concurrent root
-    // creations can both pass; the audit reports duplicates if that happens.
     pub async fn check_root_unique(&self, id: &str, tags: &[String]) -> Result<()> {
         let Some(scope) = root_scope(&normalize_tags(tags)) else {
             return Ok(());
@@ -1079,26 +1205,34 @@ impl SqliteStore {
         content: &str,
         tags: &[String],
     ) -> Result<bool> {
-        let Some(current) = self.recall_by_id(id).await? else {
-            return Ok(false);
-        };
-        validate_tag_format(tags)?;
-        let tags = &self.tags_to_store(id, &current.tags, tags).await;
-        validate_tags_against_registry(self, tags).await?;
-        self.check_root_unique(id, tags).await?;
-        self.check_content_size(title, content).await?;
-        let now = chrono_now();
-        let token_count = crate::budget::count_entry_tokens(title, content) as i64;
-        let hive_hash =
-            compute_hive_content_hash(title, content, tags, &current.layer, &current.memory_type);
         let _w = self.write().await;
+        // Placed inside the transaction: see `store`.
         let tx = self.begin().await?;
-        if !rewrite_memory_tx(&tx, id, title, content, tags, now, token_count, &hive_hash).await? {
-            tx.rollback().await?;
-            return Ok(false);
+        let out = async {
+            let Some(current) = self.recall_by_id(id).await? else {
+                return Ok(false);
+            };
+            validate_tag_format(tags)?;
+            let tags = self.tags_to_store(id, &current.tags, tags).await;
+            let tags = &self
+                .place_in_space(id, &current.layer, Some(&current.tags), tags)
+                .await?;
+            validate_tags_against_registry(self, tags).await?;
+            self.check_root_unique(id, tags).await?;
+            self.check_content_size(title, content).await?;
+            let now = chrono_now();
+            let token_count = crate::budget::count_entry_tokens(title, content) as i64;
+            let hive_hash = compute_hive_content_hash(
+                title,
+                content,
+                tags,
+                &current.layer,
+                &current.memory_type,
+            );
+            rewrite_memory_tx(&tx, id, title, content, tags, now, token_count, &hive_hash).await
         }
-        tx.commit().await?;
-        Ok(true)
+        .await;
+        finish_tx(tx, out).await
     }
 
     /// Merges `tags` into the memory's existing tag set. Returns `false` if
@@ -1140,13 +1274,17 @@ impl SqliteStore {
         let wanted = self
             .tags_to_store(id, &current.tags, &edit(&current.tags)?)
             .await;
+        // Before the space tag Mynd itself may add, which is no edit.
+        let adds = wanted.iter().any(|t| !current.tags.contains(t));
+        let wanted = self
+            .place_in_space(id, &current.layer, Some(&current.tags), wanted)
+            .await?;
         // A removal must work on a memory whose other tags break a newer rule.
-        if wanted.iter().any(|t| !current.tags.contains(t)) {
+        if adds {
             validate_tags_against_registry(self, &wanted).await?;
         }
         // Dropping project:* moves a root's claim to the org-wide scope.
         self.check_root_unique(id, &wanted).await?;
-        let now = chrono_now();
         let hive_hash = compute_hive_content_hash(
             &current.title,
             &current.content,
@@ -1154,15 +1292,206 @@ impl SqliteStore {
             &current.layer,
             &current.memory_type,
         );
-        set_tags_tx(&tx, id, &wanted).await?;
-        tx.execute(
-            "UPDATE memories SET updated_at = ?2, hive_content_hash = ?3 WHERE id = ?1",
-            params![id, now, hive_hash],
-        )
-        .await?;
-        journal_tx(&tx, id, &current.content, now).await?;
+        let write = TagWrite {
+            id: id.to_string(),
+            tags: wanted,
+            now: chrono_now(),
+            hive_hash,
+        };
+        write_tags_tx(&tx, &[write]).await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// The space of `project`, from its space-layer memories other than
+    /// `except_id`; those without a space tag are in the default space. `None`
+    /// when it has none. If sync left the project in two spaces, the one with
+    /// the most memories wins.
+    pub async fn project_space(
+        &self,
+        project: &str,
+        except_id: Option<&str>,
+    ) -> Result<Option<String>> {
+        let mut rows = self
+            .conn
+            .query(
+                &format!(
+                    "SELECT {SPACE_OF_M} AS space
+                     FROM memories m JOIN memory_tags t ON t.memory_id = m.id AND t.tag = ?1
+                     WHERE m.layer = 'workspace' AND m.id != ?2
+                     GROUP BY space ORDER BY COUNT(*) DESC, space LIMIT 1"
+                ),
+                params![
+                    normalize_tag(&format!("project:{project}")),
+                    except_id.unwrap_or_default()
+                ],
+            )
+            .await?;
+        match rows.next().await? {
+            Some(row) => Ok(Some(row.get(0)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether a memory of `project` is in another space than `space`.
+    pub async fn is_outside_space(&self, project: &str, space: &str) -> Result<bool> {
+        let tag = normalize_tag(&format!("project:{project}"));
+        let mut rows = self
+            .conn
+            .query(&outside_space_sql(), params![tag, space])
+            .await?;
+        Ok(rows.next().await?.is_some())
+    }
+
+    /// Moves every memory of `project` to `space`, all or none. Returns the ids
+    /// that were somewhere else.
+    pub async fn retag_project_space(&self, project: &str, space: &str) -> Result<Vec<String>> {
+        let _w = self.write().await;
+        let tag = normalize_tag(&format!("project:{project}"));
+        let tx = self.begin().await?;
+        let moved = self
+            .move_to_space_tx(&tx, &outside_space_sql(), params![tag, space], space)
+            .await;
+        finish_tx(tx, moved).await
+    }
+
+    /// Moves every memory in the space `from` to `to`, all or none. Fails with
+    /// [`SpaceExists`] when `to` already has memories: two spaces never merge.
+    pub async fn rename_space(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let _w = self.write().await;
+        let sql = format!(
+            "SELECT m.id FROM memories m
+             WHERE m.layer = 'workspace' AND {SPACE_OF_M} = ?1 ORDER BY m.id"
+        );
+        let tx = self.begin().await?;
+        let moved = async {
+            let mut taken = tx.query(&sql, params![to]).await?;
+            if taken.next().await?.is_some() {
+                return Err(SpaceExists.into());
+            }
+            drop(taken);
+            self.move_to_space_tx(&tx, &sql, params![from], to).await
+        }
+        .await;
+        finish_tx(tx, moved).await
+    }
+
+    /// Puts the memories whose ids `sql` selects in `space`, on `tx`.
+    async fn move_to_space_tx(
+        &self,
+        tx: &libsql::Transaction,
+        sql: &str,
+        params: impl libsql::params::IntoParams,
+        space: &str,
+    ) -> Result<Vec<String>> {
+        let mut rows = tx.query(sql, params).await?;
+        let mut ids: Vec<String> = Vec::new();
+        while let Some(row) = rows.next().await? {
+            ids.push(row.get(0)?);
+        }
+        for batch in ids.chunks(100) {
+            let mut rows = tx
+                .query(
+                    "SELECT id, title, content, created_at, updated_at, token_count, layer, memory_type
+                     FROM memories WHERE id IN (SELECT value FROM json_each(?1))",
+                    params![json!(batch).to_string()],
+                )
+                .await?;
+            let mut entries = Vec::new();
+            while let Some(row) = rows.next().await? {
+                entries.push(self.row_to_entry(&row)?);
+            }
+            let mut writes = Vec::new();
+            for m in self.attach_tags(entries).await? {
+                let mut tags = m.tags;
+                crate::space::set_space_tag(&mut tags, Some(space));
+                tags.sort_unstable();
+                let hive_hash = compute_hive_content_hash(
+                    &m.title,
+                    &m.content,
+                    &tags,
+                    &m.layer,
+                    &m.memory_type,
+                );
+                writes.push(TagWrite {
+                    id: m.id,
+                    tags,
+                    // Always newer than the copy peers have, or hive would skip it.
+                    now: chrono_now().max(m.updated_at + 1),
+                    hive_hash,
+                });
+            }
+            write_tags_tx(tx, &writes).await?;
+        }
+        Ok(ids)
+    }
+
+    /// Every space that has memories, by name, with its projects.
+    pub async fn list_spaces(&self) -> Result<Vec<SpaceSummary>> {
+        let mut rows = self
+            .conn
+            .query(
+                &format!(
+                    "SELECT {SPACE_OF_M} AS space, substr(t.tag, 9) AS project, COUNT(*)
+                     FROM memories m
+                     LEFT JOIN memory_tags t ON t.memory_id = m.id AND t.tag LIKE 'project:%'
+                     WHERE m.layer = 'workspace'
+                     GROUP BY space, project ORDER BY space, project"
+                ),
+                (),
+            )
+            .await?;
+        let mut out: Vec<SpaceSummary> = Vec::new();
+        while let Some(row) = rows.next().await? {
+            let name: String = row.get(0)?;
+            if out.last().is_none_or(|s| s.name != name) {
+                out.push(SpaceSummary {
+                    name,
+                    projects: Vec::new(),
+                    memory_count: 0,
+                });
+            }
+            let space = out.last_mut().expect("just pushed");
+            space.projects.extend(row.get::<Option<String>>(1)?);
+            space.memory_count += row.get::<i64>(2)?;
+        }
+        Ok(out)
+    }
+
+    /// `tags` with the `space:` tag the memory must have, so that a project is
+    /// never split: the space its project's other memories are in, else the
+    /// one `tags` names, else the one it has now (`stored`). Only space-layer
+    /// memories have a space. Local writes only: sync and import keep tags as sent.
+    pub(crate) async fn place_in_space(
+        &self,
+        id: &str,
+        layer: &str,
+        stored: Option<&[String]>,
+        mut tags: Vec<String>,
+    ) -> Result<Vec<String>> {
+        use crate::space::{count_space_tags, normalize, set_space_tag, space_tag};
+        if layer.parse::<crate::model::Layer>()? != crate::model::Layer::Space {
+            set_space_tag(&mut tags, None);
+            return Ok(tags);
+        }
+        let project = tags
+            .iter()
+            .find_map(|t| t.strip_prefix("project:").map(str::to_string));
+        let home = match project {
+            Some(p) => self.project_space(&p, Some(id)).await?,
+            None => None,
+        };
+        let now_in = stored.and_then(space_tag);
+        let space = match (home, space_tag(&tags)) {
+            (Some(home), _) => Some(home),
+            // Two at once: the tag rules reject them.
+            _ if count_space_tags(&tags) > 1 => return Ok(tags),
+            (None, Some(named)) if Some(named) != now_in => Some(normalize(named)?),
+            (None, _) => now_in.map(str::to_string),
+        };
+        set_space_tag(&mut tags, space.as_deref());
+        tags.sort_unstable();
+        Ok(tags)
     }
 
     /// `wanted` as an edit of a memory with the `stored` tags saves it: new

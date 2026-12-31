@@ -72,6 +72,7 @@ pub(crate) async fn build_audit_prompt(
     };
     let root = tree.root_id.as_deref().unwrap_or("none");
     let checks = audit_checks();
+    let layer = crate::model::public_layer(layer);
     Ok(format!(
         "Mynd memory audit: project {project}, {layer} store\n\
          {DATA_NOTICE}\n\n\

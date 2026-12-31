@@ -11,7 +11,7 @@ const mem = (id, title, layer) => ({ id, title, layer, content: 'c', tags: ['top
 
 function mountView() {
   setActivePinia(createPinia())
-  useMemoriesStore().all = [mem('m1', 'Alpha', 'personal'), mem('m2', 'Beta', 'workspace'), mem('m3', 'Gamma', 'workspace')]
+  useMemoriesStore().all = [mem('m1', 'Alpha', 'personal'), mem('m2', 'Beta', 'space'), mem('m3', 'Gamma', 'space')]
   useGraphStore().edges = [
     { id: 'e1', source_id: 'm1', target_id: 'm2', relationship: 'sibling', status: 'active' },
     { id: 'e2', source_id: 'm1', target_id: 'm3', relationship: 'sibling', status: 'active' },
@@ -24,11 +24,17 @@ describe('AnalyticsView accessibility (MYND-006)', () => {
     const rows = mountView().findAll('button.hubrow')
     expect(rows.map(r => r.attributes('aria-label'))).toEqual([
       'Open Alpha, personal, 2 connections',
-      'Open Beta, workspace, 1 connection',
-      'Open Gamma, workspace, 1 connection',
+      'Open Beta, space, 1 connection',
+      'Open Gamma, space, 1 connection',
     ])
     expect(rows[0].attributes('type')).toBe('button')
     expect(rows[0].find('.hubrow__track').attributes('aria-hidden')).toBe('true')
+  })
+
+  // The space layer's token is still --hm-workspace.
+  it('hub bars have the color of their layer', () => {
+    const fills = mountView().findAll('.hubrow__fill').map(f => f.attributes('style').match(/--hm-\w+/)[0])
+    expect(fills).toEqual(['--hm-personal', '--hm-workspace', '--hm-workspace'])
   })
 
   it('opening a hub row selects the memory and shows Memories', async () => {
@@ -41,7 +47,7 @@ describe('AnalyticsView accessibility (MYND-006)', () => {
   it('opening a hub memory hidden by a filter clears the filters', async () => {
     const w = mountView()
     const memories = useMemoriesStore()
-    memories.layerFilter = 'workspace'
+    memories.layerFilter = 'space'
     await w.find('button.hubrow').trigger('click')
     expect(memories.selected?.id).toBe('m1')
     expect(memories.layerFilter).toBe('all')

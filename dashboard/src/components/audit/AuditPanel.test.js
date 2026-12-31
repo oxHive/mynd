@@ -18,7 +18,7 @@ import { useAuditStore } from '../../stores/audit.js'
 import { useMemoriesStore } from '../../stores/memories.js'
 
 const proposal = {
-  id: 'prop_1', project: 'mynd', layer: 'workspace', kind: 'stale-pointer',
+  id: 'prop_1', project: 'mynd', layer: 'space', kind: 'stale-pointer',
   summary: 'Refresh the libsql pointer', reason: 'the interval changed', status: 'pending',
   base: {}, created_at: 0,
   ops: [{ op: 'update', id: 'm1', content: '# Sync\n- [libsql: 60s interval](child:x)' }],

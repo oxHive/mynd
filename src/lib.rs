@@ -17,6 +17,7 @@ pub mod proposals;
 pub mod secure_store;
 pub mod server;
 pub mod session;
+pub mod space;
 pub mod store;
 pub mod sync;
 pub mod tag_query;

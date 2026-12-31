@@ -7,6 +7,7 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(crate) const SERVER_INSTRUCTIONS: &str = "Mynd is the user's persistent memory for their projects. At the start of a session, unless a <mynd-context> block is already in context, call mynd_session_start with the absolute path of the current project when the project's instruction file (CLAUDE.md or AGENTS.md) says its memory lives in Mynd; otherwise do not call it. If the Mynd tools fail to start, say so once and continue without memory. Never store a memory without the user's confirmation.";
@@ -23,7 +24,7 @@ pub struct MemoryStoreInput {
     /// Optional token count hint
     #[serde(default)]
     pub token_count: Option<i64>,
-    /// Memory layer: "personal" (follows the user) or "workspace" (project-scoped). Default: workspace.
+    /// Memory layer: "personal" (follows the user) or "space" (project-scoped; "workspace" is still accepted). Default: space.
     #[serde(default)]
     pub layer: Option<String>,
     /// Memory type: "preference" | "project" | "history". Default: project.
@@ -175,7 +176,7 @@ pub struct MemoryGetEdgesInput {
 pub struct MemoryTreeInput {
     /// Project name, i.e. the value of its project:* tag (e.g. "mynd")
     pub project: String,
-    /// Which store to walk: "workspace" (default; also holds personal
+    /// Which store to walk: "space" (default, "workspace" is still accepted; also holds personal
     /// memories) or "org"
     #[serde(default)]
     pub layer: Option<String>,
@@ -185,7 +186,7 @@ pub struct MemoryTreeInput {
 pub struct MemoryProposeInput {
     /// Project the fix belongs to (its project:* value)
     pub project: String,
-    /// "workspace" (default) or "org": the store the ops apply to
+    /// "space" (default, "workspace" is still accepted) or "org": the store the ops apply to
     #[serde(default)]
     pub layer: Option<String>,
     /// The audit check that found this: no-root, orphan, several-homes,
@@ -218,6 +219,24 @@ pub struct Mynd {
     org_sync_trigger: Option<Arc<tokio::sync::Notify>>,
     events: Option<tokio::sync::broadcast::Sender<serde_json::Value>>,
     hive_identity: Option<crate::hive::identity::DeviceIdentity>,
+    scope: Arc<std::sync::RwLock<Option<SessionScope>>>,
+    global_config: PathBuf,
+}
+
+/// The project an MCP session works in.
+#[derive(Debug, Clone)]
+pub struct SessionScope {
+    pub project: String,
+    pub project_dir: PathBuf,
+}
+
+impl SessionScope {
+    fn from_config(config: &crate::config::MyndConfig) -> Option<Self> {
+        Some(Self {
+            project: config.project_name.clone(),
+            project_dir: config.project_dir.clone()?,
+        })
+    }
 }
 
 impl Mynd {
@@ -230,6 +249,9 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            // Never the config of whoever runs the tests.
+            global_config: PathBuf::from("/nonexistent/config.toml"),
         }
     }
 
@@ -241,6 +263,8 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            global_config: crate::config::global_config_path(),
         }
     }
 
@@ -252,6 +276,8 @@ impl Mynd {
             org_sync_trigger: None,
             events: None,
             hive_identity: None,
+            scope: Arc::default(),
+            global_config: crate::config::global_config_path(),
         }
     }
 
@@ -284,6 +310,88 @@ impl Mynd {
     pub fn with_hive(mut self, identity: crate::hive::identity::DeviceIdentity) -> Self {
         self.hive_identity = Some(identity);
         self
+    }
+
+    /// Puts the session in the project `dir` belongs to, if any. For stdio
+    /// servers, which agents start in the project folder.
+    pub fn with_session_dir(self, dir: &Path) -> Self {
+        match crate::config::load_config(dir) {
+            Ok(config) => self.set_scope(&config),
+            Err(e) => tracing::warn!("no session project for {}: {e:#}", dir.display()),
+        }
+        self
+    }
+
+    pub fn with_global_config(mut self, path: PathBuf) -> Self {
+        self.global_config = path;
+        self
+    }
+
+    fn set_scope(&self, config: &crate::config::MyndConfig) {
+        *self.scope.write().unwrap() = SessionScope::from_config(config);
+    }
+
+    /// The space of the session's project; `None` outside a project.
+    pub(crate) async fn session_space(&self) -> anyhow::Result<Option<String>> {
+        let Some(scope) = self.scope.read().unwrap().clone() else {
+            return Ok(None);
+        };
+        let dir = Some(scope.project_dir.as_path());
+        let space = self.resolve_space(&scope.project, dir, None).await?;
+        Ok(Some(space))
+    }
+
+    async fn resolve_space(
+        &self,
+        project: &str,
+        project_dir: Option<&Path>,
+        fallback: Option<&str>,
+    ) -> anyhow::Result<String> {
+        let overrides =
+            crate::config::load_space_overrides(&self.global_config).unwrap_or_else(|e| {
+                tracing::warn!("ignoring [spaces]: {e:#}");
+                Default::default()
+            });
+        let home = crate::config::home_dir();
+        crate::space::resolve(
+            &self.store,
+            project,
+            &overrides,
+            project_dir,
+            &home,
+            fallback,
+        )
+        .await
+    }
+
+    /// `tags` for a new space-layer memory, with the space it belongs in: its
+    /// project's, else `hint`, else the session's, else the one `tags` names.
+    pub(crate) async fn file_in_space(
+        &self,
+        tags: &[String],
+        hint: Option<&str>,
+    ) -> anyhow::Result<Vec<String>> {
+        let mut tags = crate::store::normalize_tags(tags);
+        let fallback = match hint {
+            Some(hint) => Some(hint.to_string()),
+            None => self.session_space().await?,
+        }
+        .or_else(|| crate::space::space_tag(&tags).map(str::to_string));
+        let space = match tags.iter().find_map(|t| t.strip_prefix("project:")) {
+            Some(project) => {
+                let scope = self.scope.read().unwrap().clone();
+                let dir = scope
+                    .filter(|s| s.project.to_lowercase() == project)
+                    .map(|s| s.project_dir);
+                Some(
+                    self.resolve_space(project, dir.as_deref(), fallback.as_deref())
+                        .await?,
+                )
+            }
+            None => fallback,
+        };
+        crate::space::set_space_tag(&mut tags, space.as_deref());
+        Ok(tags)
     }
 
     fn notify_change(&self) {
@@ -379,7 +487,7 @@ impl Mynd {
         let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
         let title = p.title.clone();
 
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed_layer = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
@@ -426,11 +534,18 @@ impl Mynd {
             }
         };
 
+        let tags = if parsed_layer == crate::model::Layer::Space {
+            self.file_in_space(&p.tags, None)
+                .await
+                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+        } else {
+            p.tags
+        };
         let row = crate::store::NewMemoryRow {
             id: &id,
             title: &p.title,
             content: &p.content,
-            tags: &p.tags,
+            tags: &tags,
             token_count: p.token_count,
             layer,
             memory_type,
@@ -513,7 +628,7 @@ impl Mynd {
                 "tags": e.tags,
                 "created_at": e.created_at,
                 "updated_at": e.updated_at,
-                "layer": e.layer,
+                "layer": crate::model::public_layer(&e.layer),
                 "memory_type": e.memory_type,
             }))),
         }
@@ -608,7 +723,7 @@ impl Mynd {
                     "title": h.title,
                     "snippet": snippet,
                     "tags": h.tags,
-                    "layer": h.layer,
+                    "layer": crate::model::public_layer(&h.layer),
                 })
             })
             .collect();
@@ -972,7 +1087,7 @@ impl Mynd {
                 "ops must be empty for kind duplicate and non-empty for every other kind".into(),
             ));
         }
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| invalid(e.to_string()))?;
@@ -990,7 +1105,7 @@ impl Mynd {
         let project = p.project.trim().to_lowercase();
         let entry = crate::proposals::NewProposal {
             project: &project,
-            layer,
+            layer: &parsed.to_string(),
             kind: &p.kind,
             summary: &p.summary,
             reason: &p.reason,
@@ -1039,10 +1154,9 @@ impl Mynd {
         &self,
         p: MemoryAuditPromptInput,
     ) -> Result<Vec<PromptMessage>, ErrorData> {
-        let body =
-            crate::audit_prompt::build_audit_prompt(&self.store, p.project.trim(), "workspace")
-                .await
-                .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let body = crate::audit_prompt::build_audit_prompt(&self.store, p.project.trim(), "space")
+            .await
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(vec![PromptMessage::new_text(Role::User, body)])
     }
 
@@ -1113,6 +1227,7 @@ impl Mynd {
 
         let config = crate::config::load_config(&canon)
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        self.set_scope(&config);
 
         let result =
             crate::session::execute_session_start(&config, &self.store, self.org_store.as_deref())
@@ -1136,7 +1251,7 @@ impl Mynd {
         if project.is_empty() {
             return Err(ErrorData::invalid_params("project must not be empty", None));
         }
-        let layer = p.layer.as_deref().unwrap_or("workspace");
+        let layer = p.layer.as_deref().unwrap_or("space");
         let parsed = layer
             .parse::<crate::model::Layer>()
             .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
@@ -1147,7 +1262,7 @@ impl Mynd {
             .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(CallToolResult::structured(json!({
             "project": project.to_lowercase(),
-            "layer": layer,
+            "layer": crate::model::public_layer(layer),
             "root_id": tree.root_id,
             "nodes": tree.nodes,
         })))

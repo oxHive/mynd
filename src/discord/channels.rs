@@ -18,12 +18,12 @@ pub fn resolve_target(settings: &DiscordSettings, channel_id: &str, is_dm: bool)
         .find(|c| c.channel_id == channel_id)
     {
         return MemoryTarget {
-            layer: "workspace",
+            layer: "space",
             tags: mapping.base_tags.clone(),
         };
     }
     MemoryTarget {
-        layer: "workspace",
+        layer: "space",
         tags: vec![
             format!("channel:{channel_id}"),
             "source:discord".to_string(),
@@ -86,7 +86,7 @@ mod tests {
             base_tags: vec!["project:mynd".into(), "topic:discord".into()],
         });
         let target = resolve_target(&settings, "222222222222222222", false);
-        assert_eq!(target.layer, "workspace");
+        assert_eq!(target.layer, "space");
         assert_eq!(
             target.tags,
             vec!["project:mynd".to_string(), "topic:discord".to_string()]
@@ -103,7 +103,7 @@ mod tests {
             session_ttl_seconds: crate::config::DEFAULT_SESSION_TTL_SECONDS,
         };
         let target = resolve_target(&settings, "333333333333333333", false);
-        assert_eq!(target.layer, "workspace");
+        assert_eq!(target.layer, "space");
         assert_eq!(
             target.tags,
             vec![
@@ -116,11 +116,11 @@ mod tests {
     #[test]
     fn context_system_prompt_includes_layer_and_tags() {
         let target = MemoryTarget {
-            layer: "workspace",
+            layer: "space",
             tags: vec!["project:mynd".to_string(), "topic:discord".to_string()],
         };
         let prompt = context_system_prompt(&target);
-        assert!(prompt.contains("workspace"));
+        assert!(prompt.contains("layer \"space\""));
         assert!(prompt.contains("project:mynd"));
         assert!(prompt.contains("topic:discord"));
         assert!(

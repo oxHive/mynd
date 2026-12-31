@@ -68,10 +68,15 @@ pub struct NewProposal<'a> {
     pub ops: &'a [ProposalOp],
 }
 
+fn serialize_layer<S: serde::Serializer>(layer: &str, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(crate::model::public_layer(layer))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProposalEntry {
     pub id: String,
     pub project: String,
+    #[serde(serialize_with = "serialize_layer")]
     pub layer: String,
     pub kind: String,
     pub summary: String,
@@ -452,7 +457,9 @@ impl SqliteStore {
                 } => {
                     let id = &ids[r#ref];
                     let content = substitute_refs(content, &ids);
-                    let tags = &normalize_tags(tags);
+                    let tags = &self
+                        .place_in_space(id, layer, None, normalize_tags(tags))
+                        .await?;
                     validate_tags_against_registry(self, tags).await?;
                     self.check_content_size(title, &content).await?;
                     self.check_root_unique(id, tags).await?;
@@ -514,6 +521,9 @@ impl SqliteStore {
                         .unwrap_or_else(|| m.content.clone());
                     let tags = tags.as_ref().unwrap_or(&m.tags);
                     let tags = self.tags_to_store(id, &m.tags, tags).await;
+                    let tags = self
+                        .place_in_space(id, &m.layer, Some(&m.tags), tags)
+                        .await?;
                     validate_tags_against_registry(self, &tags).await?;
                     self.check_content_size(&m.title, &content).await?;
                     self.check_root_unique(id, &tags).await?;
@@ -972,5 +982,31 @@ mod tests {
             },
         ];
         s.validate_proposal_ops(&ops).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_applied_proposal_keeps_the_projects_space() {
+        let (s, _dir) = make_store().await;
+        put(&s, &hid(1), "a", "c", &["project:mynd", "space:oxhive"]).await;
+        put(&s, &hid(2), "b", "c", &["project:mynd"]).await;
+        let ops = vec![
+            create("new", "text", None),
+            ProposalOp::Update {
+                id: hid(1),
+                content: None,
+                tags: Some(vec!["project:mynd".into(), "topic:x".into()]),
+            },
+        ];
+        let base = s.validate_proposal_ops(&ops).await.unwrap();
+        let out = s
+            .apply_proposal_ops(&ops, &base, "workspace")
+            .await
+            .unwrap();
+        assert!(matches!(out, ApplyOutcome::Applied(_)));
+        let all = s.list_memories(10, 0).await.unwrap();
+        assert_eq!(all.len(), 3);
+        for m in all {
+            assert!(m.tags.contains(&"space:oxhive".to_string()), "{:?}", m.tags);
+        }
     }
 }

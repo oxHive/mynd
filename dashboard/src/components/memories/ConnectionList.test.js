@@ -23,7 +23,7 @@ beforeEach(() => {
   graph = useGraphStore()
   memories = useMemoriesStore()
   ui = useUiStore()
-  memories.all = [['m1', 'One'], ['m2', 'Two'], ['m3', 'Three']].map(([id, title]) => ({ id, title, content: '', tags: [], layer: 'workspace' }))
+  memories.all = [['m1', 'One'], ['m2', 'Two'], ['m3', 'Three']].map(([id, title]) => ({ id, title, content: '', tags: [], layer: 'space' }))
   api.patchEdge.mockReset().mockResolvedValue({})
 })
 afterEach(() => w.unmount())

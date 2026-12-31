@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MAX_TOKENS: usize = 2000;
@@ -24,6 +25,10 @@ pub struct MyndConfig {
     pub description: Option<String>,
     /// The `.mynd.toml` / `.hivemind.toml` that was read, if any.
     pub config_file: Option<PathBuf>,
+    /// The project's folder; `None` when there is no project.
+    pub project_dir: Option<PathBuf>,
+    /// `[spaces]` in the global config: project name to space name.
+    pub space_overrides: BTreeMap<String, String>,
     pub max_tokens: usize,
     pub recalls: Vec<Recall>,
     pub file_open_rule_count: usize,
@@ -389,6 +394,9 @@ struct RawGlobal {
     tags: RawTags,
     #[serde(default)]
     hive: RawHive,
+    // Any value, so that `next.js = "work"` (a nested table) can't fail the whole file.
+    #[serde(default)]
+    spaces: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -678,11 +686,42 @@ pub fn load_config_with_global(
         project_name,
         description,
         config_file: project_file,
+        project_dir: project_root.map(Path::to_path_buf),
+        space_overrides: space_overrides(raw_global.spaces),
         max_tokens,
         recalls,
         file_open_rule_count: raw_project.hooks.on_file_open.rules.len(),
         mention_trigger_count: raw_project.hooks.on_mention.triggers.len(),
     })
+}
+
+/// `[spaces]` as project and space names are stored. A line whose space name
+/// can't be used is skipped, so it can't take the other projects down with it.
+fn space_overrides(raw: BTreeMap<String, toml::Value>) -> BTreeMap<String, String> {
+    raw.into_iter()
+        .filter_map(|(project, space)| {
+            let name = match space.as_str() {
+                Some(name) => crate::space::normalize(name),
+                None => Err(anyhow::anyhow!(
+                    "a space name must be text, and a project name with a dot needs quotes"
+                )),
+            };
+            match name {
+                Ok(name) => Some((project.trim().to_lowercase(), name)),
+                Err(e) => {
+                    tracing::warn!("[spaces] {project} = {space} ignored: {e}");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The `[spaces]` table of the global config; empty when there is no file.
+pub fn load_space_overrides(global_path: &Path) -> Result<BTreeMap<String, String>> {
+    let raw: RawGlobal = toml::from_str(&read_global_config_text(global_path)?)
+        .with_context(|| format!("parsing {}", global_path.display()))?;
+    Ok(space_overrides(raw.spaces))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -724,16 +763,19 @@ fn env_non_empty(name: &str) -> Option<String> {
 
 /// Writes `contents` to `path` atomically with mode 0600 (owner-only), for
 /// files that may hold credentials: the global config carries the sync
-/// `api_key`. Same temp-file-then-rename pattern as `cli::write_atomic`.
+/// `api_key`. Same temp-file-then-rename pattern as `cli::write_atomic`, which
+/// writes through a symlink too.
 pub fn write_private_file(path: &Path, contents: &str) -> Result<()> {
     use std::io::Write as _;
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
-    let tmp = parent.join(format!(".{file_name}.mynd-tmp"));
+    // Several `mynd` processes that start together may write the same file.
+    let tmp = parent.join(format!(".{file_name}.{}.mynd-tmp", std::process::id()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -1076,7 +1118,7 @@ const SYNC_KEYS: &[&str] = &[
     "sync_on_startup",
 ];
 
-/// Returned by [`patch_dashboard_config`] when `[dashboard] allow_config_edit
+/// Returned by every edit of the config text when `[dashboard] allow_config_edit
 /// = false`.
 #[derive(Debug)]
 pub struct ConfigLocked;
@@ -1145,11 +1187,7 @@ pub fn patch_dashboard_config(
     text: &str,
     patch: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<(String, ServerSettings)> {
-    let mut doc: toml_edit::DocumentMut = text.parse().context("parsing config.toml")?;
-    let raw: RawGlobal = toml::from_str(text).context("parsing config.toml")?;
-    if !raw.dashboard.allow_config_edit.unwrap_or(true) {
-        return Err(ConfigLocked.into());
-    }
+    let mut doc = editable_config(text)?;
     for (section, fields) in patch {
         let allowed = DASHBOARD_EDITABLE_KEYS
             .iter()
@@ -1187,6 +1225,65 @@ pub fn patch_dashboard_config(
     matrix_settings_from_raw(parse()?)?;
     discord_settings_from_raw(parse()?)?;
     Ok((out, settings))
+}
+
+/// The config text parsed for an edit; [`ConfigLocked`] when edits are off.
+fn editable_config(text: &str) -> Result<toml_edit::DocumentMut> {
+    let raw: RawGlobal = toml::from_str(text).context("parsing config.toml")?;
+    if !raw.dashboard.allow_config_edit.unwrap_or(true) {
+        return Err(ConfigLocked.into());
+    }
+    text.parse().context("parsing config.toml")
+}
+
+/// The config text with `project` in `space`, keeping comments and formatting.
+pub fn set_project_space(text: &str, project: &str, space: &str) -> Result<String> {
+    let mut doc = editable_config(text)?;
+    let project = project.trim().to_lowercase();
+    let spaces = doc
+        .entry("spaces")
+        .or_insert_with(toml_edit::table)
+        .as_table_like_mut()
+        .context("[spaces] must be a table")?;
+    // The same project in another case would be a second, conflicting line.
+    let others: Vec<String> = spaces
+        .iter()
+        .map(|(key, _)| key.to_string())
+        .filter(|key| *key != project && key.trim().to_lowercase() == project)
+        .collect();
+    for key in others {
+        spaces.remove(&key);
+    }
+    match spaces.get_mut(&project) {
+        Some(line) => set_space_of_line(line, space),
+        None => {
+            spaces.insert(&project, toml_edit::value(space));
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// `insert` and a plain assignment would drop the comments of the line.
+fn set_space_of_line(line: &mut toml_edit::Item, space: &str) {
+    let mut value = toml_edit::Value::from(space);
+    if let Some(old) = line.as_value() {
+        *value.decor_mut() = old.decor().clone();
+    }
+    *line = toml_edit::Item::Value(value);
+}
+
+/// The config text with every project in the space `from` moved to `to`.
+pub fn rename_space_lines(text: &str, from: &str, to: &str) -> Result<String> {
+    let mut doc = editable_config(text)?;
+    if let Some(spaces) = doc.get_mut("spaces").and_then(|i| i.as_table_like_mut()) {
+        for (_, item) in spaces.iter_mut() {
+            let space = item.as_str().map(crate::space::normalize);
+            if matches!(space, Some(Ok(s)) if s == from) {
+                set_space_of_line(item, to);
+            }
+        }
+    }
+    Ok(doc.to_string())
 }
 
 /// A non-empty array of objects becomes an array of tables (`[[matrix.rooms]]`);
@@ -1253,7 +1350,20 @@ mod tests {
             0o600
         );
         assert!(!is_readable_by_others(&path));
-        assert!(!tmp.path().join(".config.toml.mynd-tmp").exists());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1, "no temp file");
+    }
+
+    // A start can rewrite config.toml: a link into a dotfiles folder must stay one.
+    #[cfg(unix)]
+    #[test]
+    fn write_private_file_keeps_a_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (link, target) = (tmp.path().join("config.toml"), tmp.path().join("dotfile"));
+        fs::write(&target, "old").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        write_private_file(&link, "new").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
     }
 
     #[test]
@@ -2480,5 +2590,100 @@ mod tests {
             resolve_project(&link_home.join("other"), &link_home),
             Some(real.join("other"))
         );
+    }
+
+    #[test]
+    fn space_overrides_load_normalized() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        assert!(load_space_overrides(&path).unwrap().is_empty());
+        fs::write(
+            &path,
+            "[spaces]\nMynd = \"OxHive\"\n\"A b\" = \"My Work\"\n",
+        )
+        .unwrap();
+        let want = [("a b", "my-work"), ("mynd", "oxhive")];
+        let got = load_space_overrides(&path).unwrap();
+        assert!(got.iter().map(|(k, v)| (k.as_str(), v.as_str())).eq(want));
+        let config = load_config_with_global(Some(tmp.path()), &path).unwrap();
+        assert_eq!(config.space_overrides, got);
+        assert_eq!(config.project_dir.as_deref(), Some(tmp.path()));
+    }
+
+    // One bad line must not take the other projects' spaces, or session start, down with it.
+    #[test]
+    fn a_reserved_space_name_in_the_config_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, "[spaces]\nmynd = \"all\"\nwardn = \"oxhive\"\n").unwrap();
+        let got = load_space_overrides(&path).unwrap();
+        assert_eq!(got.into_keys().collect::<Vec<_>>(), ["wardn"]);
+    }
+
+    #[test]
+    fn a_space_line_that_is_not_text_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        // An unquoted dot makes `next` a table.
+        let text =
+            "[spaces]\nnext.js = \"work\"\nmynd = 1\nwardn = \"oxhive\"\n[server]\nport = 4000\n";
+        fs::write(&path, text).unwrap();
+        let got = load_space_overrides(&path).unwrap();
+        assert_eq!(got.into_keys().collect::<Vec<_>>(), ["wardn"]);
+        assert_eq!(load_server_settings(&path).unwrap().port, 4000);
+    }
+
+    #[test]
+    fn a_worktree_resolves_to_its_main_checkouts_parent_space() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let main = home.join("oxhive").join("mynd");
+        let gitdir = main.join(".git").join("worktrees").join("feat");
+        let wt = home.join("trees").join("feat");
+        linked_worktree(&wt, &gitdir.display().to_string(), &gitdir, "../..");
+        let project = resolve_project(&wt, &home).unwrap();
+        assert_eq!(
+            crate::space::parent_folder_space(&project, &home).as_deref(),
+            Some("oxhive")
+        );
+    }
+
+    #[test]
+    fn set_project_space_keeps_comments_and_adds_the_table() {
+        let out = set_project_space("# mine\n[server]\nport = 3456\n", "mynd", "oxhive").unwrap();
+        assert!(out.contains("# mine"), "{out}");
+        assert!(out.contains("[spaces]\nmynd = \"oxhive\""), "{out}");
+        let renamed = rename_space_lines(&out, "oxhive", "ox").unwrap();
+        assert!(renamed.contains("mynd = \"ox\""), "{renamed}");
+        assert_eq!(rename_space_lines(&renamed, "other", "x").unwrap(), renamed);
+        assert_eq!(rename_space_lines("", "other", "x").unwrap(), "");
+    }
+
+    #[test]
+    fn a_space_change_keeps_the_comments_of_its_line() {
+        let text = "[spaces]\n# above\nmynd = \"a\" # behind\n";
+        let moved = set_project_space(text, "mynd", "b").unwrap();
+        assert_eq!(moved, text.replace("\"a\"", "\"b\""));
+        let renamed = rename_space_lines(text, "a", "b").unwrap();
+        assert_eq!(renamed, moved);
+    }
+
+    #[test]
+    fn set_project_space_replaces_a_line_written_in_another_case() {
+        let out = set_project_space("[spaces]\nMynd = \"Work\"\nb = \"WORK\"\n", "mynd", "ox");
+        let out = out.unwrap();
+        assert!(!out.contains("Mynd"), "{out}");
+        assert!(out.contains("mynd = \"ox\""), "{out}");
+        let renamed = rename_space_lines(&out, "work", "home").unwrap();
+        assert!(renamed.contains("b = \"home\""), "{renamed}");
+    }
+
+    #[test]
+    fn a_locked_config_refuses_space_changes() {
+        let text = "[dashboard]\nallow_config_edit = false\n[spaces]\na = \"b\"\n";
+        let err = set_project_space(text, "mynd", "oxhive").unwrap_err();
+        assert!(err.is::<ConfigLocked>());
+        let err = rename_space_lines(text, "b", "c").unwrap_err();
+        assert!(err.is::<ConfigLocked>());
     }
 }

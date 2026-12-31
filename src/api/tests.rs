@@ -806,7 +806,7 @@ async fn get_tag_settings_returns_seeded_defaults_when_unset() {
 
     let predefined = body["predefined"].as_array().unwrap();
     for name in [
-        "project", "topic", "status", "lang", "kind", "scope", "part", "role",
+        "project", "topic", "status", "lang", "kind", "scope", "part", "role", "space",
     ] {
         assert!(
             predefined.iter().any(|v| v == name),
@@ -1686,6 +1686,8 @@ async fn export_import_roundtrip() {
     let (st, dump) = req(app.clone(), "GET", "/api/v1/export", None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(dump["memories"].as_array().unwrap().len(), 1);
+    // The stored name: a Mynd from before spaces refuses a file that says "space".
+    assert_eq!(dump["memories"][0]["layer"], "workspace");
 
     let (app2, _dir2) = test_router().await;
     let (st, res) = req(app2.clone(), "POST", "/api/v1/import", Some(dump)).await;
@@ -1769,7 +1771,7 @@ async fn import_applies_defaults_for_omitted_layer_type_and_edge_status() {
     assert_eq!(res["imported_edges"], 1);
 
     let (_, mem) = req(app.clone(), "GET", "/api/v1/memories/mem_a", None).await;
-    assert_eq!(mem["layer"], "workspace");
+    assert_eq!(mem["layer"], "space");
     assert_eq!(mem["memory_type"], "project");
 
     let (_, edges) = req(app, "GET", "/api/v1/edges", None).await;
@@ -4120,4 +4122,413 @@ async fn removing_a_spaced_tag_checks_the_root_first() {
     let body = json!({ "tags": ["project: demo"] });
     let (status, _) = req(app, "POST", &uri, Some(body)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn rest_create_accepts_both_layer_names_and_returns_space() {
+    let (app, _d) = test_router().await;
+    for layer in ["space", "workspace"] {
+        let body = json!({ "title": layer, "content": "c", "layer": layer });
+        let (st, b) = req(app.clone(), "POST", "/api/v1/memories", Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED);
+        let path = format!("/api/v1/memories/{}", b["id"].as_str().unwrap());
+        let (_, got) = req(app.clone(), "GET", &path, None).await;
+        assert_eq!(got["layer"], "space");
+    }
+}
+
+#[tokio::test]
+async fn import_accepts_workspace_layer() {
+    let (app, _d) = test_router().await;
+    let body = json!({ "memories": [
+        { "id": "mem_a", "title": "a", "content": "c", "layer": "workspace" },
+        { "id": "mem_b", "title": "b", "content": "c" },
+        { "id": "mem_c", "title": "c", "content": "c", "layer": "space" },
+    ] });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/import", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    for id in ["mem_a", "mem_b", "mem_c"] {
+        let (_, got) = req(app.clone(), "GET", &format!("/api/v1/memories/{id}"), None).await;
+        assert_eq!(got["layer"], "space");
+        assert_eq!(got["tags"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn an_audit_started_with_space_sees_workspace_proposals() {
+    let (store, dir) = test_store().await;
+    let entry = crate::proposals::NewProposal {
+        project: "mynd",
+        layer: "workspace",
+        kind: "duplicate",
+        summary: "a and b say the same",
+        reason: "same facts",
+        ops: &[],
+    };
+    store
+        .create_proposal(&entry, &Default::default())
+        .await
+        .unwrap();
+    // Keeps the prompt it was given.
+    let log = dir.path().join("args.log");
+    std::fs::write(dir.path().join("args.log"), "").unwrap();
+    let (events, _) = broadcast::channel(16);
+    let mgr = test_audit_manager(Arc::clone(&store), dir.path(), events.clone());
+    std::fs::write(
+        dir.path().join("stub-agent.sh"),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\necho '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"done\",\"is_error\":false}}'\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    let app = router(
+        store,
+        None,
+        SyncSettings::default(),
+        None,
+        "http://127.0.0.1:3457",
+        events,
+        mgr,
+        test_update_state(),
+        test_agent_settings(),
+        true,
+        false,
+        None,
+        Arc::new(crate::hive::pairing::PairingCodeStore::new()),
+        None,
+        crate::api::HiveSyncPort(0),
+    );
+    let body = json!({ "project": "mynd", "layer": "galactic" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/audit-sessions", Some(body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let body = json!({ "project": "mynd", "layer": "space" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/audit-sessions", Some(body)).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let mut prompt = String::new();
+    for _ in 0..100 {
+        prompt = std::fs::read_to_string(&log).unwrap();
+        if !prompt.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(prompt.contains("a and b say the same"), "{prompt}");
+    let (_, status) = req(app.clone(), "GET", "/api/v1/audit-sessions/current", None).await;
+    assert_eq!(status["layer"], "space");
+    let (_, list) = req(app, "GET", "/api/v1/audit-proposals", None).await;
+    assert_eq!(list["proposals"][0]["layer"], "space");
+}
+
+async fn create_in(app: &Router, project: &str, space: Option<&str>) -> String {
+    let mut body = json!({ "title": "t", "content": "c", "space": space });
+    if !project.is_empty() {
+        body["tags"] = json!([format!("project:{project}")]);
+    }
+    let (st, b) = req(app.clone(), "POST", "/api/v1/memories", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{b}");
+    b["id"].as_str().unwrap().to_string()
+}
+
+async fn tags_via_rest(app: &Router, id: &str) -> Value {
+    let (_, m) = req(app.clone(), "GET", &format!("/api/v1/memories/{id}"), None).await;
+    m["tags"].clone()
+}
+
+/// Points the global config at `dir` and writes `text` there.
+fn config_in(dir: &TempDir, text: &str) -> (crate::test_env_lock::EnvGuard, std::path::PathBuf) {
+    let mut env = crate::test_env_lock::lock_env();
+    env.set("XDG_CONFIG_HOME", dir.path());
+    // The applied `[spaces]` lines go next to it.
+    env.set("MYND_DB_PATH", dir.path().join("mynd.db"));
+    let path = crate::config::global_config_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    (env, path)
+}
+
+// The project names below are used nowhere else: parallel tests share the environment.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn move_retags_and_writes_the_config_line() {
+    let (app, dir) = test_router().await;
+    let (_env, config) = config_in(&dir, "# mine\n[spaces]\nplanned = \"later\"\n");
+    let ids = [
+        create_in(&app, "mover", None).await,
+        create_in(&app, "mover", None).await,
+    ];
+    let (_, b) = req(app.clone(), "GET", "/api/v1/spaces", None).await;
+    let want = json!({ "spaces": [
+        { "name": "default", "projects": ["mover"], "memory_count": 2, "connected": false },
+        { "name": "later", "projects": ["planned"], "memory_count": 0, "connected": false },
+    ] });
+    assert_eq!(b, want);
+
+    let body = json!({ "project": "Mover", "space": "My Space" });
+    let (st, b) = req(app.clone(), "POST", "/api/v1/spaces/move", Some(body)).await;
+    assert_eq!((st, b), (StatusCode::OK, json!({ "moved": 2 })));
+    for id in &ids {
+        let tags = tags_via_rest(&app, id).await;
+        assert_eq!(tags, json!(["project:mover", "space:my-space"]));
+    }
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("mover = \"my-space\""), "{text}");
+    assert!(text.contains("# mine"), "{text}");
+
+    let body = json!({ "from": "my-space", "to": "ours" });
+    let (st, b) = req(app.clone(), "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!((st, b), (StatusCode::OK, json!({ "renamed": 2 })));
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("mover = \"ours\""), "{text}");
+
+    for (path, body) in [
+        ("move", json!({ "project": "mover", "space": "all" })),
+        ("move", json!({ "project": " ", "space": "x" })),
+        ("rename", json!({ "from": "ours", "to": "" })),
+    ] {
+        let path = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &path, Some(body)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn rename_onto_an_existing_space_is_409() {
+    let (app, dir) = test_router().await;
+    let text = "[spaces]\nplanned = \"later\"\n";
+    let (_env, config) = config_in(&dir, text);
+    let a = create_in(&app, "ren-a", Some("work")).await;
+    let b = create_in(&app, "ren-b", Some("ours")).await;
+    for to in ["work", "later"] {
+        let body = json!({ "from": "ours", "to": to });
+        let (st, _) = req(app.clone(), "POST", "/api/v1/spaces/rename", Some(body)).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{to}");
+    }
+    let tags = tags_via_rest(&app, &a).await;
+    assert_eq!(tags, json!(["project:ren-a", "space:work"]));
+    let tags = tags_via_rest(&app, &b).await;
+    assert_eq!(tags, json!(["project:ren-b", "space:ours"]));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
+}
+
+#[tokio::test]
+async fn create_without_project_uses_the_space_hint() {
+    let (app, _d) = test_router().await;
+    let id = create_in(&app, "", Some("Work")).await;
+    assert_eq!(tags_via_rest(&app, &id).await, json!(["space:work"]));
+    let id = create_in(&app, "", None).await;
+    assert_eq!(tags_via_rest(&app, &id).await, json!([]));
+    let body = json!({ "title": "t", "content": "c", "space": "all" });
+    let (st, _) = req(app, "POST", "/api/v1/memories", Some(body)).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn locked_config_refuses_a_move_with_403() {
+    let (app, dir) = test_router().await;
+    let (_env, _) = config_in(&dir, "[dashboard]\nallow_config_edit = false\n");
+    let id = create_in(&app, "locked", None).await;
+    for (path, body) in [
+        ("move", json!({ "project": "locked", "space": "x" })),
+        ("rename", json!({ "from": "default", "to": "x" })),
+    ] {
+        let path = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &path, Some(body)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(tags_via_rest(&app, &id).await, json!(["project:locked"]));
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn space_changes_reject_a_non_loopback_peer() {
+    // They write config.toml, like /settings/config.
+    let (app, dir) = test_router().await;
+    let (_env, _) = config_in(&dir, "");
+    for (path, body) in [
+        ("move", json!({ "project": "far", "space": "x" })),
+        ("rename", json!({ "from": "x", "to": "y" })),
+    ] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/spaces/{path}"))
+            .header("content-type", "application/json")
+            .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [192, 168, 1, 50],
+                54321,
+            ))))
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_config_save_during_a_space_change_is_kept() {
+    for (path, body) in [
+        ("move", json!({ "project": "during", "space": "b" })),
+        ("rename", json!({ "from": "a", "to": "b" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let (_env, config) = config_in(&dir, "[spaces]\nduring = \"a\"\n");
+        let writing = store.write().await;
+        let uri = format!("/api/v1/spaces/{path}");
+        let change = tokio::spawn(async move { req(app, "POST", &uri, Some(body)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text + "other = \"c\"\n").unwrap();
+        drop(writing);
+        assert_eq!(change.await.unwrap().0, StatusCode::OK, "{path}");
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.contains("during = \"b\""), "{path}: {text}");
+        assert!(text.contains("other = \"c\""), "{path}: {text}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_config_that_cannot_be_written_moves_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let (app, dir) = test_router().await;
+    let (_env, config) = config_in(&dir, "[spaces]\nstuck = \"old\"\n");
+    let id = create_in(&app, "stuck", None).await;
+    let folder = config.parent().unwrap();
+    let mode = |m| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
+    for (path, body) in [
+        ("move", json!({ "project": "stuck", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        mode(0o500);
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &uri, Some(body)).await;
+        mode(0o700);
+        assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        let tags = tags_via_rest(&app, &id).await;
+        assert_eq!(tags, json!(["project:stuck", "space:old"]), "{path}");
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_failed_space_change_puts_the_config_back() {
+    for (path, body) in [
+        ("move", json!({ "project": "broken", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let text = "[spaces]\nbroken = \"old\"\n";
+        let (_env, config) = config_in(&dir, text);
+        create_in(&app, "broken", None).await;
+        store
+            .conn
+            .execute("DROP TABLE sync_journal", ())
+            .await
+            .unwrap();
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app, "POST", &uri, Some(body)).await;
+        assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text, "{path}");
+    }
+}
+
+// Else the next start would take the dashboard's own line for a hand edit.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_dashboard_move_counts_as_applied() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "moved", None).await;
+    for (path, body) in [
+        ("move", json!({ "project": "moved", "space": "a" })),
+        ("rename", json!({ "from": "a", "to": "b" })),
+    ] {
+        let uri = format!("/api/v1/spaces/{path}");
+        let (st, _) = req(app.clone(), "POST", &uri, Some(body)).await;
+        assert_eq!(st, StatusCode::OK, "{path}");
+    }
+    store.retag_project_space("moved", "c").await.unwrap();
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("moved", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("c"));
+}
+
+// A line edited by hand since the start has moved nothing yet.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_rename_keeps_a_hand_edited_line_to_apply() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "in-a", Some("a")).await;
+    create_in(&app, "by-hand", None).await;
+    std::fs::write(&config, "[spaces]\nby-hand = \"a\"\n").unwrap();
+    let body = json!({ "from": "a", "to": "b" });
+    let (st, _) = req(app, "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("by-hand", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("b"));
+}
+
+// The renamed line is as old as before: the other device's move is still newer.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_rename_keeps_a_synced_move() {
+    let (app, store, dir) = test_router_with_store().await;
+    let (_env, config) = config_in(&dir, "");
+    create_in(&app, "in-a", Some("a")).await;
+    create_in(&app, "synced", None).await;
+    let body = json!({ "project": "synced", "space": "a" });
+    let (st, _) = req(app.clone(), "POST", "/api/v1/spaces/move", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    // The other device's move arrives through sync.
+    store.retag_project_space("synced", "work").await.unwrap();
+    let body = json!({ "from": "a", "to": "b" });
+    let (st, _) = req(app, "POST", "/api/v1/spaces/rename", Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    crate::space::reconcile(&store, &config, &crate::db::spaces_applied_path())
+        .await
+        .unwrap();
+    let space = store.project_space("synced", None).await.unwrap();
+    assert_eq!(space.as_deref(), Some("work"));
+}
+
+// Else the config would name the new space and the tags the old one.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_space_change_finishes_when_the_client_goes_away() {
+    for (path, body) in [
+        ("move", json!({ "project": "left", "space": "new" })),
+        ("rename", json!({ "from": "old", "to": "new" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let (_env, _) = config_in(&dir, "[spaces]\nleft = \"old\"\n");
+        create_in(&app, "left", Some("old")).await;
+        let writing = store.write().await;
+        let uri = format!("/api/v1/spaces/{path}");
+        let change = tokio::spawn(async move { req(app, "POST", &uri, Some(body)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        change.abort();
+        assert!(change.await.unwrap_err().is_cancelled(), "{path}");
+        drop(writing);
+        // Written last; until then the change still reads the environment.
+        let applied = crate::db::spaces_applied_path();
+        for _ in 0..50 {
+            if applied.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let space = store.project_space("left", None).await.unwrap();
+        assert_eq!(space.as_deref(), Some("new"), "{path}");
+    }
 }

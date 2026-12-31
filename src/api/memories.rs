@@ -63,6 +63,9 @@ pub(super) struct CreateMemoryBody {
     layer: Option<String>,
     #[serde(default)]
     memory_type: Option<String>,
+    /// The space the dashboard shows, for a memory whose project has none yet.
+    #[serde(default)]
+    space: Option<String>,
 }
 
 pub(super) async fn create_memory(
@@ -100,9 +103,17 @@ pub(super) async fn create_memory(
         .check_content_size(&b.title, &b.content)
         .await
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let space = b.space.as_deref().map(spaces::space_name).transpose()?;
+    let tags = if layer == "workspace" {
+        crate::server::Mynd::with_store(store.clone())
+            .file_in_space(&b.tags, space.as_deref())
+            .await?
+    } else {
+        b.tags
+    };
     let id = format!("mem_{}", uuid::Uuid::new_v4().simple());
     target_store
-        .check_root_unique(&id, &b.tags)
+        .check_root_unique(&id, &tags)
         .await
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     target_store
@@ -110,7 +121,7 @@ pub(super) async fn create_memory(
             id: &id,
             title: &b.title,
             content: &b.content,
-            tags: &b.tags,
+            tags: &tags,
             token_count: b.token_count,
             layer: &layer,
             memory_type: &memory_type,
@@ -338,7 +349,7 @@ pub(super) async fn project_tree(
     Path(name): Path<String>,
     Query(p): Query<TreeParams>,
 ) -> Result<Json<Value>, ApiError> {
-    let layer = p.layer.as_deref().unwrap_or("workspace");
+    let layer = p.layer.as_deref().unwrap_or("space");
     let parsed = layer
         .parse::<crate::model::Layer>()
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
@@ -356,7 +367,7 @@ pub(super) async fn project_tree(
     let tree = target.memory_tree(&project).await?;
     Ok(Json(json!({
         "project": project,
-        "layer": layer,
+        "layer": crate::model::public_layer(layer),
         "root_id": tree.root_id,
         "nodes": tree.nodes,
     })))

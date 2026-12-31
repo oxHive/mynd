@@ -1,6 +1,6 @@
 import { request } from './client.js'
 
-export const startSession = (project, layer = 'workspace') =>
+export const startSession = (project, layer = 'space') =>
   request('POST', '/api/v1/audit-sessions', { project, layer })
 export const getSession = () => request('GET', '/api/v1/audit-sessions/current')
 export const reviseSession = (proposalId, feedback) =>

@@ -51,7 +51,7 @@ function openMemory(id) {
     <div class="analytics-inner">
       <div class="statgrid span-all">
         <StatCard label="Total memories" :value="a.total"
-          :sub="[a.personal + ' personal', a.workspace + ' workspace', a.org > 0 ? a.org + ' org' : null].filter(Boolean).join(' · ')" />
+          :sub="[a.personal + ' personal', a.space + ' space', a.org > 0 ? a.org + ' org' : null].filter(Boolean).join(' · ')" />
         <StatCard label="Added last 90 days" :value="a.in90" :trend="a.in90 - a.prev90" :sub="`vs ${a.prev90} prior 90`" />
         <StatCard label="Connections" :value="a.accepted" :sub="`${a.pending} awaiting review`" />
         <StatCard label="Distinct tags" :value="a.distinctTags" :sub="`${a.tagsPerMemory} tags per memory`" />
@@ -87,7 +87,7 @@ function openMemory(id) {
           </div>
           <hr class="divider" />
           <div class="sbrlist">
-            <SplitBarRow v-for="t in a.types" :key="t.type" :label="t.type" :personal="t.personal" :workspace="t.workspace" :org="t.org" :max="a.maxType" />
+            <SplitBarRow v-for="t in a.types" :key="t.type" :label="t.type" :personal="t.personal" :space="t.space" :org="t.org" :max="a.maxType" />
           </div>
         </template>
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No memories yet" />
@@ -130,7 +130,7 @@ function openMemory(id) {
             :aria-label="`Open ${m.title}, ${m.layer}, ${deg} connection${deg === 1 ? '' : 's'}`" @click="openMemory(m.id)">
             <LayerBadge :layer="m.layer" />
             <span class="hubrow__title">{{ m.title }}</span>
-            <span class="hubrow__track" aria-hidden="true"><span class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer})` }"></span></span>
+            <span class="hubrow__track" aria-hidden="true"><span class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer === 'space' ? 'workspace' : m.layer})` }"></span></span>
             <span class="hubrow__n font-mono">{{ deg }}</span>
             <svg class="hubrow__go" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
@@ -147,12 +147,12 @@ function openMemory(id) {
         <template #right>
           <div class="anlegend">
             <span class="anlegend__item"><span class="sw" style="background:var(--hm-personal)"></span>Personal</span>
-            <span class="anlegend__item"><span class="sw" style="background:var(--hm-workspace)"></span>Workspace</span>
+            <span class="anlegend__item"><span class="sw" style="background:var(--hm-workspace)"></span>Space</span>
             <span v-if="a.org > 0" class="anlegend__item"><span class="sw" style="background:var(--hm-org)"></span>Org</span>
           </div>
         </template>
         <div v-if="a.topTags.length" class="sbrlist">
-          <SplitBarRow v-for="t in a.topTags" :key="t.tag" :label="t.tag" :personal="t.personal" :workspace="t.workspace" :org="t.org" :max="a.maxTag" />
+          <SplitBarRow v-for="t in a.topTags" :key="t.tag" :label="t.tag" :personal="t.personal" :space="t.space" :org="t.org" :max="a.maxTag" />
         </div>
         <EmptyState class="h-auto! flex-1 py-6" v-else message="No tags yet" />
       </AnalyticsPanel>

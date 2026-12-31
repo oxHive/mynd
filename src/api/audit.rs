@@ -20,7 +20,13 @@ pub(super) async fn start_audit_session(
             "project must not be empty".into(),
         ));
     }
-    let layer = b.layer.unwrap_or_else(|| "workspace".to_string());
+    let layer = b
+        .layer
+        .as_deref()
+        .unwrap_or("space")
+        .parse::<crate::model::Layer>()
+        .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?
+        .to_string();
     match mgr.start(project, layer).await {
         Ok(()) => Ok((StatusCode::ACCEPTED, Json(json!({ "started": true })))),
         Err(StartError::AlreadyActive) => Err(ApiError(

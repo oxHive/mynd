@@ -17,10 +17,10 @@ it('keeps a project named "No project" apart from the memories without one', () 
   expect(got.at(-1).items[0].id).toBe('m1')
 })
 
-it('groups by layer in the order Personal, Workspace, Org, without empty groups', () => {
+it('groups by layer in the order Personal, Space, Org, without empty groups', () => {
   const list = [m(1, { layer: 'org' }), m(2, { layer: 'personal' })]
   expect(labels(groupMemories(list, 'layer', now))).toEqual(['Personal', 'Org'])
-  expect(labels(groupMemories([...list, m(3, { layer: 'workspace' })], 'layer', now))).toEqual(['Personal', 'Workspace', 'Org'])
+  expect(labels(groupMemories([...list, m(3, { layer: 'space' })], 'layer', now))).toEqual(['Personal', 'Space', 'Org'])
 })
 
 it('groups by last update', () => {

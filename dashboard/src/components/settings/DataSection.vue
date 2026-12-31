@@ -38,13 +38,13 @@ async function handleImport(e) {
 
 <template>
   <div class="rounded-xl border border-line bg-card px-[18px] py-1">
-    <DataRow title="Export all memories as JSON" desc="Download personal and workspace memories as a backup. Org-layer memories are not included.">
+    <DataRow title="Export all memories as JSON" desc="Download personal and space memories as a backup. Org-layer memories are not included.">
       <button type="button" class="hm-btn hm-btn-default" @click="handleExport">
         <span class="material-symbols-outlined text-[17px]!" aria-hidden="true">download</span>Export
       </button>
     </DataRow>
     <hr class="m-0 h-px border-0 bg-line" />
-    <DataRow title="Import from JSON" desc="Restore personal and workspace memories from a previous Mynd export.">
+    <DataRow title="Import from JSON" desc="Restore personal and space memories from a previous Mynd export.">
       <button type="button" class="hm-btn hm-btn-default" @click="fileInput.click()">
         <span class="material-symbols-outlined text-[17px]!" aria-hidden="true">upload</span>Import
       </button>

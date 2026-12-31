@@ -7,7 +7,7 @@ import { useUiStore } from '../../stores/ui.js'
 
 let memories, outer, bubbled, w
 
-const mem = (id, tags) => ({ id, title: id, content: '', tags, layer: 'workspace' })
+const mem = (id, tags) => ({ id, title: id, content: '', tags, layer: 'space' })
 const button = text => w.findAll('button').find(b => b.text() === text)
 const clearButton = label => w.find(`button[aria-label="${label}"]`)
 const box = tag => w.findAll('label').find(l => l.text().startsWith(tag)).find('input')

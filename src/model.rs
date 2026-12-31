@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
     Personal,
-    Workspace,
+    /// The memories of a project. Stored as "workspace", its name before spaces.
+    Space,
     Org,
 }
 
@@ -12,7 +13,7 @@ impl std::fmt::Display for Layer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Layer::Personal => write!(f, "personal"),
-            Layer::Workspace => write!(f, "workspace"),
+            Layer::Space => write!(f, "workspace"),
             Layer::Org => write!(f, "org"),
         }
     }
@@ -23,7 +24,7 @@ impl std::str::FromStr for Layer {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "personal" => Ok(Layer::Personal),
-            "workspace" => Ok(Layer::Workspace),
+            "space" | "workspace" => Ok(Layer::Space),
             "org" => Ok(Layer::Org),
             _ => Err(anyhow::anyhow!("invalid layer: {s}")),
         }
@@ -60,6 +61,15 @@ impl std::str::FromStr for MemoryType {
     }
 }
 
+/// The name people and agents see for a stored layer value.
+pub fn public_layer(stored: &str) -> &str {
+    if stored == "workspace" {
+        "space"
+    } else {
+        stored
+    }
+}
+
 /// Result of attempting to create an edge.
 #[derive(Debug, PartialEq, Eq)]
 pub enum EdgeCreate {
@@ -80,6 +90,16 @@ mod tests {
 
         let l: Layer = "workspace".parse().unwrap();
         assert_eq!(l.to_string(), "workspace");
+    }
+
+    #[test]
+    fn space_and_workspace_parse_to_the_space_layer_and_store_as_workspace() {
+        assert_eq!("space".parse::<Layer>().unwrap(), Layer::Space);
+        assert_eq!("workspace".parse::<Layer>().unwrap(), Layer::Space);
+        assert_eq!(Layer::Space.to_string(), "workspace");
+        assert_eq!(public_layer("workspace"), "space");
+        assert_eq!(public_layer("org"), "org");
+        assert_eq!(public_layer("personal"), "personal");
     }
 
     #[test]
@@ -111,8 +131,8 @@ mod tests {
     #[test]
     fn layer_equality() {
         assert_eq!(Layer::Personal, Layer::Personal);
-        assert_eq!(Layer::Workspace, Layer::Workspace);
-        assert_ne!(Layer::Personal, Layer::Workspace);
+        assert_eq!(Layer::Space, Layer::Space);
+        assert_ne!(Layer::Personal, Layer::Space);
     }
 
     #[test]

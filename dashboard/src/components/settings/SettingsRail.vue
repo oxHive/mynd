@@ -13,7 +13,7 @@ const STORED = {
   hive: 'Hive Mode, paired devices and trusted networks are stored in the Mynd database on this device.',
   tags: 'Stored in the Mynd database and shared with paired Hive devices.',
   limits: 'Stored in the Mynd database.',
-  data: 'Exports and imports personal and workspace memories as JSON.',
+  data: 'Exports and imports personal and space memories as JSON.',
   danger: 'Actions here cannot be undone.',
 }
 const showConfig = computed(() => props.configTab && config.loaded)

@@ -111,6 +111,19 @@ async fn open_store(
     Ok((store, database))
 }
 
+/// Applies `[spaces]` edits made in config.toml while Mynd was not running.
+async fn reconcile_spaces(store: &SqliteStore) {
+    let (config, applied) = (config::global_config_path(), db::spaces_applied_path());
+    match oxmynd::space::reconcile(store, &config, &applied).await {
+        Ok(moved) => {
+            for (project, space, count) in moved {
+                tracing::info!("moved {count} memories of {project} to the space {space}");
+            }
+        }
+        Err(e) => tracing::warn!("could not apply [spaces] from config.toml: {e:#}"),
+    }
+}
+
 #[tokio::main]
 async fn run_server() -> Result<()> {
     init_tracing();
@@ -132,6 +145,7 @@ async fn run_server() -> Result<()> {
             }
         });
     let (store, database) = open_store(&settings.sync, &db::resolve_db_path()).await?;
+    reconcile_spaces(&store).await;
     // Holds the DB handle so it lives past `server.waiting()` when no sync loop owns it.
     let mut _db_guard: Option<libsql::Database> = None;
     let mut service = if settings.sync.enabled {
@@ -185,6 +199,11 @@ async fn run_server() -> Result<()> {
         }
     }
 
+    // Agents start a stdio server in the folder they work in.
+    if let Ok(dir) = std::env::current_dir() {
+        service = service.with_session_dir(&dir);
+    }
+
     tracing::info!("Mynd MCP server starting on stdio");
     let server = service
         .serve((tokio::io::stdin(), tokio::io::stdout()))
@@ -199,6 +218,7 @@ async fn run_up(headless: bool, plain: bool) -> Result<()> {
     init_tracing();
     let settings = config::load_server_settings(&config::global_config_path())?;
     let (store, database) = open_store(&settings.sync, &db::resolve_db_path()).await?;
+    reconcile_spaces(&store).await;
 
     // Holds the DB handle so it lives past `http::run_up` when no sync loop owns it.
     let mut _db_guard: Option<libsql::Database> = None;

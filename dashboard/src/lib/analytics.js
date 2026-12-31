@@ -2,14 +2,14 @@
 // handoff (design_handoff_analytics/vue/useAnalytics.ts) — math kept as-is,
 // field names adapted to this app's actual shapes:
 //   Memory.type -> Memory.memory_type ('preference'|'project'|'history')
-//   Memory.layer: 'personal'|'workspace'|'org' (handoff assumed 2 layers)
+//   Memory.layer: 'personal'|'space'|'org' (handoff assumed 2 layers)
 //   Edge.status: 'active'|'pending'|'rejected' (handoff used 'accepted')
 //   Edge has no origin field — derived via originOf() from link_text/reason.
 import { computed } from 'vue'
 import { fmtDate } from './format.js'
 
 export const DAY = 86400 // seconds; all timestamps are unix seconds
-export const LAYERS = ['personal', 'workspace', 'org']
+export const LAYERS = ['personal', 'space', 'org']
 
 // content-parsed [phrase](kind:mem_xxx) edges always carry link_text and
 // never a reason (see src/store.rs sync_relationship_edges); edges created
@@ -22,7 +22,7 @@ export function originOf(edge) {
 }
 
 function emptyLayerCounts() {
-  return { personal: 0, workspace: 0, org: 0 }
+  return { personal: 0, space: 0, org: 0 }
 }
 
 // Periods follow the local calendar and end with today, so each one's name is
@@ -100,7 +100,7 @@ export function useAnalytics(memoriesRef, edgesRef, nowRef) {
       tc[m.layer] = (tc[m.layer] ?? 0) + 1
       typeCount.set(m.memory_type, tc)
     }
-    const withTotal = (c) => c.personal + c.workspace + c.org
+    const withTotal = (c) => c.personal + c.space + c.org
     const topTags = [...tagCount.entries()]
       .map(([tag, c]) => ({ tag, ...c, total: withTotal(c) }))
       .sort((x, y) => y.total - x.total || x.tag.localeCompare(y.tag))
@@ -110,7 +110,7 @@ export function useAnalytics(memoriesRef, edgesRef, nowRef) {
       .sort((x, y) => y.total - x.total)
 
     const personal = M.filter((m) => m.layer === 'personal').length
-    const workspace = M.filter((m) => m.layer === 'workspace').length
+    const space = M.filter((m) => m.layer === 'space').length
     const org = M.filter((m) => m.layer === 'org').length
     const tagRefs = M.reduce((s, m) => s + (m.tags?.length || 0), 0)
 
@@ -137,7 +137,7 @@ export function useAnalytics(memoriesRef, edgesRef, nowRef) {
 
     const edgeTotal = Math.max(1, accepted.length + pending.length + rejected.length)
     return {
-      total: M.length, personal, workspace, org,
+      total: M.length, personal, space, org,
       topTags, types, distinctTags: tagCount.size, tagRefs,
       tagsPerMemory: (tagRefs / Math.max(1, M.length)).toFixed(1),
       accepted: accepted.length, pending: pending.length, rejected: rejected.length, edgeTotal,

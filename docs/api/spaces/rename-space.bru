@@ -1,0 +1,18 @@
+meta {
+  name: Rename Space
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/api/v1/spaces/rename
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "from": "oxhive",
+    "to": "work"
+  }
+}

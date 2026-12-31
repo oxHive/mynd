@@ -5,14 +5,14 @@ import { test, expect, createMemory, API_BASE } from './fixtures.js'
 const CAMERA_KEY = 'mynd.graph.camera'
 const PINNED_KEY = 'mynd.graph.pinned'
 
-// A at the canvas center, B right of it (linked to A), C below it (workspace),
+// A at the canvas center, B right of it (linked to A), C below it (space),
 // D 3000px off to the right, so moving to it has to pan.
 async function seedGraph(page, api) {
   // The create response doesn't echo the title, so keep it alongside the id.
   const mk = async (title, opts) => ({ ...(await createMemory(api, { title, ...opts })), title })
   const a = await mk('Kbd alpha', { tags: ['project:kbd'], layer: 'personal' })
   const b = await mk('Kbd beta', { layer: 'personal' })
-  const c = await mk('Kbd gamma', { layer: 'workspace' })
+  const c = await mk('Kbd gamma', { layer: 'space' })
   const d = await mk('Kbd delta', { layer: 'personal' })
   const resp = await api.post(`${API_BASE}/api/v1/edges`, { data: { source_id: a.id, target_id: b.id, relationship: 'sibling' } })
   expect(resp.ok()).toBeTruthy()
@@ -188,11 +188,11 @@ test.describe('graph keyboard (MYND-007)', () => {
     await tabTo(page, page.locator('canvas'))
     await expect.poll(() => live(page)).toContain(a.title)     // cursor on A, which the filter is about to dim
     await page.getByRole('button', { name: 'Filter', exact: true }).click()
-    await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+    await page.getByRole('button', { name: 'Space', exact: true }).click()
     await page.getByRole('button', { name: 'Done' }).click()
     await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex') })
     await tabTo(page, page.locator('canvas'))
-    await expect.poll(() => live(page)).toContain(c.title)     // C is the only workspace node
+    await expect.poll(() => live(page)).toContain(c.title)     // C is the only space node
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => live(page)).toContain(c.title)     // A is above but dimmed
     await page.keyboard.press('Enter')
