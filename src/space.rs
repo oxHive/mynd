@@ -68,8 +68,8 @@ pub fn parent_folder_space(project_dir: &Path, home: &Path) -> Option<String> {
     normalize(&parent.file_name()?.to_string_lossy()).ok()
 }
 
-/// The space `project` is in: its config line, else where its memories are,
-/// else its parent folder, else `fallback`, else the default space.
+/// The space `project` is in: where its memories are, else its config line
+/// (which a move on another device leaves out of date), else its parent folder, else `fallback`, else the default space.
 pub async fn resolve(
     store: &SqliteStore,
     project: &str,
@@ -79,11 +79,11 @@ pub async fn resolve(
     fallback: Option<&str>,
 ) -> Result<String> {
     let project = project.trim().to_lowercase();
-    if let Some(space) = overrides.get(&project) {
-        return Ok(space.clone());
-    }
     if let Some(space) = store.project_space(&project, None).await? {
         return Ok(space);
+    }
+    if let Some(space) = overrides.get(&project) {
+        return Ok(space.clone());
     }
     // Project folders are canonical; HOME may be a symlink.
     let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
@@ -267,10 +267,19 @@ mod tests {
         let home = Path::new("/home/u");
         let over = BTreeMap::from([("mynd".to_string(), "oxhive".to_string())]);
         let none = BTreeMap::new();
+        let outdated = BTreeMap::from([("old".to_string(), "home".to_string())]);
         for (project, overrides, dir, fallback, want) in [
             ("mynd", &over, Some("/home/u/a/b/mynd"), Some("x"), "oxhive"),
             ("Mynd", &over, None, None, "oxhive"),
             ("old", &none, Some("/home/u/p/other/old"), Some("x"), "work"),
+            // Its line is out of date: another device moved the project.
+            (
+                "old",
+                &outdated,
+                Some("/home/u/p/other/old"),
+                Some("x"),
+                "work",
+            ),
             (
                 "new",
                 &none,
