@@ -3773,6 +3773,27 @@ async fn retag_moves_every_memory_of_the_project_at_once() {
     assert_eq!(stored_tags(&s, "mem_1").await, ["project:mynd"]);
 }
 
+// More than one batch, so none is left behind and each keeps its own content and tags.
+#[tokio::test]
+async fn retag_moves_a_project_larger_than_a_batch() {
+    let (s, _dir) = make_store().await;
+    for i in 0..101 {
+        let topic = format!("topic:t{i}");
+        put_tagged(&s, &format!("mem_{i}"), "space", &["project:big", &topic]).await;
+    }
+    let moved = s.retag_project_space("big", "work").await.unwrap();
+    assert_eq!(moved.len(), 101);
+    for i in [0, 100] {
+        let m = s.recall_by_id(&format!("mem_{i}")).await.unwrap().unwrap();
+        let topic = format!("topic:t{i}");
+        assert_eq!(m.tags, ["project:big", "space:work", topic.as_str()]);
+    }
+    let journal = s.take_journal().await.unwrap();
+    assert_eq!(journal.len(), 101);
+    let again = s.retag_project_space("big", "work").await.unwrap();
+    assert!(again.is_empty());
+}
+
 #[tokio::test]
 async fn rename_onto_an_existing_space_is_refused() {
     let (s, _dir) = make_store().await;
@@ -3814,4 +3835,77 @@ async fn list_spaces_groups_projects() {
     };
     let want = [space("default", "legacy", 1), space("oxhive", "mynd", 3)];
     assert_eq!(s.list_spaces().await.unwrap(), want);
+}
+
+/// Runs `write` while a move of `project:mynd` from `old` to `new` is under way.
+async fn write_during_a_move<F>(s: &std::sync::Arc<SqliteStore>, write: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let moving = s.write().await;
+    let write = tokio::spawn(write);
+    // Long enough for the write to get as far as it can.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    s.conn
+        .execute(
+            "UPDATE memory_tags SET tag = 'space:new' WHERE tag = 'space:old'",
+            (),
+        )
+        .await
+        .unwrap();
+    drop(moving);
+    write.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_write_during_a_move_lands_in_the_new_space() {
+    const PARENT: &str = "mem_00000000000000000000000000000001";
+    let mynd = || ["project:mynd".to_string()];
+    for case in ["store", "store_with_parent", "update"] {
+        let (s, _dir) = make_store().await;
+        let s = std::sync::Arc::new(s);
+        put_tagged(&s, PARENT, "space", &["project:mynd", "space:old"]).await;
+        put_tagged(&s, "mem_u", "space", &["project:other"]).await;
+        let w = s.clone();
+        write_during_a_move(&s, async move {
+            let row = test_row("mem_w", "w", "c", &[]);
+            let row = NewMemoryRow {
+                tags: &mynd(),
+                ..row
+            };
+            match case {
+                "store" => w.store(&row).await.unwrap(),
+                "update" => assert!(w.update("mem_u", "u", "c", &mynd()).await.unwrap()),
+                _ => {
+                    w.store_with_parent(&row, PARENT, "a child").await.unwrap();
+                }
+            }
+        })
+        .await;
+        let id = if case == "update" { "mem_u" } else { "mem_w" };
+        let want = ["project:mynd", "space:new"];
+        assert_eq!(stored_tags(&s, id).await, want, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn removing_a_tag_from_a_stray_memory_ignores_a_rule_that_was_broken_before() {
+    let (s, _dir) = make_store().await;
+    put_tagged(&s, "mem_1", "space", &["project:mynd", "space:oxhive"]).await;
+    let tags = ["project:mynd".to_string(), "x".into()];
+    s.restore(&test_row("mem_2", "b", "c", &tags), None)
+        .await
+        .unwrap();
+    s.conn
+        .execute(
+            "INSERT INTO memory_tags (memory_id, tag) VALUES ('mem_2', 'kind:foo')",
+            (),
+        )
+        .await
+        .unwrap();
+    s.remove_tags("mem_2", &["x".into()]).await.unwrap();
+    assert_eq!(
+        stored_tags(&s, "mem_2").await,
+        ["kind:foo", "project:mynd", "space:oxhive"]
+    );
 }

@@ -177,8 +177,6 @@ pub fn router(
         .route("/api/v1/memories/count-tokens", post(count_tokens))
         .route("/api/v1/projects/{name}/tree", get(project_tree))
         .route("/api/v1/spaces", get(list_spaces))
-        .route("/api/v1/spaces/move", post(move_project))
-        .route("/api/v1/spaces/rename", post(rename_space))
         .route(
             "/api/v1/memories/all",
             axum::routing::delete(delete_all_memories),
@@ -244,7 +242,7 @@ pub fn router(
         .layer(Extension(org_store))
         .layer(Extension(sync.clone()))
         .layer(Extension(org_sync))
-        .layer(Extension(events))
+        .layer(Extension(events.clone()))
         .layer(Extension(audit))
         .layer(Extension(update_state))
         .layer(Extension(agent))
@@ -316,6 +314,9 @@ pub fn router(
             "/api/v1/settings/config",
             get(get_config_file).post(save_config_file),
         )
+        // These write config.toml too.
+        .route("/api/v1/spaces/move", post(move_project))
+        .route("/api/v1/spaces/rename", post(rename_space))
         .route("/api/v1/restart", post(restart_server))
         .route_layer(middleware::from_fn(require_loopback))
         // `hive_status` needs the hive push-config (for its identity/enabled
@@ -328,6 +329,7 @@ pub fn router(
         .layer(Extension(hive_sync_port))
         .layer(Extension(sync))
         .layer(Extension(pairing_codes))
+        .layer(Extension(events))
         .with_state(store);
     let trusted_networks_router = if let Some(identity) = identity_extension_for_trusted_networks {
         trusted_networks_router.layer(Extension(identity))

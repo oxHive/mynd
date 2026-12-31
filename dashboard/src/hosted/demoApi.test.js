@@ -273,6 +273,7 @@ describe('spaces', () => {
 
     await expect(demoRequest('POST', '/api/v1/spaces/rename', { from: 'my-shop', to: 'default' })).rejects.toMatchObject({ status: 409 })
     await expect(demoRequest('POST', '/api/v1/spaces/move', { project: 'teapot', space: 'All' })).rejects.toMatchObject({ status: 422 })
+    await expect(demoRequest('POST', '/api/v1/spaces/move', { project: 'teapot', space: 'x'.repeat(123) })).rejects.toMatchObject({ status: 422 })
     expect(await demoRequest('POST', '/api/v1/spaces/rename', { from: 'my-shop', to: 'shop' })).toEqual({ renamed: moved + 1 })
     expect((await list()).map(s => s.name)).toEqual(['default', 'shop'])
   })

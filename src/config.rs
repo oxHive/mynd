@@ -394,8 +394,9 @@ struct RawGlobal {
     tags: RawTags,
     #[serde(default)]
     hive: RawHive,
+    // Any value, so that `next.js = "work"` (a nested table) can't fail the whole file.
     #[serde(default)]
-    spaces: BTreeMap<String, String>,
+    spaces: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -696,13 +697,21 @@ pub fn load_config_with_global(
 
 /// `[spaces]` as project and space names are stored. A line whose space name
 /// can't be used is skipped, so it can't take the other projects down with it.
-fn space_overrides(raw: BTreeMap<String, String>) -> BTreeMap<String, String> {
+fn space_overrides(raw: BTreeMap<String, toml::Value>) -> BTreeMap<String, String> {
     raw.into_iter()
-        .filter_map(|(project, space)| match crate::space::normalize(&space) {
-            Ok(space) => Some((project.trim().to_lowercase(), space)),
-            Err(e) => {
-                tracing::warn!("[spaces] {project} = {space:?} ignored: {e}");
-                None
+        .filter_map(|(project, space)| {
+            let name = match space.as_str() {
+                Some(name) => crate::space::normalize(name),
+                None => Err(anyhow::anyhow!(
+                    "a space name must be text, and a project name with a dot needs quotes"
+                )),
+            };
+            match name {
+                Ok(name) => Some((project.trim().to_lowercase(), name)),
+                Err(e) => {
+                    tracing::warn!("[spaces] {project} = {space} ignored: {e}");
+                    None
+                }
             }
         })
         .collect()
@@ -2579,6 +2588,19 @@ mod tests {
         fs::write(&path, "[spaces]\nmynd = \"all\"\nwardn = \"oxhive\"\n").unwrap();
         let got = load_space_overrides(&path).unwrap();
         assert_eq!(got.into_keys().collect::<Vec<_>>(), ["wardn"]);
+    }
+
+    #[test]
+    fn a_space_line_that_is_not_text_is_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        // An unquoted dot makes `next` a table.
+        let text =
+            "[spaces]\nnext.js = \"work\"\nmynd = 1\nwardn = \"oxhive\"\n[server]\nport = 4000\n";
+        fs::write(&path, text).unwrap();
+        let got = load_space_overrides(&path).unwrap();
+        assert_eq!(got.into_keys().collect::<Vec<_>>(), ["wardn"]);
+        assert_eq!(load_server_settings(&path).unwrap().port, 4000);
     }
 
     #[test]

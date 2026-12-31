@@ -75,9 +75,11 @@ pub(super) async fn move_project(
     }
     let path = global_config_path();
     // Before the move, so that a locked config refuses all of it.
-    let config = set_project_space(&read_global_config_text(&path)?, &project, &space);
-    let config = config.map_err(refused)?;
+    set_project_space(&read_global_config_text(&path)?, &project, &space).map_err(refused)?;
     let moved = store.retag_project_space(&project, &space).await?;
+    // Read again: another save may have landed during the move.
+    let text = read_global_config_text(&path)?;
+    let config = set_project_space(&text, &project, &space).map_err(refused)?;
     write_private_file(&path, &config)?;
     announce(&events, &hive, &store, &moved);
     Ok(Json(json!({ "moved": moved.len() })))
@@ -97,12 +99,14 @@ pub(super) async fn rename_space(
 ) -> Result<Json<Value>, ApiError> {
     let (from, to) = (space_name(&b.from)?, space_name(&b.to)?);
     let path = global_config_path();
-    let text = read_global_config_text(&path)?;
-    let config = rename_space_lines(&text, &from, &to).map_err(refused)?;
+    rename_space_lines(&read_global_config_text(&path)?, &from, &to).map_err(refused)?;
     if load_space_overrides(&path)?.values().any(|s| *s == to) {
         return Err(refused(SpaceExists.into()));
     }
     let renamed = store.rename_space(&from, &to).await.map_err(refused)?;
+    // Read again: another save may have landed during the rename.
+    let text = read_global_config_text(&path)?;
+    let config = rename_space_lines(&text, &from, &to).map_err(refused)?;
     if config != text {
         write_private_file(&path, &config)?;
     }
@@ -112,7 +116,19 @@ pub(super) async fn rename_space(
 
 fn announce(events: &Events, hive: &HivePushConfig, store: &Store, ids: &[String]) {
     let _ = events.send(json!({ "type": "changed" }));
-    for id in ids {
-        spawn_hive_push(hive, store, id);
-    }
+    let Some(identity) = hive.identity.clone().filter(|_| hive.enabled) else {
+        return;
+    };
+    let (store, ids) = (store.clone(), ids.to_vec());
+    // One after another: a project can have more memories than there are sockets.
+    tokio::spawn(async move {
+        for id in ids {
+            crate::hive::sync_loop::push_memory_change_to_online_peers(
+                store.clone(),
+                identity.clone(),
+                id,
+            )
+            .await;
+        }
+    });
 }

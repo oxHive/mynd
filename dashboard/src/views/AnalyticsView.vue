@@ -130,7 +130,7 @@ function openMemory(id) {
             :aria-label="`Open ${m.title}, ${m.layer}, ${deg} connection${deg === 1 ? '' : 's'}`" @click="openMemory(m.id)">
             <LayerBadge :layer="m.layer" />
             <span class="hubrow__title">{{ m.title }}</span>
-            <span class="hubrow__track" aria-hidden="true"><span class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer})` }"></span></span>
+            <span class="hubrow__track" aria-hidden="true"><span class="hubrow__fill" :style="{ width: pct(deg, a.maxDeg) + '%', background: `var(--hm-${m.layer === 'space' ? 'workspace' : m.layer})` }"></span></span>
             <span class="hubrow__n font-mono">{{ deg }}</span>
             <svg class="hubrow__go" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />

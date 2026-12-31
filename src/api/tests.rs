@@ -1686,6 +1686,8 @@ async fn export_import_roundtrip() {
     let (st, dump) = req(app.clone(), "GET", "/api/v1/export", None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(dump["memories"].as_array().unwrap().len(), 1);
+    // The stored name: a Mynd from before spaces refuses a file that says "space".
+    assert_eq!(dump["memories"][0]["layer"], "workspace");
 
     let (app2, _dir2) = test_router().await;
     let (st, res) = req(app2.clone(), "POST", "/api/v1/import", Some(dump)).await;
@@ -4336,4 +4338,51 @@ async fn locked_config_refuses_a_move_with_403() {
         assert_eq!(st, StatusCode::FORBIDDEN);
     }
     assert_eq!(tags_via_rest(&app, &id).await, json!(["project:locked"]));
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn space_changes_reject_a_non_loopback_peer() {
+    // They write config.toml, like /settings/config.
+    let (app, dir) = test_router().await;
+    let (_env, _) = config_in(&dir, "");
+    for (path, body) in [
+        ("move", json!({ "project": "far", "space": "x" })),
+        ("rename", json!({ "from": "x", "to": "y" })),
+    ] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/spaces/{path}"))
+            .header("content-type", "application/json")
+            .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [192, 168, 1, 50],
+                54321,
+            ))))
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_config_save_during_a_space_change_is_kept() {
+    for (path, body) in [
+        ("move", json!({ "project": "during", "space": "b" })),
+        ("rename", json!({ "from": "a", "to": "b" })),
+    ] {
+        let (app, store, dir) = test_router_with_store().await;
+        let (_env, config) = config_in(&dir, "[spaces]\nduring = \"a\"\n");
+        let writing = store.write().await;
+        let uri = format!("/api/v1/spaces/{path}");
+        let change = tokio::spawn(async move { req(app, "POST", &uri, Some(body)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        std::fs::write(&config, "[spaces]\nduring = \"a\"\nother = \"c\"\n").unwrap();
+        drop(writing);
+        assert_eq!(change.await.unwrap().0, StatusCode::OK, "{path}");
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.contains("during = \"b\""), "{path}: {text}");
+        assert!(text.contains("other = \"c\""), "{path}: {text}");
+    }
 }

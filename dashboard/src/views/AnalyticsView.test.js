@@ -31,6 +31,12 @@ describe('AnalyticsView accessibility (MYND-006)', () => {
     expect(rows[0].find('.hubrow__track').attributes('aria-hidden')).toBe('true')
   })
 
+  // The space layer's token is still --hm-workspace.
+  it('hub bars have the color of their layer', () => {
+    const fills = mountView().findAll('.hubrow__fill').map(f => f.attributes('style').match(/--hm-\w+/)[0])
+    expect(fills).toEqual(['--hm-personal', '--hm-workspace', '--hm-workspace'])
+  })
+
   it('opening a hub row selects the memory and shows Memories', async () => {
     const w = mountView()
     await w.find('button.hubrow').trigger('click')

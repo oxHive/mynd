@@ -69,6 +69,7 @@ function spaceName(raw) {
   const name = raw.toLowerCase().split(/\s+/).filter(Boolean).join('-')
   if (!name) fail(422, 'a space needs a name')
   if (name === 'all') fail(422, '"all" is reserved and can\'t name a space')
+  if (new TextEncoder().encode(name).length > 122) fail(422, 'a space name is too long: max 122 chars')
   return name
 }
 

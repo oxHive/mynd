@@ -1,7 +1,7 @@
 //! Spaces group a user's projects. A project's memories say which one with a
 //! `space:<name>` tag; memories without one are in the default space.
 
-use crate::store::{SqliteStore, normalize_tag};
+use crate::store::{MAX_TAG_LEN, SqliteStore, normalize_tag};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,6 +25,13 @@ pub fn normalize(raw: &str) -> Result<String> {
     }
     if name == ALL_SPACES {
         bail!("\"{ALL_SPACES}\" is reserved and can't name a space");
+    }
+    // Else its tag is too long to store: no later write of the project would pass.
+    if PREFIX.len() + name.len() > MAX_TAG_LEN {
+        bail!(
+            "a space name is too long: max {} chars",
+            MAX_TAG_LEN - PREFIX.len()
+        );
     }
     Ok(name)
 }
@@ -91,6 +98,10 @@ pub async fn reconcile(
 ) -> Result<Vec<(String, String, usize)>> {
     let mut out = Vec::new();
     for (project, space) in overrides {
+        // This runs at every start, and on a synced store a transaction costs several round trips.
+        if !store.is_outside_space(project, space).await? {
+            continue;
+        }
         let moved = store.retag_project_space(project, space).await?.len();
         if moved > 0 {
             out.push((project.clone(), space.clone(), moved));
@@ -104,6 +115,7 @@ mod tests {
     use super::*;
     use crate::store::NewMemoryRow;
     use crate::{config::SyncSettings, db};
+    use std::time::Duration;
     use tempfile::TempDir;
 
     async fn make_store() -> (SqliteStore, TempDir) {
@@ -137,6 +149,8 @@ mod tests {
         assert_eq!(normalize("My Projects").unwrap(), "my-projects");
         assert!(normalize("All").is_err());
         assert!(normalize("  ").is_err());
+        assert!(normalize(&"x".repeat(122)).is_ok());
+        assert!(normalize(&"x".repeat(123)).is_err());
     }
 
     #[test]
@@ -220,7 +234,10 @@ mod tests {
         ]);
         let moved = reconcile(&s, &over).await.unwrap();
         assert_eq!(moved, [("mynd".to_string(), "oxhive".to_string(), 1)]);
-        assert!(reconcile(&s, &over).await.unwrap().is_empty());
+        let _busy = s.write().await;
+        let again = tokio::time::timeout(Duration::from_secs(5), reconcile(&s, &over));
+        let again = again.await.expect("nothing to move must not wait to write");
+        assert!(again.unwrap().is_empty());
     }
 
     #[cfg(unix)]
